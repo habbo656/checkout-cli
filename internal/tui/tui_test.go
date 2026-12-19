@@ -129,6 +129,9 @@ func TestEnterOpensSubview(t *testing.T) {
 		if i == 0 { // echte Ansicht, siehe repolist_test.go
 			wants = []string{title, "Angehakt: 0 von 0", "Esc: zurück"}
 		}
+		if i == 1 { // echte Ansicht, siehe checkout_test.go
+			wants = []string{title, "Die Repo-Liste ist leer", "Esc: zurück"}
+		}
 		for _, want := range wants {
 			if !strings.Contains(v, want) {
 				t.Errorf("%s: View enthält %q nicht:\n%s", title, want, v)

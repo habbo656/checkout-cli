@@ -1,0 +1,429 @@
+package tui
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"checkout-cli/internal/config"
+	"checkout-cli/internal/git"
+)
+
+// checkoutFixture ist ein Startordner mit lokalen "Remotes". Der Provider "p"
+// nutzt ssh; per url.insteadOf zeigt git@example.com: auf den Ordner der
+// Remotes, sodass nichts ins Netz geht.
+type checkoutFixture struct {
+	cfg     *config.Config
+	g       *git.Runner
+	remotes string
+}
+
+var gitTestEnv = []string{
+	"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+	"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
+	"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
+}
+
+// gitIn führt git in dir aus und liefert die Ausgabe.
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), gitTestEnv...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+func writeTestFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readTestFile(t *testing.T, dir, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func newCheckoutFixture(t *testing.T) *checkoutFixture {
+	t.Helper()
+	remotes := t.TempDir()
+	return &checkoutFixture{
+		remotes: remotes,
+		cfg: &config.Config{
+			WorkDir: t.TempDir(),
+			Providers: []config.Provider{{Name: "p", Type: "github", BaseURL: "https://example.com",
+				TokenEnv: "CHECKOUT_CLI_TEST_TOKEN", Protocol: "ssh"}},
+		},
+		g: &git.Runner{Path: "git", Env: append([]string{
+			"GIT_CONFIG_COUNT=1",
+			"GIT_CONFIG_KEY_0=url." + remotes + "/.insteadOf",
+			"GIT_CONFIG_VALUE_0=git@example.com:",
+		}, gitTestEnv...)},
+	}
+}
+
+func (f *checkoutFixture) entry(name string) config.Repo {
+	return config.Repo{Provider: "p", Path: "grp/" + name, Dir: name,
+		SSHURL:   "git@example.com:grp/" + name + ".git",
+		HTTPSURL: "https://example.com/grp/" + name + ".git"}
+}
+
+// remote legt ein Remote mit einem Commit (a.txt) an und trägt es in die
+// Repo-Liste ein. Der Rückgabewert ist der Ordner des Remotes.
+func (f *checkoutFixture) remote(t *testing.T, name string) string {
+	t.Helper()
+	dir := filepath.Join(f.remotes, "grp", name+".git")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "init")
+	writeTestFile(t, dir, "a.txt", "a\n")
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-m", "init")
+	f.list(t, f.entry(name))
+	return dir
+}
+
+// list ergänzt die Repo-Liste im Startordner.
+func (f *checkoutFixture) list(t *testing.T, entries ...config.Repo) {
+	t.Helper()
+	old, err := config.LoadRepos(f.cfg.WorkDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveRepos(f.cfg.WorkDir, append(old, entries...)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// clone klont das Remote name in den Startordner (wie das Tool es täte).
+func (f *checkoutFixture) clone(t *testing.T, name string) string {
+	t.Helper()
+	gitIn(t, f.cfg.WorkDir, "clone", filepath.Join(f.remotes, "grp", name+".git"), name)
+	gitIn(t, filepath.Join(f.cfg.WorkDir, name), "remote", "set-url", "origin", f.entry(name).SSHURL)
+	return filepath.Join(f.cfg.WorkDir, name)
+}
+
+// open öffnet die Ansicht über das echte Menü.
+func (f *checkoutFixture) open(t *testing.T) tea.Model {
+	t.Helper()
+	orig := menuItems
+	t.Cleanup(func() { menuItems = orig })
+	menuItems = []menuItem{{"Auschecken / Aktualisieren", func(c *config.Config, id viewID) tea.Model {
+		v := newCheckoutView(c, id)
+		v.git = f.g
+		return v
+	}}}
+	m := tea.Model(newModel(f.cfg))
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m, quit := send(t, m, runes("1"))
+	if quit || !inSubview(m) {
+		t.Fatal("Ansicht erwartet")
+	}
+	return m
+}
+
+func cv(m tea.Model) *checkoutView { return m.(model).active.(*checkoutView) }
+
+func (v *checkoutView) item(t *testing.T, dir string) checkoutItem {
+	t.Helper()
+	for _, it := range v.items {
+		if it.entry.Dir == dir {
+			return it
+		}
+	}
+	t.Fatalf("kein Eintrag %q", dir)
+	return checkoutItem{}
+}
+
+func TestCheckoutOverviewAndRun(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "neu")
+	rb := f.remote(t, "aktuell")
+	f.remote(t, "gleich")
+	f.remote(t, "feature")
+	f.clone(t, "aktuell")
+	f.clone(t, "gleich")
+	feat := f.clone(t, "feature")
+	gitIn(t, feat, "checkout", "-b", "dev", "--track", "origin/main")
+	writeTestFile(t, feat, "a.txt", "lokal\n")
+	writeTestFile(t, rb, "b.txt", "b\n")
+	gitIn(t, rb, "add", ".")
+	gitIn(t, rb, "commit", "-m", "b")
+
+	m := f.open(t)
+	v := cv(m)
+	view := m.View()
+	for _, want := range []string{"4 Repos in der Repo-Liste", "nicht ausgecheckt", "ausgecheckt · main", "ausgecheckt · dev · lokale Änderungen", "Enter: alle auschecken"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("Übersicht enthält %q nicht:\n%s", want, view)
+		}
+	}
+	if it := v.item(t, "neu"); it.info.exists {
+		t.Errorf("neu: Ordner darf nicht existieren: %+v", it.info)
+	}
+
+	m, _ = send(t, m, keyEnter)
+	v = cv(m)
+	want := map[string]outcome{"neu": outCloned, "aktuell": outUpdated, "gleich": outUnchanged, "feature": outUnchanged}
+	for dir, out := range want {
+		if it := v.item(t, dir); it.state != stateDone || it.out != out || it.err != nil {
+			t.Errorf("%s: state=%v out=%v err=%v; erwartet fertig mit %v", dir, it.state, it.out, it.err, out)
+		}
+	}
+	if got := readTestFile(t, filepath.Join(f.cfg.WorkDir, "neu"), "a.txt"); got != "a\n" {
+		t.Errorf("neu nicht geklont: %q", got)
+	}
+	if got := readTestFile(t, filepath.Join(f.cfg.WorkDir, "aktuell"), "b.txt"); got != "b\n" {
+		t.Errorf("aktuell nicht aktualisiert: %q", got)
+	}
+	view = m.View()
+	for _, want := range []string{"Fertig: 1 geklont · 1 aktualisiert · 2 unverändert · 0 Fehler/Konflikt", "geklont", "aktualisiert", "unverändert"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("Ergebnis enthält %q nicht:\n%s", want, view)
+		}
+	}
+	// Enter ein zweites Mal startet nichts neu.
+	if _, cmd := m.Update(keyEnter); cmd != nil {
+		t.Error("zweites Enter darf nichts starten")
+	}
+}
+
+func TestCheckoutErrorsDoNotStopOthers(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "ok")
+	f.clone(t, "ok")
+	f.remote(t, "kein-git")
+	f.remote(t, "fremd")
+	f.remote(t, "ohne-provider")
+	other := f.remote(t, "anderes")
+
+	// Ordner ohne Git-Repo
+	plain := filepath.Join(f.cfg.WorkDir, "kein-git")
+	if err := os.Mkdir(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, plain, "x.txt", "x\n")
+	// Klon mit anderem Remote
+	fremd := f.clone(t, "fremd")
+	gitIn(t, fremd, "remote", "set-url", "origin", filepath.Join(f.remotes, "grp", "anderes.git"))
+	// Eintrag, dessen Provider nicht in der Config steht
+	e := f.entry("ohne-provider")
+	e.Provider = "weg"
+	if err := config.SaveRepos(f.cfg.WorkDir, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.list(t, f.entry("ok"), f.entry("kein-git"), f.entry("fremd"), e, f.entry("anderes"))
+	writeTestFile(t, other, "c.txt", "c\n")
+	gitIn(t, other, "add", ".")
+	gitIn(t, other, "commit", "-m", "c")
+
+	m := f.open(t)
+	m, _ = send(t, m, keyEnter)
+	v := cv(m)
+
+	if it := v.item(t, "ok"); it.state != stateDone {
+		t.Errorf("ok: %v, %v; erwartet fertig", it.state, it.err)
+	}
+	if it := v.item(t, "anderes"); it.state != stateDone || it.out != outCloned {
+		t.Errorf("anderes: %v, %v, %v; erwartet geklont", it.state, it.out, it.err)
+	}
+	for dir, msg := range map[string]string{
+		"kein-git":      "kein Git-Repo",
+		"fremd":         "anderes Remote",
+		"ohne-provider": "Provider steht nicht",
+	} {
+		it := v.item(t, dir)
+		if it.state != stateFailed || it.err == nil || !strings.Contains(it.err.Error(), msg) {
+			t.Errorf("%s: state=%v err=%v; erwartet Fehler mit %q", dir, it.state, it.err, msg)
+		}
+	}
+	// Nichts verändert
+	if _, err := os.Stat(filepath.Join(plain, ".git")); err == nil {
+		t.Error("kein-git: Ordner darf kein Repo werden")
+	}
+	if got := readTestFile(t, plain, "x.txt"); got != "x\n" {
+		t.Errorf("kein-git: Inhalt geändert: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(fremd, "c.txt")); err == nil {
+		t.Error("fremd: darf nicht aktualisiert werden")
+	}
+	if !strings.Contains(m.View(), "Fertig: 1 geklont · 0 aktualisiert · 1 unverändert · 3 Fehler/Konflikt") {
+		t.Errorf("Zusammenfassung erwartet:\n%s", m.View())
+	}
+	if !strings.Contains(m.View(), "Fehler") {
+		t.Errorf("Status Fehler erwartet:\n%s", m.View())
+	}
+}
+
+func TestCheckoutAutostashKeepsLocalChanges(t *testing.T) {
+	f := newCheckoutFixture(t)
+	remote := f.remote(t, "r")
+	clone := f.clone(t, "r")
+	writeTestFile(t, clone, "a.txt", "lokal\n")
+	writeTestFile(t, remote, "b.txt", "b\n")
+	gitIn(t, remote, "add", ".")
+	gitIn(t, remote, "commit", "-m", "b")
+
+	m, _ := send(t, f.open(t), keyEnter)
+	if it := cv(m).item(t, "r"); it.state != stateDone || it.out != outUpdated {
+		t.Fatalf("state=%v out=%v err=%v; erwartet aktualisiert", it.state, it.out, it.err)
+	}
+	if got := readTestFile(t, clone, "b.txt"); got != "b\n" {
+		t.Errorf("b.txt = %q", got)
+	}
+	if got := readTestFile(t, clone, "a.txt"); got != "lokal\n" {
+		t.Errorf("lokale Änderung verloren: %q", got)
+	}
+	if out := gitIn(t, clone, "stash", "list"); out != "" {
+		t.Errorf("Autostash muss zurückgeholt sein, Stash: %q", out)
+	}
+}
+
+func TestCheckoutConflict(t *testing.T) {
+	f := newCheckoutFixture(t)
+	remote := f.remote(t, "r")
+	clone := f.clone(t, "r")
+	writeTestFile(t, clone, "a.txt", "lokal\n")
+	gitIn(t, clone, "commit", "-am", "lokal")
+	writeTestFile(t, remote, "a.txt", "remote\n")
+	gitIn(t, remote, "commit", "-am", "remote")
+
+	m, _ := send(t, f.open(t), keyEnter)
+	it := cv(m).item(t, "r")
+	if it.state != stateFailed || !strings.Contains(it.status(), "Konflikt") {
+		t.Fatalf("state=%v err=%v; erwartet Konflikt", it.state, it.err)
+	}
+	if !strings.Contains(m.View(), "Konflikt") {
+		t.Errorf("View soll Konflikt zeigen:\n%s", m.View())
+	}
+}
+
+// Der git-Text erscheint nur auf Wunsch (d) und läuft durch safeText.
+func TestCheckoutDetailsOnRequest(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	f.clone(t, "r")
+	script := filepath.Join(t.TempDir(), "git")
+	body := "#!/bin/sh\nfor a in \"$@\"; do\n[ \"$a\" = fetch ] && { printf 'fatal: \\033[31mboom\\n' >&2; exit 128; }\ndone\nexec git \"$@\"\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.g.Path = script
+
+	m, _ := send(t, f.open(t), keyEnter)
+	view := m.View()
+	if !strings.Contains(view, "git fetch fehlgeschlagen (Exit-Code 128)") {
+		t.Errorf("kurze Fehlermeldung erwartet:\n%s", view)
+	}
+	if strings.Contains(view, "boom") {
+		t.Errorf("git-Text darf nicht automatisch erscheinen:\n%s", view)
+	}
+	m, _ = send(t, m, runes("d"))
+	view = m.View()
+	if !strings.Contains(view, `fatal: \x1b[31mboom`) || strings.Contains(view, "\x1b[31m") {
+		t.Errorf("git-Text maskiert erwartet:\n%q", view)
+	}
+	m, _ = send(t, m, keyEsc)
+	if !inSubview(m) || strings.Contains(m.View(), "boom") {
+		t.Errorf("Esc schließt nur die Details:\n%s", m.View())
+	}
+}
+
+func TestCheckoutDetailsOnlyForErrors(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	m := f.open(t)
+	m, _ = send(t, m, runes("d"))
+	if cv(m).details {
+		t.Error("ohne Fehler keine Details")
+	}
+}
+
+// Es laufen höchstens maxParallel Repos gleichzeitig, die übrigen warten.
+func TestCheckoutParallelLimit(t *testing.T) {
+	f := newCheckoutFixture(t)
+	n := maxParallel + 2
+	for i := range n {
+		f.list(t, f.entry(fmt.Sprintf("r%02d", i)))
+	}
+	m := f.open(t)
+	m2, cmd := m.Update(keyEnter)
+	v := cv(m2)
+	t.Cleanup(v.Close)
+	if cmd == nil {
+		t.Fatal("Enter soll Arbeit starten")
+	}
+	counts := map[itemState]int{}
+	for _, it := range v.items {
+		counts[it.state]++
+	}
+	if counts[stateRunning] != maxParallel || counts[stateWaiting] != n-maxParallel {
+		t.Errorf("läuft=%d wartet=%d; erwartet %d/%d", counts[stateRunning], counts[stateWaiting], maxParallel, n-maxParallel)
+	}
+	view := m2.View()
+	if !strings.Contains(view, "läuft…") || !strings.Contains(view, "wartet") || !strings.Contains(view, "0 von 10 fertig") {
+		t.Errorf("Status läuft/wartet erwartet:\n%s", view)
+	}
+}
+
+// Verlassen der Ansicht bricht die laufende Arbeit ab.
+func TestCheckoutLeaveCancelsWork(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	m := f.open(t)
+	v := cv(m)
+	m, _ = m.Update(keyEnter) // Arbeit gestartet, Ergebnis nicht abgeholt
+	if v.ctx.Err() != nil {
+		t.Fatal("Context darf vor dem Verlassen nicht abgebrochen sein")
+	}
+	m, quit := send(t, m, keyEsc)
+	if quit || inSubview(m) {
+		t.Fatal("Esc soll ins Menü zurückführen")
+	}
+	if v.ctx.Err() == nil {
+		t.Error("Verlassen soll den Context abbrechen")
+	}
+}
+
+func TestCheckoutEmptyAndBlocked(t *testing.T) {
+	f := newCheckoutFixture(t)
+	m := f.open(t)
+	if !strings.Contains(m.View(), "Die Repo-Liste ist leer") {
+		t.Errorf("Hinweis auf leere Liste erwartet:\n%s", m.View())
+	}
+	if _, cmd := m.Update(keyEnter); cmd != nil {
+		t.Error("Enter bei leerer Liste startet nichts")
+	}
+
+	f = newCheckoutFixture(t)
+	dir := filepath.Join(f.cfg.WorkDir, ".checkout-cli")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, "config.yaml", "repos:\n  - provider: p\n")
+	m = f.open(t)
+	if !strings.Contains(m.View(), "lässt sich nicht lesen") {
+		t.Errorf("Fehler der Repo-Liste erwartet:\n%s", m.View())
+	}
+	if _, cmd := m.Update(keyEnter); cmd != nil {
+		t.Error("Enter bei ungültiger Liste startet nichts")
+	}
+	if m, _ = send(t, m, keyEsc); inSubview(m) {
+		t.Error("Esc soll zurückführen")
+	}
+}

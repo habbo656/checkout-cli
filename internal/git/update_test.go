@@ -500,3 +500,25 @@ func TestFetchPullHTTPSTokenNotStored(t *testing.T) {
 		t.Errorf("Pull mit falschem Token: erwartet *ExitError, bekam %v", err)
 	}
 }
+
+func TestHead(t *testing.T) {
+	r := updateRunner()
+	_, clone := newClone(t, r)
+	ctx := context.Background()
+
+	before, err := r.Head(ctx, clone)
+	if err != nil || len(before) != 40 {
+		t.Fatalf("Head = %q, %v; erwartet SHA", before, err)
+	}
+	commitFile(t, r, clone, "b.txt", "b\n")
+	after, err := r.Head(ctx, clone)
+	if err != nil || after == before || len(after) != 40 {
+		t.Fatalf("Head nach Commit = %q, %v; erwartet neue SHA", after, err)
+	}
+
+	empty := t.TempDir()
+	mustRun(t, r, empty, "init")
+	if h, err := r.Head(ctx, empty); err != nil || h != "" {
+		t.Errorf("Head im leeren Repo = %q, %v; erwartet \"\" ohne Fehler", h, err)
+	}
+}

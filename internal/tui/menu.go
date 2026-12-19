@@ -123,7 +123,12 @@ var menuItems = []menuItem{
 		}
 		return newRepoListView(cfg, id, provider.FromConfig(cfg))
 	}},
-	{"Auschecken / Aktualisieren", func(_ *config.Config, id viewID) tea.Model { return newPlaceholder("Auschecken / Aktualisieren", id) }},
+	{"Auschecken / Aktualisieren", func(cfg *config.Config, id viewID) tea.Model {
+		if cfg == nil {
+			cfg = &config.Config{}
+		}
+		return newCheckoutView(cfg, id)
+	}},
 	{"Branches pflegen", func(_ *config.Config, id viewID) tea.Model { return newPlaceholder("Branches pflegen", id) }},
 	{"Beenden", nil},
 }

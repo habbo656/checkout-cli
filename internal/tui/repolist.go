@@ -426,15 +426,7 @@ func (v *repoListView) foreignDir(e config.Repo, dir string) bool {
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		return false
 	}
-	// Ohne eigenes .git würde git ein Repo weiter oben finden.
-	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
-		return true
-	}
-	origin, err := v.git.OriginURL(context.Background(), path)
-	if err != nil {
-		return true
-	}
-	return !sameRemote(origin, e.SSHURL) && !sameRemote(origin, e.HTTPSURL)
+	return cloneProblem(context.Background(), v.git, path, e) != ""
 }
 
 // sameRemote vergleicht zwei Klon-URLs ohne Beachtung von Groß-/Kleinschreibung,

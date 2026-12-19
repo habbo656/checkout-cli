@@ -2,7 +2,7 @@
 
 Terminal-Tool zum Auschecken und Aktualisieren lokaler Git-Repositories von GitHub und GitLab.
 
-> Status: in Entwicklung. Bisher umgesetzt sind das Grundgerüst, das Laden der Konfiguration und das Hauptmenü. Die Ansichten dahinter sind noch Platzhalter. Die Repos liegen im Ordner, in dem das Tool gestartet wird (Startordner).
+> Status: in Entwicklung. Bisher umgesetzt sind das Grundgerüst, das Laden der Konfiguration und das Hauptmenü. „Repo-Liste pflegen“ und „Auschecken / Aktualisieren“ sind umgesetzt, „Branches pflegen“ ist noch ein Platzhalter. Die Repos liegen im Ordner, in dem das Tool gestartet wird (Startordner).
 
 ## Voraussetzungen
 
@@ -40,7 +40,7 @@ Nach dem Start zeigt das Tool das Hauptmenü (mit dem Startordner in der Kopfzei
 | `Esc` | In einer Ansicht: zurück ins Hauptmenü |
 | `Ctrl+C` | Überall: beenden |
 
-In den Ansichten beendet `q` das Tool nicht, weil dort Texteingaben (z. B. Filter) möglich sind. „Auschecken / Aktualisieren“ und „Branches pflegen“ zeigen bisher nur den Hinweis „Noch nicht umgesetzt“.
+In den Ansichten beendet `q` das Tool nicht, weil dort Texteingaben (z. B. Filter) möglich sind. „Branches pflegen“ zeigt bisher nur den Hinweis „Noch nicht umgesetzt“.
 
 ### Repo-Liste pflegen
 
@@ -57,6 +57,25 @@ Die Ansicht lädt die Repos aller konfigurierten Provider (mit Hinweis „lädt�
 | `Esc` | Zurück. Bei ungespeicherten Änderungen fragt das Tool: `s` speichern, `v` verwerfen, `Esc` abbrechen |
 
 Kopf: „Angehakt: X von Y“ (Y alle bekannten Repos, auch ausgeblendete). Beim Speichern wird die Liste nach Provider und Pfad sortiert in die lokale Config geschrieben; der Ordnername (`dir`) ist der Repo-Name. **Namenskollision:** Beim Anhaken prüft das Tool den Ordnernamen. Er ist belegt, wenn ein anderes angehaktes Repo denselben Namen hat (ohne Beachtung der Groß-/Kleinschreibung) oder wenn `<startordner>/<dir>` schon existiert und kein Klon dieses Repos ist (kein eigenes Git-Repo oder `origin` stimmt weder mit der SSH- noch mit der HTTPS-URL überein; Groß-/Kleinschreibung, ein abschließendes `/` und `.git` zählen nicht). Dann fragt das Tool in der Fußzeile nach einem anderen Verzeichnisnamen: Tippen, `Enter` prüft den Namen erneut (bei Ablehnung steht der Grund da, die Frage bleibt offen) und hakt das Repo mit dem neuen Namen an, der als `dir` gespeichert wird. `Esc` bricht ab, dann bleibt das Repo nicht angehakt. Ein vorhandener Klon dieses Repos ist als Name erlaubt. Bei `a` (alle sichtbaren anhaken) fragt das Tool nicht nach; Repos mit Namenskollision bleiben abgehakt und werden gezählt, hake sie einzeln mit der Leertaste an. Beim Verlassen bricht das Tool ein laufendes Laden ab. Ist die gespeicherte Repo-Liste ungültig, zeigt die Ansicht die Fehler, und nur `Esc` wirkt.
+
+### Auschecken / Aktualisieren
+
+Die Ansicht arbeitet immer die ganze Repo-Liste (`repos:`, siehe unten) ab. Vorher zeigt sie eine Übersicht: pro Eintrag, ob der Ordner `<startordner>/<dir>` ausgecheckt ist, der aktuelle Branch und ob es lokale Änderungen gibt. Ein Ordner ohne Git-Repo steht als „Ordner ohne Git-Repo“ da.
+
+| Taste | Wirkung |
+|---|---|
+| `Enter` | Alle Einträge auschecken bzw. aktualisieren (nur einmal pro Öffnen) |
+| `↑` / `↓`, `k` / `j` | Cursor bewegen (die Liste scrollt) |
+| `d` | Details zum Eintrag unter dem Cursor: der Text von git (nur bei Fehlern, nur auf Wunsch). `Esc` oder `d` schließt sie |
+| `Esc` | Zurück. Laufende Arbeit wird abgebrochen |
+
+Pro Eintrag gilt:
+
+- **Ordner fehlt:** `git clone` (Klon-URL und Transport nach dem `protocol` des Providers).
+- **Ordner vorhanden:** `git fetch` (inkl. `git remote set-head origin --auto`), dann `git pull --rebase --autostash`. Lokale Änderungen bleiben dabei erhalten (`--autostash`), ohne Rückfrage; das Repo bleibt auf seinem Branch.
+- **Ordner ohne Git-Repo, mit anderem `origin` als dem Eintrag (SSH- oder HTTPS-URL) oder mit unbekanntem Provider:** Fehler, der Ordner bleibt unverändert.
+
+Die Einträge werden parallel bearbeitet, höchstens 8 gleichzeitig; die übrigen stehen auf „wartet“. Ein Fehler stoppt die anderen nicht. Am Ende zeigt jede Zeile ihr Ergebnis (`geklont`, `aktualisiert`, `unverändert`, `Fehler`, `Konflikt`), darüber steht die Zusammenfassung. „aktualisiert“ heißt, dass sich der Commit des Branches geändert hat. Bei einem Konflikt (Rebase oder Zurückholen der lokalen Änderungen) bricht das Tool nichts ab: Der Konfliktzustand bleibt im Repo, löse ihn dort von Hand. Unter der Liste steht die kurze Fehlermeldung des Eintrags unter dem Cursor (nur Unterkommando und Exit-Code); den Text von git zeigt erst `d`. Ist die Repo-Liste leer oder ungültig, zeigt die Ansicht einen Hinweis, und nur `Esc` wirkt.
 
 ## Konfiguration
 

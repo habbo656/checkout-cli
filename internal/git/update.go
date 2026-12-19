@@ -35,6 +35,20 @@ func (r *Runner) CurrentBranch(ctx context.Context, dir string) (string, error) 
 	return strings.TrimSpace(res.Stdout), nil
 }
 
+// Head liefert den Commit (SHA), auf den HEAD in dir zeigt. Hat das Repo noch
+// keinen Commit (leeres Repo), ist das Ergebnis "" ohne Fehler.
+func (r *Runner) Head(ctx context.Context, dir string) (string, error) {
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "rev-parse", Args: []string{"--verify", "--quiet", "HEAD"}})
+	var ee *ExitError
+	if errors.As(err, &ee) && ee.ExitCode == 1 {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(res.Stdout), nil
+}
+
 // DefaultBranch liefert den Default-Branch aus der lokalen Referenz
 // `origin/HEAD` (ohne Netzwerkzugriff), z. B. "main". Fehlt die Referenz, ist
 // der Fehler ErrNoDefaultBranch.
