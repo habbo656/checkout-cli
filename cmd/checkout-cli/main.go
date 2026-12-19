@@ -25,7 +25,7 @@ func run(configPath string) error {
 	if err != nil {
 		return err
 	}
-	_, err = config.Load(opts)
+	cfg, err := config.Load(opts)
 	if errors.Is(err, config.ErrExampleCreated) {
 		fmt.Printf("Keine Config gefunden. Beispiel angelegt unter %s\nBitte anpassen und erneut starten.\n", opts.RootPath)
 		return nil
@@ -33,7 +33,7 @@ func run(configPath string) error {
 	if err != nil {
 		return fmt.Errorf("Config ungültig:\n%w", err)
 	}
-	return tui.Run()
+	return tui.Run(cfg)
 }
 
 // resolveOptions ermittelt die Config-Optionen. Mit --config (configPath)

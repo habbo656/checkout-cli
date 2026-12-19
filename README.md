@@ -2,7 +2,7 @@
 
 Terminal-Tool zum Auschecken und Aktualisieren lokaler Git-Repositories von GitHub und GitLab.
 
-> Status: in Entwicklung. Bisher umgesetzt sind das Grundgerüst und das Laden der Konfiguration.
+> Status: in Entwicklung. Bisher umgesetzt sind das Grundgerüst, das Laden der Konfiguration und das Hauptmenü. Die Ansichten dahinter sind noch Platzhalter.
 
 ## Voraussetzungen
 
@@ -22,7 +22,25 @@ go build -o checkout-cli ./cmd/checkout-cli
 ./checkout-cli
 ```
 
-Beenden mit `q`, `Esc` oder `Ctrl+C`.
+## Bedienung
+
+Nach dem Start zeigt das Tool das Hauptmenü (mit dem konfigurierten Zielverzeichnis in der Kopfzeile):
+
+1. Auschecken
+2. Aktualisieren
+3. Branches löschen
+4. Beenden
+
+| Taste | Wirkung |
+|---|---|
+| `↑` / `↓`, `k` / `j` | Auswahl bewegen |
+| `Enter` | Ausgewählten Eintrag öffnen |
+| `1` – `4` | Eintrag direkt wählen |
+| `q`, `Esc` | Im Hauptmenü: beenden |
+| `Esc` | In einer Ansicht: zurück ins Hauptmenü |
+| `Ctrl+C` | Überall: beenden |
+
+In den Ansichten beendet `q` das Tool nicht, weil dort Texteingaben (z. B. Filter) möglich sind. Auschecken, Aktualisieren und Branches löschen zeigen bisher nur den Hinweis „Noch nicht umgesetzt“.
 
 ## Konfiguration
 
