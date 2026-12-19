@@ -2,7 +2,11 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -10,6 +14,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"checkout-cli/internal/config"
+	"checkout-cli/internal/git"
 	"checkout-cli/internal/provider"
 )
 
@@ -36,6 +41,13 @@ type repoItem struct {
 func repoKey(e config.Repo) string { return e.Provider + "\x00" + e.Path }
 func itemKey(e config.Repo) string { return repoKey(e) + "\x00" + e.Dir }
 
+// renameState ist die laufende Rückfrage nach einem anderen Verzeichnisnamen
+// für Item idx; reason ist der Grund der letzten Ablehnung.
+type renameState struct {
+	idx           int
+	input, reason string
+}
+
 // loadedMsg trägt das Ergebnis des Ladens aller Provider.
 type loadedMsg struct{ results []provider.Result }
 
@@ -43,6 +55,7 @@ type loadedMsg struct{ results []provider.Result }
 type repoListView struct {
 	id  viewID
 	cfg *config.Config
+	git *git.Runner
 
 	providers []provider.Provider
 	cancel    context.CancelFunc
@@ -61,7 +74,8 @@ type repoListView struct {
 	showFork  bool
 	filter    string
 	searching bool
-	confirm   bool // Rückfrage beim Verlassen
+	confirm   bool         // Rückfrage beim Verlassen
+	rename    *renameState // Rückfrage nach anderem Verzeichnisnamen
 	msg       string
 	msgErr    bool
 
@@ -70,7 +84,7 @@ type repoListView struct {
 
 func newRepoListView(cfg *config.Config, id viewID, providers []provider.Provider) *repoListView {
 	ctx, cancel := context.WithCancel(context.Background())
-	v := &repoListView{id: id, cfg: cfg, providers: providers, ctx: ctx, cancel: cancel, loading: true, width: 80, height: 24}
+	v := &repoListView{id: id, cfg: cfg, git: git.New(), providers: providers, ctx: ctx, cancel: cancel, loading: true, width: 80, height: 24}
 	saved, err := config.LoadRepos(cfg.WorkDir)
 	if err != nil {
 		v.blocked, v.loading = err, false
@@ -293,6 +307,8 @@ func (v *repoListView) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case v.confirm:
 		return v.keyConfirm(s)
+	case v.rename != nil:
+		v.keyRename(k)
 	case v.searching:
 		v.keySearch(k)
 	default:
@@ -308,20 +324,30 @@ func (v *repoListView) keySearch(k tea.KeyMsg) {
 	case tea.KeyEsc:
 		v.filter, v.searching = "", false
 		v.refresh(-1)
-	case tea.KeyBackspace:
-		if r := []rune(v.filter); len(r) > 0 {
-			v.filter = string(r[:len(r)-1])
-			v.refresh(-1)
-		}
-	case tea.KeySpace:
-		v.filter += " "
-		v.refresh(-1)
-	case tea.KeyRunes:
-		if !k.Alt {
-			v.filter += string(k.Runes)
+	default:
+		if s, changed := editInput(v.filter, k); changed {
+			v.filter = s
 			v.refresh(-1)
 		}
 	}
+}
+
+// editInput wendet eine Taste (Zeichen, Leertaste, Backspace) auf einen
+// Eingabetext an und meldet, ob sich der Text geändert hat.
+func editInput(s string, k tea.KeyMsg) (string, bool) {
+	switch k.Type {
+	case tea.KeyBackspace:
+		if r := []rune(s); len(r) > 0 {
+			return string(r[:len(r)-1]), true
+		}
+	case tea.KeySpace:
+		return s + " ", true
+	case tea.KeyRunes:
+		if !k.Alt {
+			return s + string(k.Runes), true
+		}
+	}
+	return s, false
 }
 
 func (v *repoListView) keyList(s string) (tea.Model, tea.Cmd) {
@@ -378,21 +404,60 @@ func (v *repoListView) keyConfirm(s string) (tea.Model, tea.Cmd) {
 	return v, nil
 }
 
-// tryCheck hakt Item i an, sofern sein Verzeichnisname nicht mit einem anderen
-// angehakten Eintrag kollidiert und der Eintrag speicherbar ist. Ticket 03
-// ersetzt die Verweigerung durch eine Rückfrage nach einem anderen Namen.
-func (v *repoListView) tryCheck(i int) string {
-	e := v.items[i].entry
-	if config.ValidateRepos([]config.Repo{e}) != nil {
-		return "nicht speicherbar (ungültiger Name oder Klon-URL)"
-	}
+// dirProblem liefert den Grund, warum Item i den Verzeichnisnamen dir nicht
+// bekommen kann, sonst "": Ein anderer angehakter Eintrag nutzt ihn schon, oder
+// der Ordner existiert im Startordner und ist kein Klon dieses Repos.
+func (v *repoListView) dirProblem(i int, dir string) string {
 	for j, o := range v.items {
-		if j != i && o.checked && strings.EqualFold(o.entry.Dir, e.Dir) {
-			return fmt.Sprintf("Verzeichnisname „%s“ ist schon vergeben", safeText(e.Dir))
+		if j != i && o.checked && strings.EqualFold(o.entry.Dir, dir) {
+			return fmt.Sprintf("Verzeichnisname „%s“ ist schon vergeben", safeText(dir))
 		}
 	}
-	v.items[i].checked = true
+	if v.foreignDir(v.items[i].entry, dir) {
+		return fmt.Sprintf("Ordner „%s“ existiert im Startordner und gehört nicht zu diesem Repo", safeText(dir))
+	}
 	return ""
+}
+
+// foreignDir meldet, ob <Startordner>/<dir> existiert und kein Klon des Repos e
+// ist (kein eigenes Git-Repo oder origin passt zu keiner der Klon-URLs).
+func (v *repoListView) foreignDir(e config.Repo, dir string) bool {
+	path := filepath.Join(v.cfg.WorkDir, dir)
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	// Ohne eigenes .git würde git ein Repo weiter oben finden.
+	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
+		return true
+	}
+	origin, err := v.git.OriginURL(context.Background(), path)
+	if err != nil {
+		return true
+	}
+	return !sameRemote(origin, e.SSHURL) && !sameRemote(origin, e.HTTPSURL)
+}
+
+// sameRemote vergleicht zwei Klon-URLs ohne Beachtung von Groß-/Kleinschreibung,
+// abschließendem „/“ und „.git“.
+func sameRemote(a, b string) bool {
+	norm := func(u string) string {
+		return strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(u), "/"), ".git")
+	}
+	return strings.EqualFold(norm(a), norm(b))
+}
+
+// tryCheck hakt Item i an. Gelingt das nicht, liefert es den Grund; collision
+// ist gesetzt, wenn ein anderer Verzeichnisname helfen würde.
+func (v *repoListView) tryCheck(i int) (reason string, collision bool) {
+	e := v.items[i].entry
+	if config.ValidateRepos([]config.Repo{e}) != nil {
+		return "nicht speicherbar (ungültiger Name oder Klon-URL)", false
+	}
+	if reason := v.dirProblem(i, e.Dir); reason != "" {
+		return reason, true
+	}
+	v.items[i].checked = true
+	return "", false
 }
 
 func (v *repoListView) toggle(i int) {
@@ -400,12 +465,17 @@ func (v *repoListView) toggle(i int) {
 		v.items[i].checked = false
 		return
 	}
-	if reason := v.tryCheck(i); reason != "" {
+	reason, collision := v.tryCheck(i)
+	switch {
+	case collision:
+		v.rename = &renameState{idx: i, reason: reason}
+	case reason != "":
 		v.say("Nicht angehakt: "+reason, true)
 	}
 }
 
 // checkVisible hakt alle sichtbaren (gefilterten) Einträge an oder ab.
+// Einträge mit Namenskollision werden dabei nicht angehakt (keine Rückfrage).
 func (v *repoListView) checkVisible(on bool) {
 	refused := 0
 	for _, i := range v.vis {
@@ -413,13 +483,40 @@ func (v *repoListView) checkVisible(on bool) {
 		case !on:
 			v.items[i].checked = false
 		case !v.items[i].checked:
-			if v.tryCheck(i) != "" {
+			if reason, _ := v.tryCheck(i); reason != "" {
 				refused++
 			}
 		}
 	}
 	if refused > 0 {
-		v.say(fmt.Sprintf("%d nicht angehakt (Verzeichnisname schon vergeben oder nicht speicherbar)", refused), true)
+		v.say(fmt.Sprintf("%d nicht angehakt (Namenskollision oder nicht speicherbar; einzeln mit Leertaste anhaken)", refused), true)
+	}
+}
+
+// keyRename bearbeitet die Eingabe eines anderen Verzeichnisnamens. Enter
+// prüft den Namen erneut; erst ein brauchbarer Name hakt das Repo an und wird
+// als dir gespeichert. Esc bricht ab, das Repo bleibt abgehakt.
+func (v *repoListView) keyRename(k tea.KeyMsg) {
+	r := v.rename
+	switch k.Type {
+	case tea.KeyEnter:
+		e := v.items[r.idx].entry
+		e.Dir = r.input
+		if config.ValidateRepos([]config.Repo{e}) != nil {
+			r.reason = "Kein gültiger Ordnername (nicht leer, kein /, \\, . oder .. und keine Steuerzeichen)"
+			return
+		}
+		if reason := v.dirProblem(r.idx, r.input); reason != "" {
+			r.reason = reason
+			return
+		}
+		v.items[r.idx].entry.Dir = r.input
+		v.items[r.idx].checked = true
+		v.rename = nil
+	case tea.KeyEsc:
+		v.rename = nil
+	default:
+		r.input, _ = editInput(r.input, k)
 	}
 }
 
@@ -524,6 +621,8 @@ func (v *repoListView) View() string {
 		return "aus"
 	}
 	switch {
+	case v.rename != nil:
+		line("Anderer Verzeichnisname für " + safeText(v.items[v.rename.idx].entry.Path) + ": " + safeText(v.rename.input) + "█")
 	case v.searching:
 		line("Suche: " + safeText(v.filter) + "█")
 	case v.filter != "":
@@ -535,6 +634,8 @@ func (v *repoListView) View() string {
 	case v.confirm:
 		line(selectedStyle.Render("Ungespeicherte Änderungen: s speichern · v verwerfen · Esc abbrechen"))
 		line("")
+	case v.rename != nil:
+		line(errStyle.Render(v.rename.reason))
 	case v.msg != "" && v.msgErr:
 		line(errStyle.Render(v.msg))
 	case v.msg != "":
@@ -542,7 +643,9 @@ func (v *repoListView) View() string {
 	default:
 		line("")
 	}
-	if v.searching {
+	if v.rename != nil {
+		line(hintStyle.Render("Enter: Name übernehmen und anhaken · Esc: abbrechen, Repo wird nicht angehakt"))
+	} else if v.searching {
 		line(hintStyle.Render("Enter: Filter übernehmen · Esc: Suche leeren und schließen"))
 	} else if !v.confirm {
 		line(hintStyle.Render("↑/↓ j/k: bewegen · Leertaste: an/ab · a/n: alle sichtbaren an/ab"))

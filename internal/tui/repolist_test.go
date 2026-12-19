@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -498,10 +499,27 @@ func runCmd(cmd tea.Cmd) tea.Msg {
 	return msg
 }
 
-func TestRepoListDirCollisionIsRefused(t *testing.T) {
+// gitInit legt in dir ein Git-Repo an, mit origin = origin (leer: ohne origin).
+func gitInit(t *testing.T, dir, origin string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmds := [][]string{{"init", "-q"}}
+	if origin != "" {
+		cmds = append(cmds, []string{"remote", "add", "origin", origin})
+	}
+	for _, args := range cmds {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+}
+
+func TestRepoListDirCollisionAsksForOtherName(t *testing.T) {
 	cfg := newCfg(t)
 	m := openRepoList(t, cfg,
-		&fakeProv{name: "gh", repos: []provider.Repo{prepo("a", "tool"), prepo("b", "TOOL"), prepo("c", "eigen")}},
+		&fakeProv{name: "gh", repos: []provider.Repo{prepo("a", "tool"), prepo("b", "TOOL")}},
 		&fakeProv{name: "gl", repos: []provider.Repo{prepo("g", "tool")}},
 	)
 	m = press(t, m, keySpace) // gh a/tool
@@ -510,25 +528,173 @@ func TestRepoListDirCollisionIsRefused(t *testing.T) {
 	}
 	m = press(t, m, keyDown, keySpace) // gh b/TOOL: gleicher dir (ohne Groß-/Kleinschreibung)
 	v := m.View()
-	if !strings.Contains(v, "[ ] gh  b/TOOL") || !strings.Contains(v, "Nicht angehakt: Verzeichnisname „TOOL“ ist schon vergeben") {
-		t.Errorf("Kollision muss verweigert werden:\n%s", v)
+	for _, want := range []string{"[ ] gh  b/TOOL", "Anderer Verzeichnisname für b/TOOL: █", "Verzeichnisname „TOOL“ ist schon vergeben", "Esc: abbrechen"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("Rückfrage erwartet, %q fehlt:\n%s", want, v)
+		}
 	}
-	// Die Meldung verschwindet bei der nächsten Taste.
-	m = press(t, m, keyDown)
-	if strings.Contains(m.View(), "schon vergeben") {
-		t.Errorf("Meldung sollte verschwinden:\n%s", m.View())
+	// In der Rückfrage sind alle Tasten Texteingabe (q, a, s, Leertaste, /).
+	m = typeText(t, m, "q a")
+	m = press(t, m, keyBackspace, keyBackspace, keyBackspace, keyBackspace) // leer, ein Backspace zu viel
+	m = typeText(t, m, "tool")                                              // wieder derselbe Name
+	if v := m.View(); !strings.Contains(v, "Anderer Verzeichnisname für b/TOOL: tool█") {
+		t.Errorf("Eingabe:\n%s", v)
 	}
-	// a: die Kollisionen werden gezählt, der Rest angehakt.
+	// Der Name wird erneut geprüft: weiter vergeben, Rückfrage bleibt.
+	m = press(t, m, keyEnter)
+	if v := m.View(); !strings.Contains(v, "Verzeichnisname „tool“ ist schon vergeben") || !strings.Contains(v, "[ ] gh  b/TOOL") || rv(m).rename == nil {
+		t.Errorf("zweite Prüfung:\n%s", v)
+	}
+	// Ungültige Namen werden ebenfalls abgelehnt (leer, mit Schrägstrich, „..“).
+	for _, bad := range []string{"", "x/y", ".."} {
+		m = press(t, m, keyBackspace, keyBackspace, keyBackspace, keyBackspace, keyBackspace)
+		m = typeText(t, m, bad)
+		m = press(t, m, keyEnter)
+		if v := m.View(); !strings.Contains(v, "Kein gültiger Ordnername") || rv(m).rename == nil {
+			t.Errorf("%q muss abgelehnt werden:\n%s", bad, v)
+		}
+	}
+	// Ein freier Name wird übernommen, das Repo angehakt und der Name gespeichert.
+	m = press(t, m, keyBackspace, keyBackspace)
+	m = typeText(t, m, "tool-b")
+	m = press(t, m, keyEnter, runes("s"))
+	if v := m.View(); !strings.Contains(v, "[x] gh  b/TOOL") || strings.Contains(v, "Anderer Verzeichnisname") || !strings.Contains(v, "gespeichert (2 Repos)") {
+		t.Errorf("nach Übernahme:\n%s", v)
+	}
+	got, err := config.LoadRepos(cfg.WorkDir)
+	if err != nil || len(got) != 2 || got[0].Dir != "tool" || got[1].Path != "b/TOOL" || got[1].Dir != "tool-b" {
+		t.Errorf("gespeichert = %+v, %v", got, err)
+	}
+}
+
+func TestRepoListCancelingRenameDoesNotCheck(t *testing.T) {
+	cfg := newCfg(t)
+	m := openRepoList(t, cfg, &fakeProv{name: "gh", repos: []provider.Repo{prepo("a", "tool"), prepo("b", "tool")}})
+	m = press(t, m, keySpace, keyDown, keySpace) // zweites kollidiert
+	m = typeText(t, m, "anders")
+	m = press(t, m, keyEsc)
+	v := m.View()
+	if !inSubview(m) || rv(m).rename != nil || strings.Contains(v, "Anderer Verzeichnisname") || !strings.Contains(v, "[ ] gh  b/tool") || !strings.Contains(v, "Angehakt: 1 von 2") {
+		t.Errorf("Esc bricht nur die Rückfrage ab, das Repo bleibt abgehakt:\n%s", v)
+	}
+	if rv(m).items[1].entry.Dir != "tool" {
+		t.Errorf("dir darf sich nicht ändern: %q", rv(m).items[1].entry.Dir)
+	}
+	// Erneutes Anhaken fragt wieder, und Abbrechen ändert nichts am Speicherstand.
+	m = press(t, m, keySpace, keyEsc, runes("s"))
+	got, _ := config.LoadRepos(cfg.WorkDir)
+	if len(got) != 1 || got[0].Path != "a/tool" {
+		t.Errorf("gespeichert = %+v", got)
+	}
+}
+
+func TestRepoListExistingFolderCollision(t *testing.T) {
+	cfg := newCfg(t)
+	// Klone dieses Repos: origin = SSH-URL, HTTPS-URL ohne .git, mit Schrägstrich.
+	gitInit(t, filepath.Join(cfg.WorkDir, "klon-ssh"), "git@h:o/klon-ssh.git")
+	gitInit(t, filepath.Join(cfg.WorkDir, "klon-https"), "https://h/o/klon-https")
+	gitInit(t, filepath.Join(cfg.WorkDir, "klon-slash"), "https://h/o/klon-slash.git/")
+	// Kein Klon dieses Repos.
+	gitInit(t, filepath.Join(cfg.WorkDir, "fremd"), "git@h:andere/fremd.git")
+	gitInit(t, filepath.Join(cfg.WorkDir, "ohne-origin"), "")
+	if err := os.Mkdir(filepath.Join(cfg.WorkDir, "kein-repo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.WorkDir, "datei"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var repos []provider.Repo
+	for _, n := range []string{"klon-ssh", "klon-https", "klon-slash", "fremd", "ohne-origin", "kein-repo", "datei", "neu"} {
+		repos = append(repos, prepo("o", n))
+	}
+	m := openRepoList(t, cfg, &fakeProv{name: "gh", repos: repos})
+
+	// Reihenfolge der Liste ist alphabetisch nach Pfad.
+	want := map[string]string{ // Pfad -> Rückfrage?
+		"o/datei": "ask", "o/fremd": "ask", "o/klon-https": "", "o/klon-slash": "", "o/klon-ssh": "",
+		"o/kein-repo": "ask", "o/neu": "", "o/ohne-origin": "ask",
+	}
+	for range repos {
+		it := rv(m).items[rv(m).current()]
+		m = press(t, m, keySpace)
+		asks := rv(m).rename != nil
+		if asks != (want[it.entry.Path] == "ask") {
+			t.Errorf("%s: Rückfrage = %v\n%s", it.entry.Path, asks, m.View())
+		}
+		if asks {
+			if v := m.View(); !strings.Contains(v, "existiert im Startordner und gehört nicht zu diesem Repo") {
+				t.Errorf("%s: Grund fehlt:\n%s", it.entry.Path, v)
+			}
+			m = press(t, m, keyEsc)
+		}
+		m = press(t, m, keyDown)
+	}
+	if v := m.View(); !strings.Contains(v, "Angehakt: 4 von 8") {
+		t.Errorf("vier Repos ohne Kollision:\n%s", v)
+	}
+}
+
+func TestRepoListRenameIsCheckedAgainstFolders(t *testing.T) {
+	cfg := newCfg(t)
+	gitInit(t, filepath.Join(cfg.WorkDir, "fremd"), "git@h:andere/fremd.git")
+	gitInit(t, filepath.Join(cfg.WorkDir, "mein-klon"), "git@h:o/fremd.git")
+	m := openRepoList(t, cfg, &fakeProv{name: "gh", repos: []provider.Repo{prepo("o", "fremd")}})
+	m = press(t, m, keySpace)
+	if rv(m).rename == nil {
+		t.Fatalf("Rückfrage erwartet:\n%s", m.View())
+	}
+	// Ein anderer Ordner, der nicht zum Repo gehört, wird erneut abgelehnt.
+	if err := os.Mkdir(filepath.Join(cfg.WorkDir, "belegt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m = typeText(t, m, "belegt")
+	m = press(t, m, keyEnter)
+	if v := m.View(); rv(m).rename == nil || !strings.Contains(v, "Ordner „belegt“ existiert") {
+		t.Errorf("belegter Ordner:\n%s", v)
+	}
+	// Ein vorhandener Klon dieses Repos ist als Name erlaubt.
+	m = press(t, m, keyBackspace, keyBackspace, keyBackspace, keyBackspace, keyBackspace, keyBackspace)
+	m = typeText(t, m, "mein-klon")
+	m = press(t, m, keyEnter)
+	if v := m.View(); rv(m).rename != nil || !strings.Contains(v, "[x] gh  o/fremd") {
+		t.Errorf("Klon als Name:\n%s", v)
+	}
+	if got := rv(m).items[0].entry.Dir; got != "mein-klon" {
+		t.Errorf("dir = %q", got)
+	}
+}
+
+// Liegt der Startordner selbst in einem Git-Repo, zählt ein Unterordner ohne
+// eigenes .git nicht als Klon.
+func TestRepoListFolderInsideOtherRepoIsForeign(t *testing.T) {
+	cfg := newCfg(t)
+	gitInit(t, cfg.WorkDir, "git@h:o/x.git")
+	if err := os.Mkdir(filepath.Join(cfg.WorkDir, "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := openRepoList(t, cfg, &fakeProv{name: "gh", repos: []provider.Repo{prepo("o", "x")}})
+	if m = press(t, m, keySpace); rv(m).rename == nil {
+		t.Errorf("Rückfrage erwartet:\n%s", m.View())
+	}
+}
+
+func TestRepoListCheckAllSkipsCollisions(t *testing.T) {
+	cfg := newCfg(t)
+	if err := os.Mkdir(filepath.Join(cfg.WorkDir, "belegt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := openRepoList(t, cfg,
+		&fakeProv{name: "gh", repos: []provider.Repo{prepo("a", "tool"), prepo("b", "TOOL"), prepo("c", "eigen"), prepo("d", "belegt")}},
+		&fakeProv{name: "gl", repos: []provider.Repo{prepo("g", "tool")}},
+	)
 	m = press(t, m, runes("a"))
-	v = m.View()
-	if !strings.Contains(v, "2 nicht angehakt (Verzeichnisname schon vergeben") || !strings.Contains(v, "Angehakt: 2 von 4") {
-		t.Errorf("a mit Kollisionen:\n%s", v)
+	v := m.View()
+	if !strings.Contains(v, "3 nicht angehakt (Namenskollision") || !strings.Contains(v, "Angehakt: 2 von 5") || rv(m).rename != nil {
+		t.Errorf("a mit Kollisionen (keine Rückfrage):\n%s", v)
 	}
 	// Nach dem Abwählen ist der Name wieder frei.
-	m = press(t, m, runes("n"), keyUp, keyUp, keyUp)
-	m = press(t, m, runes("/"), keyEsc)
-	m = press(t, m, keyDown, keySpace)
-	if !strings.Contains(m.View(), "[x] gh  b/TOOL") {
+	m = press(t, m, runes("n"), keyDown, keySpace)
+	if rv(m).rename != nil || !strings.Contains(m.View(), "[x] gh  b/TOOL") {
 		t.Errorf("nach Abwählen sollte der Name frei sein:\n%s", m.View())
 	}
 }

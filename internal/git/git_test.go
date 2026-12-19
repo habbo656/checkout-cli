@@ -443,3 +443,21 @@ func TestMaskCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestOriginURL(t *testing.T) {
+	r := testRunner()
+	dir := newRepo(t, r)
+
+	// Ohne origin: ExitError mit Exit-Code 1.
+	_, err := r.OriginURL(context.Background(), dir)
+	var exitErr *ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode != 1 {
+		t.Fatalf("ohne origin: err = %v, erwartet ExitError mit Code 1", err)
+	}
+
+	mustRun(t, r, dir, "remote", "add", "origin", "git@example.com:org/foo.git")
+	got, err := r.OriginURL(context.Background(), dir)
+	if err != nil || got != "git@example.com:org/foo.git" {
+		t.Errorf("OriginURL = %q, %v", got, err)
+	}
+}
