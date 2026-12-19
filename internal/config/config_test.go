@@ -29,18 +29,17 @@ func writeFile(t *testing.T, path, content string) {
 }
 
 type env struct {
-	work, root, target string
+	work, root string
 }
 
 func setup(t *testing.T) env {
 	t.Helper()
 	dir := t.TempDir()
 	e := env{
-		work:   filepath.Join(dir, "work"),
-		root:   filepath.Join(dir, "xdg", "checkout-cli", "config.yaml"),
-		target: filepath.Join(dir, "target"),
+		work: filepath.Join(dir, "work"),
+		root: filepath.Join(dir, "xdg", "checkout-cli", "config.yaml"),
 	}
-	for _, d := range []string{e.work, e.target} {
+	for _, d := range []string{e.work} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -53,34 +52,21 @@ func (e env) opts() Options { return Options{WorkDir: e.work, RootPath: e.root} 
 
 func TestLoadRootOnly(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+providerYAML)
+	writeFile(t, e.root, providerYAML)
 
 	cfg, err := Load(e.opts())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.TargetDir != e.target || len(cfg.Providers) != 1 || cfg.Providers[0].Token() != "secret" {
+	if len(cfg.Providers) != 1 || cfg.Providers[0].Token() != "secret" {
 		t.Fatalf("unerwartete Config: %+v", cfg)
-	}
-}
-
-func TestLoadLocalOnlyRelativeTargetDir(t *testing.T) {
-	e := setup(t)
-	writeFile(t, filepath.Join(e.work, LocalFile), "target_dir: ..\n"+providerYAML)
-
-	cfg, err := Load(e.opts())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.TargetDir != e.work {
-		t.Fatalf("target_dir = %s, erwartet %s", cfg.TargetDir, e.work)
 	}
 }
 
 func TestLoadMerge(t *testing.T) {
 	e := setup(t)
 	t.Setenv("TEST_GL_TOKEN", "secret")
-	writeFile(t, e.root, "target_dir: "+e.target+providerYAML+`
+	writeFile(t, e.root, providerYAML+`
   - name: gl
     type: gitlab
     base_url: https://gitlab.com
@@ -88,7 +74,6 @@ func TestLoadMerge(t *testing.T) {
     protocol: ssh
 `)
 	writeFile(t, filepath.Join(e.work, LocalFile), `
-target_dir: ..
 providers:
   - name: gl
     type: gitlab
@@ -107,9 +92,6 @@ providers:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.TargetDir != e.work {
-		t.Errorf("target_dir = %s, erwartet lokalen Wert %s", cfg.TargetDir, e.work)
-	}
 	names := []string{}
 	for _, p := range cfg.Providers {
 		names = append(names, p.Name)
@@ -125,10 +107,10 @@ providers:
 
 func TestLoadExplicitPathIgnoresOthers(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: /gibt/es/nicht\n")
-	writeFile(t, filepath.Join(e.work, LocalFile), "target_dir: /gibt/es/nicht\n")
+	writeFile(t, e.root, "kaputt: [\n")
+	writeFile(t, filepath.Join(e.work, LocalFile), "kaputt: [\n")
 	explicit := filepath.Join(e.work, "other.yaml")
-	writeFile(t, explicit, "target_dir: "+e.target+providerYAML)
+	writeFile(t, explicit, providerYAML)
 
 	o := e.opts()
 	o.ExplicitPath = explicit
@@ -136,8 +118,8 @@ func TestLoadExplicitPathIgnoresOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.TargetDir != e.target {
-		t.Fatalf("target_dir = %s", cfg.TargetDir)
+	if len(cfg.Providers) != 1 {
+		t.Fatalf("Provider = %+v", cfg.Providers)
 	}
 }
 
@@ -169,7 +151,7 @@ func TestLoadCreatesExample(t *testing.T) {
 
 func TestLoadUnknownField(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+"\ntarget: x\n"+providerYAML)
+	writeFile(t, e.root, "\ntarget: x\n"+providerYAML)
 	_, err := Load(e.opts())
 	if err == nil || !strings.Contains(err.Error(), "Zeile 2: unbekanntes Feld") {
 		t.Fatalf("Fehler für unbekanntes Feld erwartet, bekam %v", err)
@@ -182,7 +164,6 @@ func TestLoadUnknownField(t *testing.T) {
 func TestValidateReportsAllErrors(t *testing.T) {
 	t.Setenv("TEST_UNSET", "")
 	cfg := &Config{
-		TargetDir: "/gibt/es/nicht",
 		Providers: []Provider{
 			{Name: "a", Type: "bitbucket", BaseURL: "ftp://x", TokenEnv: "TEST_UNSET", Protocol: "git"},
 			{Name: "b", Type: "github", Groups: []string{"x"}},
@@ -195,7 +176,6 @@ func TestValidateReportsAllErrors(t *testing.T) {
 		t.Fatal("Fehler erwartet")
 	}
 	for _, want := range []string{
-		"target_dir existiert nicht oder ist kein Verzeichnis",
 		"provider a: type ungültig (erlaubt: github, gitlab)",
 		"provider a: base_url muss mit http:// oder https:// beginnen",
 		"provider a: protocol ungültig (erlaubt: ssh, https)",
@@ -214,7 +194,7 @@ func TestValidateReportsAllErrors(t *testing.T) {
 			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
 		}
 	}
-	for _, unwanted := range []string{"/gibt/es/nicht", "bitbucket", "ftp", "TEST_UNSET", `"git"`} {
+	for _, unwanted := range []string{"bitbucket", "ftp", "TEST_UNSET", `"git"`} {
 		if strings.Contains(err.Error(), unwanted) {
 			t.Errorf("Config-Wert %q darf nicht in der Meldung stehen:\n%s", unwanted, err)
 		}
@@ -224,22 +204,14 @@ func TestValidateReportsAllErrors(t *testing.T) {
 func TestValidateNoProviders(t *testing.T) {
 	cfg := &Config{}
 	err := cfg.Validate()
-	if err == nil || !strings.Contains(err.Error(), "target_dir fehlt") || !strings.Contains(err.Error(), "keine providers") {
+	if err == nil || !strings.Contains(err.Error(), "keine providers") {
 		t.Fatalf("unerwartet: %v", err)
-	}
-}
-
-func TestResolveDirHome(t *testing.T) {
-	home, _ := os.UserHomeDir()
-	got, err := resolveDir("~/x", "/base")
-	if err != nil || got != filepath.Join(home, "x") {
-		t.Fatalf("got %s, %v", got, err)
 	}
 }
 
 func TestLoadTrimsTrailingSlashOfBaseURL(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+`
+	writeFile(t, e.root, `
 providers:
   - name: gh
     type: github
@@ -263,7 +235,7 @@ func TestLoadRejectsAPIPathInBaseURL(t *testing.T) {
 		{"gitlab", "https://gitlab.example.com/api/v4"},
 	} {
 		e := setup(t)
-		writeFile(t, e.root, "target_dir: "+e.target+`
+		writeFile(t, e.root, `
 providers:
   - name: p
     type: `+tc.typ+`
@@ -305,7 +277,6 @@ func TestValidateBaseURL(t *testing.T) {
 		{"https://exa mple.com", "keine gültige URL"},
 	} {
 		cfg := &Config{
-			TargetDir: t.TempDir(),
 			Providers: []Provider{{Name: "p", Type: "github", BaseURL: tc.url, TokenEnv: "TEST_GH_TOKEN", Protocol: "ssh"}},
 		}
 		err := cfg.Validate()
@@ -320,7 +291,7 @@ func TestValidateBaseURL(t *testing.T) {
 
 func TestLoadGitLabSubpath(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+`
+	writeFile(t, e.root, `
 providers:
   - name: gl
     type: gitlab
@@ -350,7 +321,6 @@ var leakValues = []string{
 
 type leakCase struct {
 	name      string
-	target    string            // ersetzt target_dir, wenn nicht leer
 	overrides map[string]string // ersetzt Standardfelder des Providers
 	extra     string            // zusätzliche Zeilen im Provider
 	provRaw   string            // ersetzt den ganzen Providerblock, wenn nicht leer
@@ -366,7 +336,6 @@ func leakCases(v string) []leakCase {
 		{name: "base_url user:pass", overrides: map[string]string{"base_url": "https://user:" + v + "@github.com"}},
 		{name: "base_url Pfad", overrides: map[string]string{"base_url": "https://github.com/" + v + "/api"}},
 		{name: "base_url Host", overrides: map[string]string{"base_url": "https://" + v + "@:443"}},
-		{name: "target_dir", target: "/gibt/es/nicht/" + v},
 		{name: "orgs bei gitlab", overrides: map[string]string{"type": "gitlab"}, extra: "orgs: [" + v + "]"},
 		{name: "groups bei github", extra: "groups: [" + v + "]"},
 		{name: "orgs falscher Typ", extra: "orgs: " + v},
@@ -390,10 +359,6 @@ func TestErrorsNeverContainConfigValues(t *testing.T) {
 					t.Skip("harmloser Providername darf ausgegeben werden")
 				}
 				e := setup(t)
-				target := e.target
-				if c.target != "" {
-					target = c.target
-				}
 				var prov string
 				if c.provRaw != "" {
 					prov = c.provRaw
@@ -406,7 +371,7 @@ func TestErrorsNeverContainConfigValues(t *testing.T) {
 						prov += "    " + c.extra + "\n"
 					}
 				}
-				writeFile(t, e.root, "target_dir: "+target+"\nproviders:\n"+prov)
+				writeFile(t, e.root, "providers:\n"+prov)
 				_, err := Load(e.opts())
 				if err == nil {
 					t.Fatal("Fehler erwartet")
@@ -450,7 +415,7 @@ func TestProviderLabel(t *testing.T) {
 
 func TestProviderNameShownWhenHarmless(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+`
+	writeFile(t, e.root, `
 providers:
   - name: gh-1
     type: bitbucket
@@ -473,7 +438,6 @@ providers:
 func TestTokenEnvMustBeVariableName(t *testing.T) {
 	for _, v := range []string{secret, "ghp_example", "github_pat_x", "mit Leerzeichen", "a-b"} {
 		cfg := &Config{
-			TargetDir: t.TempDir(),
 			Providers: []Provider{{Name: "p", Type: "github", BaseURL: "https://github.com", TokenEnv: v, Protocol: "ssh"}},
 		}
 		err := cfg.Validate()
@@ -486,7 +450,6 @@ func TestTokenEnvMustBeVariableName(t *testing.T) {
 func TestTokenEnvUnsetDoesNotPrintName(t *testing.T) {
 	t.Setenv("TEST_NOT_SET_VAR", "")
 	cfg := &Config{
-		TargetDir: t.TempDir(),
 		Providers: []Provider{{Name: "p", Type: "github", BaseURL: "https://github.com", TokenEnv: "TEST_NOT_SET_VAR", Protocol: "ssh"}},
 	}
 	err := cfg.Validate()
@@ -498,7 +461,7 @@ func TestTokenEnvUnsetDoesNotPrintName(t *testing.T) {
 
 func TestLoadReportsDecodeAndFieldErrorsTogether(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+`
+	writeFile(t, e.root, `
 unbekannt: 1
 providers:
   - name: a
@@ -520,7 +483,7 @@ providers:
 
 func TestLoadProviderErrorsAreNotSwallowed(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+`
+	writeFile(t, e.root, `
 providers:
   - name: a
     type: github
@@ -556,16 +519,16 @@ providers:
 
 func TestLoadDuplicateKeys(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+"\ntarget_dir: "+e.target+providerYAML)
+	writeFile(t, e.root, "\nproviders: []\n"+providerYAML)
 	_, err := Load(e.opts())
-	if err == nil || !strings.Contains(err.Error(), "Zeile 2: Feld target_dir mehrfach angegeben") {
+	if err == nil || !strings.Contains(err.Error(), "Zeile 4: Feld providers mehrfach angegeben") {
 		t.Fatalf("unerwartet: %v", err)
 	}
 }
 
 func TestLoadLeadingDocumentMarkerIsFine(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "---\n# Kommentar\ntarget_dir: "+e.target+providerYAML)
+	writeFile(t, e.root, "---\n# Kommentar"+providerYAML)
 	if _, err := Load(e.opts()); err != nil {
 		t.Fatal(err)
 	}
@@ -573,7 +536,7 @@ func TestLoadLeadingDocumentMarkerIsFine(t *testing.T) {
 
 func TestLoadRejectsMultipleDocuments(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+providerYAML+"---\ntarget_dir: /x\n")
+	writeFile(t, e.root, providerYAML+"---\nproviders: []\n")
 	_, err := Load(e.opts())
 	if err == nil || !strings.Contains(err.Error(), "mehrere YAML-Dokumente") {
 		t.Fatalf("unerwartet: %v", err)
@@ -582,9 +545,9 @@ func TestLoadRejectsMultipleDocuments(t *testing.T) {
 
 func TestLoadRejectsMultipleDocumentsWhenFirstIsBroken(t *testing.T) {
 	for name, body := range map[string]string{
-		"Syntaxfehler": "target_dir: [\n---\ntarget_dir: x\n",
-		"Typfehler":    "target_dir: x\nunbekannt: 1\nproviders: foo\n---\ntarget_dir: y\n",
-		"Kopf":         "---\ntarget_dir: [\n---\ntarget_dir: y\n",
+		"Syntaxfehler": "providers: [\n---\nproviders: x\n",
+		"Typfehler":    "unbekannt: 1\nproviders: foo\n---\nproviders: y\n",
+		"Kopf":         "---\nproviders: [\n---\nproviders: y\n",
 	} {
 		e := setup(t)
 		writeFile(t, e.root, body)
@@ -600,41 +563,16 @@ func TestLoadRejectsMultipleDocumentsWhenFirstIsBroken(t *testing.T) {
 
 func TestLoadSyntaxErrorAborts(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: [\n")
+	writeFile(t, e.root, "providers: [\n")
 	_, err := Load(e.opts())
 	if err == nil || !strings.Contains(err.Error(), "kein gültiges YAML") || !strings.Contains(err.Error(), e.root) {
 		t.Fatalf("unerwartet: %v", err)
 	}
 }
 
-func TestLoadEmptyLocalTargetDirIsError(t *testing.T) {
-	for _, local := range []string{`target_dir: ""`, "target_dir:"} {
-		e := setup(t)
-		writeFile(t, e.root, "target_dir: "+e.target+providerYAML)
-		writeFile(t, filepath.Join(e.work, LocalFile), local+"\n")
-		_, err := Load(e.opts())
-		if err == nil || !strings.Contains(err.Error(), "target_dir ist leer") {
-			t.Errorf("%q: Fehler erwartet, bekam %v", local, err)
-		}
-	}
-}
-
-func TestLoadMissingLocalTargetDirKeepsRoot(t *testing.T) {
-	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+providerYAML)
-	writeFile(t, filepath.Join(e.work, LocalFile), "providers: []\n")
-	cfg, err := Load(e.opts())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.TargetDir != e.target {
-		t.Fatalf("target_dir = %s", cfg.TargetDir)
-	}
-}
-
 func TestLoadDuplicateProviderNamesInOneFile(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+providerYAML)
+	writeFile(t, e.root, providerYAML)
 	local := filepath.Join(e.work, LocalFile)
 	writeFile(t, local, providerYAML+`
   - name: gh
@@ -652,7 +590,7 @@ func TestLoadDuplicateProviderNamesInOneFile(t *testing.T) {
 func TestValidateEmptyOrgsGroupsAreErrors(t *testing.T) {
 	for typ, field := range map[string]string{"github": "groups", "gitlab": "orgs"} {
 		e := setup(t)
-		writeFile(t, e.root, "target_dir: "+e.target+`
+		writeFile(t, e.root, `
 providers:
   - name: p
     type: `+typ+`
@@ -671,7 +609,7 @@ providers:
 func TestNameWithNonTextTagIsNeverPrinted(t *testing.T) {
 	b64 := base64.StdEncoding.EncodeToString([]byte(secret))
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+`
+	writeFile(t, e.root, `
 providers:
   - name: !!binary `+b64+`
     type: bitbucket
@@ -712,13 +650,12 @@ providers:
 
 func TestLoadNonTextValuesAreTypeErrors(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: 123\nproviders:\n  - name: p\n    type: github\n    base_url: https://github.com\n    token_env: TEST_GH_TOKEN\n    protocol: true\n    orgs: [1, a]\n")
+	writeFile(t, e.root, "providers:\n  - name: p\n    type: github\n    base_url: https://github.com\n    token_env: TEST_GH_TOKEN\n    protocol: true\n    orgs: [1, a]\n")
 	_, err := Load(e.opts())
 	if err == nil {
 		t.Fatal("Fehler erwartet")
 	}
 	for _, want := range []string{
-		"Feld target_dir hat nicht den erwarteten Typ",
 		"provider p: Feld protocol hat nicht den erwarteten Typ",
 		"provider p: Feld orgs hat nicht den erwarteten Typ",
 	} {
@@ -726,7 +663,7 @@ func TestLoadNonTextValuesAreTypeErrors(t *testing.T) {
 			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
 		}
 	}
-	for _, unwanted := range []string{"target_dir fehlt", "target_dir ist leer", "protocol fehlt"} {
+	for _, unwanted := range []string{"protocol fehlt"} {
 		if strings.Contains(err.Error(), unwanted) {
 			t.Errorf("unerwartete Meldung %q\nbekam:\n%s", unwanted, err)
 		}
@@ -735,7 +672,7 @@ func TestLoadNonTextValuesAreTypeErrors(t *testing.T) {
 
 func TestLoadDuplicateProviderIsStillValidated(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+providerYAML+`
+	writeFile(t, e.root, providerYAML+`
   - name: gh
     type: gitlab
     base_url: https://gitlab.com/api/v4
@@ -757,7 +694,7 @@ func TestLoadDuplicateProviderIsStillValidated(t *testing.T) {
 
 func TestLoadDuplicateInLocalReplacingRootIsStillValidated(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+providerYAML)
+	writeFile(t, e.root, providerYAML)
 	writeFile(t, filepath.Join(e.work, LocalFile), providerYAML+`
   - name: gh
     type: github
@@ -772,7 +709,7 @@ func TestLoadDuplicateInLocalReplacingRootIsStillValidated(t *testing.T) {
 
 func TestLoadSyntaxErrorInSecondDocumentKeepsEarlierErrors(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+`
+	writeFile(t, e.root, `
 unbekannt: 1
 providers:
   - name: a
@@ -780,7 +717,7 @@ providers:
     base_url: https://github.com
     protocol: svn
 ---
-target_dir: [
+providers: [
 `)
 	_, err := Load(e.opts())
 	if err == nil {
@@ -804,7 +741,7 @@ target_dir: [
 
 func TestLoadSyntaxErrorInSecondDocumentWithMerge(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+providerYAML)
+	writeFile(t, e.root, providerYAML)
 	writeFile(t, filepath.Join(e.work, LocalFile), `
 providers:
   - name: gh
@@ -812,7 +749,7 @@ providers:
     base_url: https://github.com
     protocol: svn
 ---
-target_dir: [
+providers: [
 `)
 	_, err := Load(e.opts())
 	if err == nil {
@@ -827,7 +764,7 @@ target_dir: [
 
 func TestLoadMergeKeyNotSupported(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+`
+	writeFile(t, e.root, `
 base: &base
   type: github
 providers:
@@ -848,7 +785,7 @@ providers:
 
 func TestLoadAliasesForValuesWork(t *testing.T) {
 	e := setup(t)
-	writeFile(t, e.root, "target_dir: "+e.target+`
+	writeFile(t, e.root, `
 providers:
   - name: gh
     type: github
@@ -872,26 +809,6 @@ providers:
 	}
 }
 
-func TestLoadTargetDirResolveErrorKeepsCollectedErrors(t *testing.T) {
-	e := setup(t)
-	t.Setenv("HOME", "")
-	writeFile(t, e.root, "target_dir: ~/repos-geheim\n"+providerYAML+"---\ntarget_dir: [\n")
-	_, err := Load(e.opts())
-	if err == nil {
-		t.Fatal("Fehler erwartet")
-	}
-	for _, want := range []string{"target_dir lässt sich nicht auflösen", "enthält mehrere YAML-Dokumente", "kein gültiges YAML"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
-		}
-	}
-	for _, unwanted := range []string{"repos-geheim", "target_dir fehlt", "target_dir ist leer"} {
-		if strings.Contains(err.Error(), unwanted) {
-			t.Errorf("unerwartet: %q\nbekam:\n%s", unwanted, err)
-		}
-	}
-}
-
 func TestProviderLabelMethod(t *testing.T) {
 	tests := []struct {
 		name string
@@ -908,5 +825,38 @@ func TestProviderLabelMethod(t *testing.T) {
 		if got := (Provider{Name: tt.name}).Label(tt.pos); got != tt.want {
 			t.Errorf("Label(%q, %d) = %q, erwartet %q", tt.name, tt.pos, got, tt.want)
 		}
+	}
+}
+
+func TestLoadTargetDirIsRejected(t *testing.T) {
+	for name, body := range map[string]string{
+		"Wert":  "target_dir: /irgendwo\n" + providerYAML,
+		"leer":  "target_dir:\n" + providerYAML,
+		"Typ":   "target_dir: 123\n" + providerYAML,
+		"Liste": "target_dir: [a]\n" + providerYAML,
+	} {
+		for _, where := range []string{"root", "lokal"} {
+			e := setup(t)
+			path := e.root
+			if where == "lokal" {
+				path = filepath.Join(e.work, LocalFile)
+				writeFile(t, e.root, providerYAML)
+			}
+			writeFile(t, path, body)
+			_, err := Load(e.opts())
+			if err == nil || !strings.Contains(err.Error(), "target_dir wird nicht mehr unterstützt; Repos liegen im Startordner") {
+				t.Errorf("%s/%s: unerwartet: %v", name, where, err)
+				continue
+			}
+			if strings.Contains(err.Error(), "irgendwo") {
+				t.Errorf("%s/%s: Wert in der Meldung: %v", name, where, err)
+			}
+		}
+	}
+}
+
+func TestExampleConfigHasNoTargetDir(t *testing.T) {
+	if strings.Contains(example, "target_dir") {
+		t.Error("Beispiel-Config darf target_dir nicht enthalten")
 	}
 }

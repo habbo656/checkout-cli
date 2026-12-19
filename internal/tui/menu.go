@@ -104,9 +104,9 @@ type menuItem struct {
 // Zifferntaste (1-basiert). Spätere Tickets ersetzen die Platzhalter durch
 // ihre eigenen Ansichten.
 var menuItems = []menuItem{
-	{"Auschecken", func(_ *config.Config, id viewID) tea.Model { return newPlaceholder("Auschecken", id) }},
-	{"Aktualisieren", func(_ *config.Config, id viewID) tea.Model { return newPlaceholder("Aktualisieren", id) }},
-	{"Branches löschen", func(_ *config.Config, id viewID) tea.Model { return newPlaceholder("Branches löschen", id) }},
+	{"Repo-Liste pflegen", func(_ *config.Config, id viewID) tea.Model { return newPlaceholder("Repo-Liste pflegen", id) }},
+	{"Auschecken / Aktualisieren", func(_ *config.Config, id viewID) tea.Model { return newPlaceholder("Auschecken / Aktualisieren", id) }},
+	{"Branches pflegen", func(_ *config.Config, id viewID) tea.Model { return newPlaceholder("Branches pflegen", id) }},
 	{"Beenden", nil},
 }
 
@@ -216,8 +216,8 @@ func (m model) View() string {
 
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("checkout-cli") + "\n")
-	if m.cfg != nil && m.cfg.TargetDir != "" {
-		b.WriteString(hintStyle.Render("Zielverzeichnis: "+safeText(m.cfg.TargetDir)) + "\n")
+	if m.cfg != nil && m.cfg.WorkDir != "" {
+		b.WriteString(hintStyle.Render("Startordner: "+safeText(m.cfg.WorkDir)) + "\n")
 	}
 	b.WriteString("\n")
 	for i, item := range menuItems {

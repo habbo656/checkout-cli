@@ -23,14 +23,12 @@ const LocalFile = ".checkout-cli/config.yaml"
 var ErrExampleCreated = errors.New("Beispiel-Config angelegt")
 
 type Config struct {
-	TargetDir string
 	Providers []Provider
 
-	// targetDirSet unterscheidet ein explizit (auch leer) gesetztes
-	// target_dir von einem fehlenden.
-	targetDirSet bool
-	// targetDirBad: target_dir hatte den falschen Typ und wurde schon gemeldet.
-	targetDirBad bool
+	// WorkDir ist der Startordner. Dort liegen die Repos
+	// (<WorkDir>/<verzeichnis>) und die lokale Config. Gesetzt wird er vom
+	// Aufrufer (main), nicht aus einer Datei; Load füllt ihn nicht.
+	WorkDir string
 }
 
 type Provider struct {
@@ -182,17 +180,6 @@ func readFile(path string) (*Config, error) {
 			r.errs = append(r.errs, multiDocErr, syntaxError(path, err))
 		}
 	}
-	if cfg.TargetDir != "" {
-		dir, err := resolveDir(cfg.TargetDir, filepath.Dir(path))
-		if err != nil {
-			// Gesammelte Fehler nicht verwerfen; der Wert wird nicht ausgegeben.
-			r.errs = append(r.errs, fmt.Errorf("Config %s: target_dir lässt sich nicht auflösen (Home-Verzeichnis unbekannt)", path))
-			cfg.TargetDir = ""
-			cfg.targetDirBad = true
-		} else {
-			cfg.TargetDir = dir
-		}
-	}
 	return cfg, errors.Join(r.errs...)
 }
 
@@ -273,7 +260,7 @@ func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.ShortTag(
 func isText(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.ShortTag() == "!!str" }
 
 var (
-	configFields   = []string{"target_dir", "providers"}
+	configFields   = []string{"target_dir", "providers"} // target_dir nur, um es gezielt abzulehnen
 	providerFields = []string{"name", "type", "base_url", "token_env", "protocol", "orgs", "groups"}
 )
 
@@ -287,15 +274,12 @@ func (r *docReader) config(doc *yaml.Node) *Config {
 		return cfg
 	}
 	if top.Kind != yaml.MappingNode {
-		r.add(top.Line, "", "die oberste Ebene muss ein Mapping mit target_dir und providers sein")
+		r.add(top.Line, "", "die oberste Ebene muss ein Mapping mit providers sein")
 		return cfg
 	}
 	f := r.fields(top, configFields, "")
 	if n, ok := f["target_dir"]; ok {
-		cfg.targetDirSet = true
-		var ok bool
-		cfg.TargetDir, ok = r.str(n, "", "target_dir")
-		cfg.targetDirBad = !ok
+		r.add(n.Line, "", "target_dir wird nicht mehr unterstützt; Repos liegen im Startordner")
 	}
 	n, ok := f["providers"]
 	if !ok {
@@ -423,22 +407,7 @@ func (r *docReader) provider(n *yaml.Node, idx int) Provider {
 	return p
 }
 
-func resolveDir(dir, base string) (string, error) {
-	if dir == "~" || strings.HasPrefix(dir, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		dir = filepath.Join(home, strings.TrimPrefix(dir, "~"))
-	}
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(base, dir)
-	}
-	return filepath.Clean(dir), nil
-}
-
-// merge: ein gesetztes lokales target_dir (auch leer) überschreibt Root; Provider mit gleichem Namen
-// werden vollständig ersetzt, neue ergänzt.
+// merge: Provider mit gleichem Namen werden vollständig ersetzt, neue ergänzt.
 func merge(root, local *Config) *Config {
 	if root == nil {
 		return local
@@ -446,12 +415,7 @@ func merge(root, local *Config) *Config {
 	if local == nil {
 		return root
 	}
-	out := &Config{TargetDir: root.TargetDir, targetDirSet: root.targetDirSet, targetDirBad: root.targetDirBad}
-	if local.targetDirSet || local.TargetDir != "" {
-		out.TargetDir = local.TargetDir
-		out.targetDirSet = true
-		out.targetDirBad = local.targetDirBad
-	}
+	out := &Config{}
 	idx := map[string]int{}
 	for _, p := range root.Providers {
 		idx[p.Name] = len(out.Providers)
@@ -478,17 +442,6 @@ func (c *Config) Validate() error {
 	var errs []error
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 
-	switch {
-	case c.targetDirBad:
-	case c.TargetDir == "" && c.targetDirSet:
-		add("target_dir ist leer")
-	case c.TargetDir == "":
-		add("target_dir fehlt")
-	default:
-		if fi, err := os.Stat(c.TargetDir); err != nil || !fi.IsDir() {
-			add("target_dir existiert nicht oder ist kein Verzeichnis")
-		}
-	}
 	if len(c.Providers) == 0 {
 		add("keine providers konfiguriert")
 	}
@@ -618,9 +571,6 @@ func checkBaseURL(raw string) string {
 const example = `# Konfiguration für checkout-cli.
 # Lokale Ergänzungen: .checkout-cli/config.yaml im Startordner.
 # Provider mit gleichem Namen ersetzen dort den Eintrag aus dieser Datei.
-
-# Ordner für alle Checkouts (~ und Pfade relativ zu dieser Datei erlaubt).
-target_dir: ~/Projects
 
 providers:
   - name: github

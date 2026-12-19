@@ -52,7 +52,7 @@ func send(t *testing.T, m tea.Model, msg tea.Msg) (tea.Model, bool) {
 }
 
 func newTestModel() tea.Model {
-	return newModel(&config.Config{TargetDir: "/tmp/ziel"})
+	return newModel(&config.Config{WorkDir: "/tmp/start"})
 }
 
 func cursorOf(t *testing.T, m tea.Model) int {
@@ -64,20 +64,20 @@ func inSubview(m tea.Model) bool { return m.(model).active != nil }
 
 func TestMenuView(t *testing.T) {
 	v := newTestModel().View()
-	for _, want := range []string{"checkout-cli", "/tmp/ziel", "1. Auschecken", "2. Aktualisieren", "3. Branches löschen", "4. Beenden"} {
+	for _, want := range []string{"checkout-cli", "Startordner: /tmp/start", "1. Repo-Liste pflegen", "2. Auschecken / Aktualisieren", "3. Branches pflegen", "4. Beenden"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("View enthält %q nicht:\n%s", want, v)
 		}
 	}
-	if !strings.Contains(v, "> 1. Auschecken") {
+	if !strings.Contains(v, "> 1. Repo-Liste pflegen") {
 		t.Errorf("erster Eintrag sollte markiert sein:\n%s", v)
 	}
 }
 
 func TestMenuViewWithoutConfig(t *testing.T) {
 	v := newModel(nil).View()
-	if strings.Contains(v, "Zielverzeichnis") {
-		t.Errorf("ohne Config kein Zielverzeichnis erwartet:\n%s", v)
+	if strings.Contains(v, "Startordner") {
+		t.Errorf("ohne Config kein Startordner erwartet:\n%s", v)
 	}
 }
 
@@ -115,7 +115,7 @@ func TestNavigation(t *testing.T) {
 }
 
 func TestEnterOpensSubview(t *testing.T) {
-	for i, title := range []string{"Auschecken", "Aktualisieren", "Branches löschen"} {
+	for i, title := range []string{"Repo-Liste pflegen", "Auschecken / Aktualisieren", "Branches pflegen"} {
 		m := newTestModel()
 		for range i {
 			m, _ = send(t, m, keyDown)
@@ -144,7 +144,7 @@ func TestEnterOnBeendenQuits(t *testing.T) {
 }
 
 func TestDirectSelection(t *testing.T) {
-	for i, title := range []string{"Auschecken", "Aktualisieren", "Branches löschen"} {
+	for i, title := range []string{"Repo-Liste pflegen", "Auschecken / Aktualisieren", "Branches pflegen"} {
 		m, quit := send(t, newTestModel(), runes(string(rune('1'+i))))
 		if quit || !inSubview(m) {
 			t.Fatalf("Ziffer %d: Unteransicht erwartet", i+1)
@@ -180,7 +180,7 @@ func TestBackToMenuFromEverySubview(t *testing.T) {
 		if got := cursorOf(t, m); got != i {
 			t.Errorf("Eintrag %d: Auswahl nach Zurück = %d, erwartet %d", i+1, got, i)
 		}
-		if !strings.Contains(m.View(), "1. Auschecken") {
+		if !strings.Contains(m.View(), "1. Repo-Liste pflegen") {
 			t.Errorf("Eintrag %d: Menü erwartet:\n%s", i+1, m.View())
 		}
 	}
@@ -247,16 +247,16 @@ func TestWindowSizeReachesSubview(t *testing.T) {
 	}
 }
 
-func TestTargetDirIsEscapedInView(t *testing.T) {
+func TestWorkDirIsEscapedInView(t *testing.T) {
 	dir := "/tmp/\x1b[31mrot\n\x1b]0;titel\a\r\t\u0085\x7f\xff\u202e"
-	v := newModel(&config.Config{TargetDir: dir}).View()
+	v := newModel(&config.Config{WorkDir: dir}).View()
 	for _, r := range v {
 		if r == '\x1b' || r == '\a' || r == '\r' || r == '\t' || r == '\u0085' || r == '\x7f' || r == '\u202e' || r == utf8.RuneError {
 			t.Fatalf("View enthält unmaskiertes Zeichen %q:\n%q", r, v)
 		}
 	}
 	// Die einzigen Zeilenumbrüche stammen vom Layout, nicht vom Pfad.
-	if got, want := strings.Count(v, "\n"), strings.Count(newModel(&config.Config{TargetDir: "/tmp/x"}).View(), "\n"); got != want {
+	if got, want := strings.Count(v, "\n"), strings.Count(newModel(&config.Config{WorkDir: "/tmp/x"}).View(), "\n"); got != want {
 		t.Errorf("Zeilenumbrüche = %d, erwartet %d:\n%q", got, want, v)
 	}
 	if !strings.Contains(v, `\x1b[31mrot\n\x1b]0;titel\a\r\t\u0085\x7f\xff\u202e`) {

@@ -21,7 +21,12 @@ func main() {
 }
 
 func run(configPath string) error {
-	opts, err := resolveOptions(configPath, os.Getwd, config.DefaultRootPath)
+	// Der Startordner gilt auch bei --config als Ordner für die Repos.
+	workDir, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	opts, err := resolveOptions(configPath, func() (string, error) { return workDir, nil }, config.DefaultRootPath)
 	if err != nil {
 		return err
 	}
@@ -33,11 +38,12 @@ func run(configPath string) error {
 	if err != nil {
 		return fmt.Errorf("Config ungültig:\n%w", err)
 	}
+	cfg.WorkDir = workDir
 	return tui.Run(cfg)
 }
 
 // resolveOptions ermittelt die Config-Optionen. Mit --config (configPath)
-// werden Arbeitsverzeichnis und Root-Pfad weder ermittelt noch gebraucht.
+// werden für das Laden weder Arbeitsverzeichnis noch Root-Pfad gebraucht.
 func resolveOptions(configPath string, getwd, rootPath func() (string, error)) (config.Options, error) {
 	if configPath != "" {
 		return config.Options{ExplicitPath: configPath}, nil

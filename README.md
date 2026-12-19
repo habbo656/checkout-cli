@@ -2,7 +2,7 @@
 
 Terminal-Tool zum Auschecken und Aktualisieren lokaler Git-Repositories von GitHub und GitLab.
 
-> Status: in Entwicklung. Bisher umgesetzt sind das Grundgerüst, das Laden der Konfiguration und das Hauptmenü. Die Ansichten dahinter sind noch Platzhalter.
+> Status: in Entwicklung. Bisher umgesetzt sind das Grundgerüst, das Laden der Konfiguration und das Hauptmenü. Die Ansichten dahinter sind noch Platzhalter. Die Repos liegen im Ordner, in dem das Tool gestartet wird (Startordner).
 
 ## Voraussetzungen
 
@@ -24,11 +24,11 @@ go build -o checkout-cli ./cmd/checkout-cli
 
 ## Bedienung
 
-Nach dem Start zeigt das Tool das Hauptmenü (mit dem konfigurierten Zielverzeichnis in der Kopfzeile):
+Nach dem Start zeigt das Tool das Hauptmenü (mit dem Startordner in der Kopfzeile):
 
-1. Auschecken
-2. Aktualisieren
-3. Branches löschen
+1. Repo-Liste pflegen
+2. Auschecken / Aktualisieren
+3. Branches pflegen
 4. Beenden
 
 | Taste | Wirkung |
@@ -40,7 +40,7 @@ Nach dem Start zeigt das Tool das Hauptmenü (mit dem konfigurierten Zielverzeic
 | `Esc` | In einer Ansicht: zurück ins Hauptmenü |
 | `Ctrl+C` | Überall: beenden |
 
-In den Ansichten beendet `q` das Tool nicht, weil dort Texteingaben (z. B. Filter) möglich sind. Auschecken, Aktualisieren und Branches löschen zeigen bisher nur den Hinweis „Noch nicht umgesetzt“.
+In den Ansichten beendet `q` das Tool nicht, weil dort Texteingaben (z. B. Filter) möglich sind. Die ersten drei Einträge zeigen bisher nur den Hinweis „Noch nicht umgesetzt“.
 
 ## Konfiguration
 
@@ -60,9 +60,6 @@ Gibt es weder eine Root-Config noch eine lokale Config, legt das Tool eine Beisp
 ### Aufbau
 
 ```yaml
-# Ordner für alle Checkouts. Jedes Repo landet als <target_dir>/<repo> darin.
-target_dir: ~/Projects
-
 providers:
   - name: github                  # eindeutiger Name, wird in Meldungen angezeigt (siehe unten)
     type: github                  # github | gitlab
@@ -83,7 +80,6 @@ providers:
 
 | Feld | Pflicht | Beschreibung |
 |---|---|---|
-| `target_dir` | ja | Ordner für alle Checkouts. Erlaubt sind `~` und Pfade relativ zur Config-Datei. Der Ordner muss existieren. |
 | `providers[].name` | ja | Eindeutiger Name des Providers. Erscheint in Meldungen, wenn er harmlos ist (siehe oben). |
 | `providers[].type` | ja | `github` oder `gitlab`. |
 | `providers[].base_url` | ja | Adresse des Servers (Web-URL), bei beiden Providern ohne API-Pfad: GitHub `https://github.com` bzw. bei GitHub Enterprise Server z. B. `https://github.example.com`, GitLab `https://gitlab.com` oder eigener Server. Ein abschließender `/` wird entfernt. |
@@ -98,7 +94,7 @@ Alle Textfelder und Listeneinträge müssen YAML-Text sein. Zahlen, `true`/`fals
 
 **YAML-Anker und -Aliase:** Aliase auf Werte funktionieren (z. B. `base_url: &url https://github.com` und später `base_url: *url`, ebenso für Listen und ganze Provider-Einträge). Der YAML-Merge-Key `<<` wird bewusst **nicht** unterstützt und mit der Meldung „YAML-Merge-Key << wird nicht unterstützt“ abgelehnt. Gemeinsame Werte lassen sich stattdessen über Aliase auf einzelne Felder teilen.
 
-`orgs` bei GitLab-Providern und `groups` bei GitHub-Providern sind ein Fehler, auch als leere Liste (`[]`). Ein explizit leeres `target_dir` ist ebenfalls ein Fehler, auch in der lokalen Config.
+`orgs` bei GitLab-Providern und `groups` bei GitHub-Providern sind ein Fehler, auch als leere Liste (`[]`).
 
 Fehlermeldungen wiederholen keine Werte aus der Config, damit versehentlich eingetragene Tokens nirgends auftauchen. Stattdessen nennen sie das Feld, die Zeile und die erlaubten Werte. Das gilt auch für unbekannte Feldnamen (nur die Zeile wird genannt) und für `token_env` (die Meldung nennt nicht den Namen der Variable). Einzige Ausnahme ist der Providername: Er steht in den Meldungen, wenn er harmlos ist (höchstens 40 Zeichen, nur Buchstaben, Ziffern, `_` und `-`, und kein Token-Präfix wie `ghp_` oder `github_pat_`). Sonst nennt die Meldung die Position des Providers, z. B. `provider #2`. `token_env` muss der Name einer Umgebungsvariable sein (kein Token-Präfix), und `base_url` darf keine Zugangsdaten (`user:passwort@`) enthalten.
 
@@ -114,21 +110,19 @@ Fehlermeldungen wiederholen keine Werte aus der Config, damit versehentlich eing
 
 `https://api.github.com` ist als `base_url` nicht erlaubt (auch nicht bei anderen Providern); verwende `https://github.com`. Ein abschließender `/` wird entfernt. Pfade ohne `api`-Segment, z. B. GitLab unter `https://example.com/gitlab`, sind erlaubt.
 
-### Relative Pfade in `target_dir`
+### Startordner
 
-Relative Pfade beziehen sich auf den Ordner der Config-Datei. In einer lokalen Config (`<startordner>/.checkout-cli/config.yaml`) bedeutet daher `target_dir: ..` den Startordner.
+Die Repos liegen im Ordner, in dem das Tool gestartet wird (auch bei `--config`). Ein Feld `target_dir` gibt es nicht mehr. Steht es noch in einer Config, meldet das Tool „target_dir wird nicht mehr unterstützt; Repos liegen im Startordner“. Entferne es dann aus der Datei.
 
 ### Zusammenführen von Root-Config und lokaler Config
 
-- Ein `target_dir` aus der lokalen Config überschreibt das aus der Root-Config.
 - Ein lokaler Provider mit demselben `name` ersetzt den Root-Eintrag vollständig. Einzelne Felder werden nicht übernommen.
 - Lokale Provider mit neuem `name` werden ergänzt.
 
-Beispiel: Die Root-Config enthält die Provider `github` und `sample-gitlab`. In einem Projektordner sollen die Repos in diesem Ordner landen, und für GitLab sollen nur die Projekte der Gruppe `team-b` erscheinen:
+Beispiel: Die Root-Config enthält die Provider `github` und `sample-gitlab`. In einem Projektordner sollen für GitLab nur die Projekte der Gruppe `team-b` erscheinen:
 
 ```yaml
 # <projektordner>/.checkout-cli/config.yaml
-target_dir: ..
 providers:
   - name: sample-gitlab
     type: gitlab
