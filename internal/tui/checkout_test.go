@@ -470,20 +470,16 @@ func TestCheckoutWithoutSwitchKeepsBranch(t *testing.T) {
 
 // Mit Schalter wechseln Repos auf anderem Branch (auch detached) auf den
 // Default-Branch und werden dort aktualisiert; Repos auf dem Default-Branch
-// bleiben dort. Repos mit Änderungen werden (bis Ticket 05) nicht gewechselt,
-// aber wie sonst aktualisiert.
+// bleiben dort. Repos mit Änderungen siehe die Nachfrage-Tests unten.
 func TestCheckoutSwitchToDefault(t *testing.T) {
 	f := newCheckoutFixture(t)
 	remotes := map[string]string{}
-	for _, n := range []string{"dev", "det", "main", "dirty"} {
+	for _, n := range []string{"dev", "det", "main"} {
 		remotes[n] = f.remote(t, n)
 	}
 	gitIn(t, f.clone(t, "dev"), "checkout", "-b", "feature", "--track", "origin/main")
 	gitIn(t, f.clone(t, "det"), "checkout", "--detach")
 	f.clone(t, "main")
-	dirty := f.clone(t, "dirty")
-	gitIn(t, dirty, "checkout", "-b", "feature", "--track", "origin/main")
-	writeTestFile(t, dirty, "a.txt", "lokal\n")
 	for _, dir := range remotes {
 		writeTestFile(t, dir, "b.txt", "b\n")
 		gitIn(t, dir, "add", ".")
@@ -494,7 +490,7 @@ func TestCheckoutSwitchToDefault(t *testing.T) {
 	m, _ = send(t, m, runes("w"))
 	m, _ = send(t, m, keyEnter)
 	v := cv(m)
-	for _, n := range []string{"dev", "det", "main", "dirty"} {
+	for _, n := range []string{"dev", "det", "main"} {
 		if it := v.item(t, n); it.state != stateDone || it.err != nil {
 			t.Errorf("%s: state=%v err=%v", n, it.state, it.err)
 		}
@@ -511,10 +507,276 @@ func TestCheckoutSwitchToDefault(t *testing.T) {
 	if it := v.item(t, "dev"); it.out != outUpdated {
 		t.Errorf("dev: out=%v; erwartet aktualisiert", it.out)
 	}
-	if got := strings.TrimSpace(gitIn(t, dirty, "branch", "--show-current")); got != "feature" {
-		t.Errorf("dirty: Branch = %q; erwartet feature (nicht gewechselt)", got)
+}
+
+// dirty legt ein Repo an, das auf dem Branch feature steht und eine
+// uncommittete Änderung an a.txt hat. Das Remote hat danach einen neuen Commit
+// (b.txt). Der Rückgabewert ist (Remote, Klon).
+func (f *checkoutFixture) dirty(t *testing.T, name string) (string, string) {
+	t.Helper()
+	remote := f.remote(t, name)
+	clone := f.clone(t, name)
+	gitIn(t, clone, "checkout", "-b", "feature", "--track", "origin/main")
+	writeTestFile(t, clone, "a.txt", "lokal\n")
+	writeTestFile(t, remote, "b.txt", "b\n")
+	gitIn(t, remote, "add", ".")
+	gitIn(t, remote, "commit", "-m", "b")
+	return remote, clone
+}
+
+// asked startet den Lauf mit eingeschaltetem Schalter; die Ansicht wartet dann
+// auf die Antwort der Nachfrage.
+func (f *checkoutFixture) asked(t *testing.T) tea.Model {
+	t.Helper()
+	m := f.open(t)
+	m, _ = send(t, m, runes("w"))
+	m, _ = send(t, m, keyEnter)
+	return m
+}
+
+func branchOf(t *testing.T, dir string) string {
+	t.Helper()
+	return strings.TrimSpace(gitIn(t, dir, "branch", "--show-current"))
+}
+
+func actionKinds(it checkoutItem) []actionKind {
+	var kinds []actionKind
+	for _, a := range it.actions {
+		kinds = append(kinds, a.kind)
 	}
-	if got := readTestFile(t, dirty, "a.txt"); got != "lokal\n" {
-		t.Errorf("dirty: lokale Änderung verloren: %q", got)
+	return kinds
+}
+
+func TestCheckoutAsksOnChanges(t *testing.T) {
+	f := newCheckoutFixture(t)
+	_, clone := f.dirty(t, "r")
+
+	m := f.asked(t)
+	it := cv(m).item(t, "r")
+	if it.state != stateAsking {
+		t.Fatalf("state=%v; erwartet Nachfrage", it.state)
+	}
+	view := m.View()
+	for _, want := range []string{"lokale Änderungen, steht auf „feature“ (Default-Branch: „main“)", "1 Überspringen", "2 Stashen", "3 Stashen + zurückholen", "4 Nur aktualisieren", "5 Vorgang abbrechen", "wartet auf Antwort", "0 von 1 fertig"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("Nachfrage enthält %q nicht:\n%s", want, view)
+		}
+	}
+	// Bis zur Antwort ist nichts verändert; andere Tasten wirken nicht.
+	m, _ = send(t, m, runes("x"))
+	m, _ = send(t, m, keyEnter)
+	if cv(m).item(t, "r").state != stateAsking || branchOf(t, clone) != "feature" || readTestFile(t, clone, "a.txt") != "lokal\n" {
+		t.Error("ohne Antwort darf sich nichts ändern")
+	}
+	// Esc verlässt die Ansicht auch während der Nachfrage.
+	if m, _ = send(t, m, keyEsc); inSubview(m) {
+		t.Error("Esc soll zurückführen")
+	}
+}
+
+func TestCheckoutAsksOnlyWhenSwitching(t *testing.T) {
+	f := newCheckoutFixture(t)
+	remote := f.remote(t, "main")
+	clone := f.clone(t, "main") // steht auf dem Default-Branch
+	writeTestFile(t, clone, "a.txt", "lokal\n")
+	writeTestFile(t, remote, "b.txt", "b\n")
+	gitIn(t, remote, "add", ".")
+	gitIn(t, remote, "commit", "-m", "b")
+
+	m := f.asked(t)
+	it := cv(m).item(t, "main")
+	if it.state != stateDone || it.out != outUpdated || len(it.actions) != 0 {
+		t.Fatalf("state=%v out=%v err=%v actions=%v; erwartet aktualisiert ohne Nachfrage", it.state, it.out, it.err, it.actions)
+	}
+	if readTestFile(t, clone, "a.txt") != "lokal\n" {
+		t.Error("lokale Änderung verloren")
+	}
+}
+
+func TestCheckoutSkip(t *testing.T) {
+	f := newCheckoutFixture(t)
+	_, clone := f.dirty(t, "r")
+
+	m, _ := send(t, f.asked(t), runes("1"))
+	it := cv(m).item(t, "r")
+	if it.state != stateDone || it.out != outSkipped || it.status() != "übersprungen" || len(it.actions) != 0 {
+		t.Fatalf("state=%v out=%v actions=%v; erwartet übersprungen", it.state, it.out, it.actions)
+	}
+	if branchOf(t, clone) != "feature" || readTestFile(t, clone, "a.txt") != "lokal\n" {
+		t.Error("Repo muss unverändert bleiben")
+	}
+	if _, err := os.Stat(filepath.Join(clone, "b.txt")); err == nil {
+		t.Error("Repo darf nicht aktualisiert werden")
+	}
+	if out := gitIn(t, clone, "stash", "list"); out != "" {
+		t.Errorf("kein Stash erwartet: %q", out)
+	}
+	if !strings.Contains(m.View(), "Fertig: 0 geklont · 0 aktualisiert · 0 unverändert · 1 übersprungen · 0 Fehler/Konflikt") {
+		t.Errorf("Zusammenfassung erwartet:\n%s", m.View())
+	}
+}
+
+func TestCheckoutStash(t *testing.T) {
+	f := newCheckoutFixture(t)
+	_, clone := f.dirty(t, "r")
+
+	m, _ := send(t, f.asked(t), runes("2"))
+	it := cv(m).item(t, "r")
+	if it.state != stateDone || it.out != outUpdated || it.err != nil {
+		t.Fatalf("state=%v out=%v err=%v; erwartet aktualisiert", it.state, it.out, it.err)
+	}
+	if branchOf(t, clone) != "main" || readTestFile(t, clone, "b.txt") != "b\n" || readTestFile(t, clone, "a.txt") != "a\n" {
+		t.Error("erwartet: auf main gewechselt, aktualisiert, Änderung gestasht")
+	}
+	if out := gitIn(t, clone, "stash", "list"); strings.Count(out, "\n") != 1 {
+		t.Errorf("Stash muss liegen bleiben: %q", out)
+	}
+	want := []action{{kind: actStashed}, {kind: actSwitched, from: "feature"}}
+	if fmt.Sprint(it.actions) != fmt.Sprint(want) {
+		t.Errorf("actions = %v; erwartet %v", it.actions, want)
+	}
+}
+
+func TestCheckoutStashPop(t *testing.T) {
+	f := newCheckoutFixture(t)
+	_, clone := f.dirty(t, "r")
+
+	m, _ := send(t, f.asked(t), runes("3"))
+	it := cv(m).item(t, "r")
+	if it.state != stateDone || it.out != outUpdated || it.err != nil {
+		t.Fatalf("state=%v out=%v err=%v; erwartet aktualisiert", it.state, it.out, it.err)
+	}
+	if branchOf(t, clone) != "main" || readTestFile(t, clone, "b.txt") != "b\n" || readTestFile(t, clone, "a.txt") != "lokal\n" {
+		t.Error("erwartet: auf main gewechselt, aktualisiert, Änderung zurückgeholt")
+	}
+	if out := gitIn(t, clone, "stash", "list"); out != "" {
+		t.Errorf("Stash muss zurückgeholt sein: %q", out)
+	}
+	want := []action{{kind: actStashed}, {kind: actSwitched, from: "feature"}, {kind: actStashPopped}}
+	if fmt.Sprint(it.actions) != fmt.Sprint(want) {
+		t.Errorf("actions = %v; erwartet %v", it.actions, want)
+	}
+}
+
+// Bei detached HEAD ist from der Commit.
+func TestCheckoutStashDetached(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	clone := f.clone(t, "r")
+	gitIn(t, clone, "checkout", "--detach")
+	head := strings.TrimSpace(gitIn(t, clone, "rev-parse", "HEAD"))
+	writeTestFile(t, clone, "a.txt", "lokal\n")
+
+	m, _ := send(t, f.asked(t), runes("3"))
+	it := cv(m).item(t, "r")
+	if it.state != stateDone || it.err != nil {
+		t.Fatalf("state=%v err=%v", it.state, it.err)
+	}
+	if len(it.actions) != 3 || it.actions[1] != (action{kind: actSwitched, from: head}) {
+		t.Errorf("actions = %v; erwartet Wechsel von %s", it.actions, head)
+	}
+	if branchOf(t, clone) != "main" || readTestFile(t, clone, "a.txt") != "lokal\n" {
+		t.Error("erwartet: auf main, Änderung zurückgeholt")
+	}
+}
+
+func TestCheckoutUpdateOnly(t *testing.T) {
+	f := newCheckoutFixture(t)
+	_, clone := f.dirty(t, "r")
+
+	m, _ := send(t, f.asked(t), runes("4"))
+	it := cv(m).item(t, "r")
+	if it.state != stateDone || it.out != outUpdated || it.err != nil || len(it.actions) != 0 {
+		t.Fatalf("state=%v out=%v err=%v actions=%v; erwartet aktualisiert", it.state, it.out, it.err, it.actions)
+	}
+	if branchOf(t, clone) != "feature" || readTestFile(t, clone, "b.txt") != "b\n" || readTestFile(t, clone, "a.txt") != "lokal\n" {
+		t.Error("erwartet: auf feature geblieben, aktualisiert, Änderung erhalten")
+	}
+	if out := gitIn(t, clone, "stash", "list"); out != "" {
+		t.Errorf("Autostash muss zurückgeholt sein: %q", out)
+	}
+}
+
+// Ein Konflikt beim Zurückholen bleibt bestehen, der Stash bleibt erhalten
+// und die Aktion „zurückgeholt“ steht nicht im Protokoll.
+func TestCheckoutStashPopConflict(t *testing.T) {
+	f := newCheckoutFixture(t)
+	remote, clone := f.dirty(t, "r")
+	writeTestFile(t, remote, "a.txt", "remote\n")
+	gitIn(t, remote, "commit", "-am", "a")
+
+	m, _ := send(t, f.asked(t), runes("3"))
+	it := cv(m).item(t, "r")
+	if it.state != stateFailed || it.status() != "Konflikt" {
+		t.Fatalf("state=%v err=%v; erwartet Konflikt", it.state, it.err)
+	}
+	if out := gitIn(t, clone, "stash", "list"); strings.Count(out, "\n") != 1 {
+		t.Errorf("Stash muss erhalten bleiben: %q", out)
+	}
+	if fmt.Sprint(actionKinds(it)) != fmt.Sprint([]actionKind{actStashed, actSwitched}) {
+		t.Errorf("actions = %v", it.actions)
+	}
+}
+
+// Abbrechen: gefragte Repos bleiben unverändert, die übrigen in der
+// Warteschlange und die noch nicht gestarteten werden nicht bearbeitet,
+// bereits fertige bleiben erhalten.
+func TestCheckoutAbort(t *testing.T) {
+	f := newCheckoutFixture(t)
+	_, c1 := f.dirty(t, "r1")
+	_, c2 := f.dirty(t, "r2")
+	f.remote(t, "ok")
+	f.clone(t, "ok")
+
+	m, _ := send(t, f.asked(t), runes("5"))
+	v := cv(m)
+	for _, n := range []string{"r1", "r2"} {
+		if it := v.item(t, n); it.state != stateDone || it.out != outAborted || it.status() != "abgebrochen" {
+			t.Errorf("%s: state=%v out=%v; erwartet abgebrochen", n, it.state, it.out)
+		}
+	}
+	if it := v.item(t, "ok"); it.state != stateDone || it.err != nil {
+		t.Errorf("ok: state=%v err=%v; erwartet fertig", it.state, it.err)
+	}
+	for _, c := range []string{c1, c2} {
+		if branchOf(t, c) != "feature" || readTestFile(t, c, "a.txt") != "lokal\n" {
+			t.Errorf("%s muss unverändert bleiben", c)
+		}
+	}
+	if !v.aborted || len(v.queue) != 0 {
+		t.Errorf("aborted=%v queue=%v", v.aborted, v.queue)
+	}
+	if !strings.Contains(m.View(), "Abgebrochen: 0 geklont · 0 aktualisiert · 1 unverändert · 2 nicht bearbeitet · 0 Fehler/Konflikt") {
+		t.Errorf("Zusammenfassung erwartet:\n%s", m.View())
+	}
+}
+
+// Beim Abbrechen starten wartende Einträge nicht mehr, laufende werden
+// fertig bearbeitet.
+func TestCheckoutAbortStopsWaiting(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.dirty(t, "r00")
+	for i := 1; i < maxParallel+2; i++ {
+		f.list(t, f.entry(fmt.Sprintf("r%02d", i)))
+	}
+	m := f.open(t)
+	m, _ = send(t, m, runes("w"))
+	m, cmd := m.Update(keyEnter)
+	v := cv(m)
+	t.Cleanup(v.Close)
+	// Nur die Arbeit an r00 ausführen: Danach läuft r08, r09 wartet.
+	m, _ = m.Update(cmd().(tea.BatchMsg)[0]())
+	if v.item(t, "r00").state != stateAsking || v.item(t, "r08").state != stateRunning || v.item(t, "r09").state != stateWaiting {
+		t.Fatalf("Ausgangslage: %v %v %v", v.item(t, "r00").state, v.item(t, "r08").state, v.item(t, "r09").state)
+	}
+	m.Update(runes("5"))
+	if it := v.item(t, "r09"); it.state != stateDone || it.out != outAborted {
+		t.Errorf("r09: state=%v out=%v; erwartet abgebrochen", it.state, it.out)
+	}
+	if it := v.item(t, "r08"); it.state != stateRunning {
+		t.Errorf("r08 läuft weiter: state=%v", it.state)
+	}
+	if v.next != len(v.items) {
+		t.Error("es darf nichts Neues starten")
 	}
 }

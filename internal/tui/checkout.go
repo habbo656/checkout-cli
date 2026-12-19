@@ -28,7 +28,42 @@ const (
 	outCloned outcome = iota + 1
 	outUpdated
 	outUnchanged
+	outSkipped // Nachfrage: Überspringen
+	outAborted // Vorgang abgebrochen, bevor das Repo bearbeitet wurde
 )
+
+// decision ist die Antwort auf die Nachfrage bei uncommitteten Änderungen.
+type decision int
+
+const (
+	decNone       decision = iota // (noch) keine Antwort
+	decSkip                       // Überspringen: Repo bleibt unverändert
+	decStash                      // Stashen, wechseln, aktualisieren
+	decStashPop                   // wie decStash, danach `stash pop`
+	decUpdateOnly                 // nicht wechseln, auf dem Branch aktualisieren
+	decAbort                      // gesamten Vorgang abbrechen
+)
+
+// actionKind ist die Art einer Aktion, die das Tool in einem Repo durchgeführt
+// hat. Das Protokoll (checkoutItem.actions) ist die Grundlage für das
+// Zurücksetzen beim Abbrechen.
+type actionKind int
+
+const (
+	actSwitched    actionKind = iota + 1 // Branch gewechselt; from ist der vorherige Branch (bei detached HEAD der Commit)
+	actStashed                           // Änderungen gestasht (`git stash`)
+	actStashPopped                       // Stash zurückgeholt (`git stash pop`)
+)
+
+// action ist eine durchgeführte Aktion in einem Repo.
+type action struct {
+	kind actionKind
+	from string
+}
+
+// askInfo beschreibt die Nachfrage zu einem Repo: Branch (Anzeigetext) und
+// Default-Branch.
+type askInfo struct{ branch, def string }
 
 // itemState ist der Bearbeitungsstand eines Eintrags.
 type itemState int
@@ -36,6 +71,7 @@ type itemState int
 const (
 	stateIdle    itemState = iota // noch nicht gestartet (Übersicht)
 	stateWaiting                  // gestartet, wartet auf einen freien Platz
+	stateAsking                   // wartet auf die Antwort des Nutzers
 	stateRunning
 	stateDone
 	stateFailed
@@ -71,6 +107,9 @@ type checkoutItem struct {
 	state itemState
 	out   outcome
 	err   error
+
+	actions []action // durchgeführte Aktionen in zeitlicher Reihenfolge
+	ask     *askInfo // nur im Zustand stateAsking
 }
 
 // status ist der Text der Statusspalte während und nach der Ausführung.
@@ -78,6 +117,8 @@ func (it checkoutItem) status() string {
 	switch it.state {
 	case stateWaiting:
 		return "wartet"
+	case stateAsking:
+		return "wartet auf Antwort"
 	case stateRunning:
 		return "läuft…"
 	case stateFailed:
@@ -91,6 +132,10 @@ func (it checkoutItem) status() string {
 			return "geklont"
 		case outUpdated:
 			return "aktualisiert"
+		case outSkipped:
+			return "übersprungen"
+		case outAborted:
+			return "abgebrochen"
 		}
 		return "unverändert"
 	}
@@ -100,11 +145,19 @@ func (it checkoutItem) status() string {
 // infoMsg trägt die Übersicht aller Einträge.
 type infoMsg struct{ infos []repoInfo }
 
-// syncDoneMsg meldet das Ende der Arbeit an Eintrag idx.
+// syncResult ist das Ergebnis eines Arbeitsschritts an einem Eintrag. Ist ask
+// gesetzt, ist der Eintrag noch nicht fertig: Der Nutzer muss entscheiden.
+type syncResult struct {
+	out     outcome
+	actions []action
+	ask     *askInfo
+	err     error
+}
+
+// syncDoneMsg meldet das Ende eines Arbeitsschritts an Eintrag idx.
 type syncDoneMsg struct {
 	idx int
-	out outcome
-	err error
+	syncResult
 }
 
 // checkoutView ist die Ansicht „Auschecken / Aktualisieren“.
@@ -120,6 +173,8 @@ type checkoutView struct {
 	loading   bool  // Übersicht wird geladen
 	started   bool  // Enter wurde gedrückt
 	toDefault bool  // Schalter: vor dem Aktualisieren auf den Default-Branch wechseln
+	aborted   bool  // Nutzer hat den Vorgang abgebrochen
+	queue     []int // Einträge, die auf eine Antwort warten (der erste wird gefragt)
 	items     []checkoutItem
 	next      int  // nächster Eintrag, der gestartet wird
 	running   int  // Zahl laufender Einträge
@@ -190,18 +245,63 @@ func (v *checkoutView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case syncDoneMsg:
 		it := &v.items[msg.idx]
-		it.out, it.err = msg.out, msg.err
-		it.state = stateDone
-		if msg.err != nil {
-			it.state = stateFailed
-		}
+		it.actions = append(it.actions, msg.actions...)
 		v.running--
-		v.finished++
+		switch {
+		case msg.ask != nil && !v.aborted:
+			it.state, it.ask = stateAsking, msg.ask
+			v.queue = append(v.queue, msg.idx)
+		case msg.ask != nil:
+			v.finish(msg.idx, outAborted, nil)
+		default:
+			v.finish(msg.idx, msg.out, msg.err)
+		}
 		return v, wrapCmd(v.id, tea.Batch(v.launch()...))
 	case tea.KeyMsg:
 		return v.key(msg.String())
 	}
 	return v, nil
+}
+
+// finish beendet Eintrag idx mit dem Ergebnis out bzw. dem Fehler err.
+func (v *checkoutView) finish(idx int, out outcome, err error) {
+	it := &v.items[idx]
+	it.out, it.err, it.ask = out, err, nil
+	it.state = stateDone
+	if err != nil {
+		it.state = stateFailed
+	}
+	v.finished++
+}
+
+// answer verarbeitet die Antwort dec auf die Nachfrage zum ersten Eintrag der
+// Warteschlange.
+func (v *checkoutView) answer(dec decision) (tea.Model, tea.Cmd) {
+	idx := v.queue[0]
+	v.queue = v.queue[1:]
+	if dec == decAbort {
+		// Laufende Einträge werden fertig bearbeitet, es startet nichts Neues.
+		v.aborted = true
+		v.next = len(v.items)
+		v.finish(idx, outAborted, nil)
+		for _, i := range v.queue {
+			v.finish(i, outAborted, nil)
+		}
+		v.queue = nil
+		for i := range v.items {
+			if v.items[i].state == stateWaiting {
+				v.finish(i, outAborted, nil)
+			}
+		}
+		return v, nil
+	}
+	it := &v.items[idx]
+	it.state, it.ask = stateRunning, nil
+	v.running++
+	entry, ctx, g, cfg, toDefault := it.entry, v.ctx, v.git, v.cfg, v.toDefault
+	return v, wrapCmd(v.id, func() tea.Msg {
+		return syncDoneMsg{idx: idx, syncResult: resumeEntry(ctx, g, cfg, entry, toDefault, dec)}
+	})
 }
 
 func (v *checkoutView) key(s string) (tea.Model, tea.Cmd) {
@@ -214,6 +314,23 @@ func (v *checkoutView) key(s string) (tea.Model, tea.Cmd) {
 	if v.details {
 		if s == "esc" || s == "d" {
 			v.details = false
+		}
+		return v, nil
+	}
+	if len(v.queue) > 0 {
+		switch s {
+		case "esc":
+			return v.leave()
+		case "1":
+			return v.answer(decSkip)
+		case "2":
+			return v.answer(decStash)
+		case "3":
+			return v.answer(decStashPop)
+		case "4":
+			return v.answer(decUpdateOnly)
+		case "5":
+			return v.answer(decAbort)
 		}
 		return v, nil
 	}
@@ -259,8 +376,7 @@ func (v *checkoutView) launch() []tea.Cmd {
 		v.running++
 		entry, ctx, g, cfg, toDefault := v.items[idx].entry, v.ctx, v.git, v.cfg, v.toDefault
 		cmds = append(cmds, func() tea.Msg {
-			out, err := syncEntry(ctx, g, cfg, entry, toDefault)
-			return syncDoneMsg{idx: idx, out: out, err: err}
+			return syncDoneMsg{idx: idx, syncResult: syncEntry(ctx, g, cfg, entry, toDefault)}
 		})
 	}
 	return cmds
@@ -307,82 +423,147 @@ func cloneProblem(ctx context.Context, g *git.Runner, path string, e config.Repo
 	return ""
 }
 
-// syncEntry klont Eintrag e (Ordner fehlt) oder aktualisiert ihn mit fetch und
-// `pull --rebase --autostash`. Ist toDefault gesetzt, wechselt es vorher auf
-// den Default-Branch, sofern das Repo auf einem anderen Branch steht und keine
-// uncommitteten Änderungen hat (mit Änderungen bleibt es auf seinem Branch,
-// die Nachfrage folgt mit Ticket 05). Ist der Ordner kein Klon des Repos,
-// bleibt er unverändert und das Ergebnis ist ein Fehler.
-func syncEntry(ctx context.Context, g *git.Runner, cfg *config.Config, e config.Repo, toDefault bool) (outcome, error) {
-	var p config.Provider
-	found := false
-	for _, cp := range cfg.Providers {
-		if cp.Name == e.Provider {
-			p, found = cp, true
+// findProvider liefert den Provider von Eintrag e aus der Config.
+func findProvider(cfg *config.Config, e config.Repo) (config.Provider, error) {
+	for _, p := range cfg.Providers {
+		if p.Name == e.Provider {
+			return p, nil
 		}
 	}
-	if !found {
-		return 0, errors.New("Provider steht nicht (mehr) in der Config")
+	return config.Provider{}, errors.New("Provider steht nicht (mehr) in der Config")
+}
+
+// syncEntry klont Eintrag e (Ordner fehlt) oder holt ihn per fetch und
+// aktualisiert ihn (siehe updateEntry). Ist der Ordner kein Klon des Repos,
+// bleibt er unverändert und das Ergebnis ist ein Fehler. Ist die Antwort des
+// Nutzers nötig, trägt das Ergebnis ask; resumeEntry setzt dann fort.
+func syncEntry(ctx context.Context, g *git.Runner, cfg *config.Config, e config.Repo, toDefault bool) syncResult {
+	p, err := findProvider(cfg, e)
+	if err != nil {
+		return syncResult{err: err}
 	}
 	path := filepath.Join(cfg.WorkDir, e.Dir)
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		if err := provider.CloneRepo(ctx, g, cfg.WorkDir, p, e); err != nil {
-			return 0, err
+			return syncResult{err: err}
 		}
-		return outCloned, nil
+		return syncResult{out: outCloned}
 	}
 	if reason := cloneProblem(ctx, g, path, e); reason != "" {
-		return 0, errors.New(reason + "; nichts verändert")
-	}
-	before, err := g.Head(ctx, path)
-	if err != nil {
-		return 0, err
+		return syncResult{err: errors.New(reason + "; nichts verändert")}
 	}
 	if err := provider.FetchRepo(ctx, g, cfg.WorkDir, p, e); err != nil {
-		return 0, err
+		return syncResult{err: err}
 	}
-	switched := false
+	return updateEntry(ctx, g, cfg, p, e, toDefault, decNone)
+}
+
+// resumeEntry setzt die Arbeit an einem bereits gefetchten Eintrag nach der
+// Antwort dec des Nutzers fort.
+func resumeEntry(ctx context.Context, g *git.Runner, cfg *config.Config, e config.Repo, toDefault bool, dec decision) syncResult {
+	p, err := findProvider(cfg, e)
+	if err != nil {
+		return syncResult{err: err}
+	}
+	return updateEntry(ctx, g, cfg, p, e, toDefault, dec)
+}
+
+// updateEntry aktualisiert den vorhandenen Klon von e mit `pull --rebase
+// --autostash`. Ist toDefault gesetzt und steht das Repo auf einem anderen
+// Branch (oder detached), wechselt es vorher auf den Default-Branch. Hat es
+// dabei uncommittete Änderungen, fragt das Tool (Ergebnis mit ask, solange dec
+// decNone ist), und dec bestimmt das Weitere: Überspringen, Stashen (der Stash
+// bleibt liegen), Stashen + zurückholen oder nur auf dem Branch aktualisieren.
+// Die durchgeführten Aktionen stehen im Ergebnis, auch bei einem Fehler.
+func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p config.Provider, e config.Repo, toDefault bool, dec decision) syncResult {
+	path := filepath.Join(cfg.WorkDir, e.Dir)
+	var res syncResult
+	before, err := g.Head(ctx, path)
+	if err != nil {
+		res.err = err
+		return res
+	}
+	switched, stashed := false, false
 	if toDefault {
-		var err error
-		if switched, err = switchToDefault(ctx, g, path); err != nil {
-			return 0, err
+		def, err := g.DefaultBranch(ctx, path)
+		if err != nil {
+			res.err = err
+			return res
+		}
+		cur, err := g.CurrentBranch(ctx, path)
+		detached := errors.Is(err, git.ErrDetachedHEAD)
+		if err != nil && !detached {
+			res.err = err
+			return res
+		}
+		if cur != def {
+			changes, err := g.HasChanges(ctx, path)
+			if err != nil {
+				res.err = err
+				return res
+			}
+			switched = true
+			if changes {
+				switch dec {
+				case decNone:
+					branch := cur
+					if detached {
+						branch = "(detached HEAD)"
+					}
+					res.ask = &askInfo{branch: branch, def: def}
+					return res
+				case decSkip:
+					res.out = outSkipped
+					return res
+				case decUpdateOnly:
+					switched = false
+				case decStash, decStashPop:
+					if err := g.Stash(ctx, path); err != nil {
+						res.err = err
+						return res
+					}
+					stashed = true
+					res.actions = append(res.actions, action{kind: actStashed})
+				}
+			}
+		}
+		if switched {
+			from := cur
+			if detached {
+				from = before
+			}
+			if err := g.Checkout(ctx, path, def); err != nil {
+				res.err = err
+				// Die Änderungen nicht im Stash zurücklassen.
+				if stashed && g.StashPop(ctx, path) == nil {
+					res.actions = nil
+				}
+				return res
+			}
+			res.actions = append(res.actions, action{kind: actSwitched, from: from})
 		}
 	}
 	if err := provider.PullRepo(ctx, g, cfg.WorkDir, p, e); err != nil {
-		return 0, err
+		res.err = err
+		return res
+	}
+	if stashed && dec == decStashPop {
+		if err := g.StashPop(ctx, path); err != nil {
+			res.err = err
+			return res
+		}
+		res.actions = append(res.actions, action{kind: actStashPopped})
 	}
 	after, err := g.Head(ctx, path)
 	if err != nil {
-		return 0, err
+		res.err = err
+		return res
 	}
+	res.out = outUnchanged
 	if switched || after != before {
-		return outUpdated, nil
+		res.out = outUpdated
 	}
-	return outUnchanged, nil
-}
-
-// switchToDefault wechselt path auf den Default-Branch, wenn das Repo auf einem
-// anderen Branch (oder detached) steht und keine uncommitteten Änderungen hat.
-// Es meldet, ob gewechselt wurde.
-func switchToDefault(ctx context.Context, g *git.Runner, path string) (bool, error) {
-	def, err := g.DefaultBranch(ctx, path)
-	if err != nil {
-		return false, err
-	}
-	cur, err := g.CurrentBranch(ctx, path)
-	if err != nil && !errors.Is(err, git.ErrDetachedHEAD) {
-		return false, err
-	}
-	if cur == def {
-		return false, nil
-	}
-	if changes, err := g.HasChanges(ctx, path); err != nil || changes {
-		return false, err
-	}
-	if err := g.Checkout(ctx, path, def); err != nil {
-		return false, err
-	}
-	return true, nil
+	return res
 }
 
 // listHeight ist die Zahl der Listenzeilen, die auf den Bildschirm passen.
@@ -415,7 +596,7 @@ func (v *checkoutView) summary() string {
 	if v.finished < len(v.items) {
 		return fmt.Sprintf("%d von %d fertig", v.finished, len(v.items))
 	}
-	var cloned, updated, unchanged, failed int
+	var cloned, updated, unchanged, skipped, aborted, failed int
 	for _, it := range v.items {
 		switch {
 		case it.state == stateFailed:
@@ -424,11 +605,26 @@ func (v *checkoutView) summary() string {
 			cloned++
 		case it.out == outUpdated:
 			updated++
+		case it.out == outSkipped:
+			skipped++
+		case it.out == outAborted:
+			aborted++
 		default:
 			unchanged++
 		}
 	}
-	return fmt.Sprintf("Fertig: %d geklont · %d aktualisiert · %d unverändert · %d Fehler/Konflikt", cloned, updated, unchanged, failed)
+	head := "Fertig"
+	if v.aborted {
+		head = "Abgebrochen"
+	}
+	s := fmt.Sprintf("%s: %d geklont · %d aktualisiert · %d unverändert", head, cloned, updated, unchanged)
+	if skipped > 0 {
+		s += fmt.Sprintf(" · %d übersprungen", skipped)
+	}
+	if aborted > 0 {
+		s += fmt.Sprintf(" · %d nicht bearbeitet", aborted)
+	}
+	return s + fmt.Sprintf(" · %d Fehler/Konflikt", failed)
 }
 
 // errText ist die kurze Fehlermeldung eines Eintrags (ohne Text von git).
@@ -496,6 +692,18 @@ func (v *checkoutView) View() string {
 	}
 	for ; rows < lh; rows++ {
 		b.WriteString("\n")
+	}
+	if len(v.queue) > 0 {
+		it := v.items[v.queue[0]]
+		q := "? " + safeText(it.label) + " " + safeText(it.entry.Path) + ": lokale Änderungen, steht auf „" +
+			safeText(it.ask.branch) + "“ (Default-Branch: „" + safeText(it.ask.def) + "“)"
+		if n := len(v.queue) - 1; n > 0 {
+			q += fmt.Sprintf(" · %d weitere warten", n)
+		}
+		line(q)
+		line("1 Überspringen · 2 Stashen · 3 Stashen + zurückholen")
+		line(hintStyle.Render("4 Nur aktualisieren · 5 Vorgang abbrechen · Esc: abbrechen und zurück"))
+		return b.String()
 	}
 	b.WriteString("\n")
 	if it := v.items[v.cursor]; it.err != nil {
