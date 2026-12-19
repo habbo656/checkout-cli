@@ -52,6 +52,10 @@ type Provider struct {
 	dupReported bool
 }
 
+// Label ist die Bezeichnung des Providers in Meldungen: sein Name, wenn er
+// harmlos ist (siehe providerLabel), sonst seine Position pos (1-basiert) als "#N".
+func (p Provider) Label(pos int) string { return providerLabel(p.Name, pos) }
+
 // Token liefert den Token aus der konfigurierten Umgebungsvariable.
 func (p Provider) Token() string { return os.Getenv(p.TokenEnv) }
 

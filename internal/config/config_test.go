@@ -891,3 +891,22 @@ func TestLoadTargetDirResolveErrorKeepsCollectedErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderLabelMethod(t *testing.T) {
+	tests := []struct {
+		name string
+		pos  int
+		want string
+	}{
+		{"github", 1, "github"},
+		{"sample-gitlab", 2, "sample-gitlab"},
+		{"ghp_AbCdEf0123456789", 3, "#3"},
+		{"mit leerzeichen", 4, "#4"},
+		{"", 5, "#5"},
+	}
+	for _, tt := range tests {
+		if got := (Provider{Name: tt.name}).Label(tt.pos); got != tt.want {
+			t.Errorf("Label(%q, %d) = %q, erwartet %q", tt.name, tt.pos, got, tt.want)
+		}
+	}
+}
