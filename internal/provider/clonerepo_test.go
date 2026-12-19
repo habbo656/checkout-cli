@@ -11,15 +11,15 @@ import (
 	"checkout-cli/internal/git"
 )
 
-// recordingGit ist ein "git", das Argumente und Umgebung des Aufrufs in eine
-// Datei schreibt. `config --get core.sshCommand` meldet "nicht gesetzt".
+// recordingGit ist ein "git", das Argumente und Umgebung jedes Aufrufs an eine
+// Datei anhängt. `config --get core.sshCommand` meldet "nicht gesetzt".
 func recordingGit(t *testing.T) (r *git.Runner, record string) {
 	t.Helper()
 	dir := t.TempDir()
 	record = filepath.Join(dir, "record")
 	script := "#!/bin/sh\n" +
 		`[ "$1" = config ] && exit 1` + "\n" +
-		`printf '%s\n' "$@" > '` + record + "'\n" +
+		`printf '%s\n' "$@" >> '` + record + "'\n" +
 		`env | grep -E '^(GIT_ALLOW_PROTOCOL|GIT_SSH_COMMAND|CHECKOUT_CLI_TOKEN)=' >> '` + record + "'\n"
 	p := filepath.Join(dir, "git")
 	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
@@ -101,4 +101,82 @@ func readRecord(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestFetchPullRepoTransportFromProtocol(t *testing.T) {
+	repo := config.Repo{
+		Provider: "p", Path: "grp/foo", Dir: "foo",
+		SSHURL:   "git@example.com:grp/foo.git",
+		HTTPSURL: "https://example.com/grp/foo.git",
+	}
+	ops := map[string]func(context.Context, *git.Runner, string, config.Provider, config.Repo) error{
+		"fetch": FetchRepo,
+		"pull":  PullRepo,
+	}
+
+	for name, op := range ops {
+		t.Run(name+" ssh", func(t *testing.T) {
+			start := t.TempDir()
+			if err := os.Mkdir(filepath.Join(start, "foo"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			g, record := recordingGit(t)
+			p := config.Provider{Name: "p", BaseURL: "https://example.com", Protocol: "ssh"}
+			if err := op(context.Background(), g, start, p, repo); err != nil {
+				t.Fatal(err)
+			}
+			got := readRecord(t, record)
+			if !strings.Contains(got, "GIT_SSH_COMMAND=ssh -o BatchMode=yes") {
+				t.Errorf("BatchMode fehlt:\n%s", got)
+			}
+			if strings.Contains(got, "GIT_ALLOW_PROTOCOL") || strings.Contains(got, "CHECKOUT_CLI_TOKEN") {
+				t.Errorf("bei ssh weder https-Beschränkung noch Token erwartet:\n%s", got)
+			}
+		})
+
+		t.Run(name+" https", func(t *testing.T) {
+			t.Setenv("TEST_CLONE_TOKEN", "synth")
+			start := t.TempDir()
+			if err := os.Mkdir(filepath.Join(start, "foo"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			g, record := recordingGit(t)
+			p := config.Provider{Name: "p", BaseURL: "https://example.com", TokenEnv: "TEST_CLONE_TOKEN", Protocol: "https"}
+			if err := op(context.Background(), g, start, p, repo); err != nil {
+				t.Fatal(err)
+			}
+			got := readRecord(t, record)
+			for _, want := range []string{
+				"credential.https://example.com.helper=",
+				"GIT_ALLOW_PROTOCOL=https",
+				"CHECKOUT_CLI_TOKEN=synth",
+			} {
+				if !strings.Contains(got, want) {
+					t.Errorf("%q fehlt in:\n%s", want, got)
+				}
+			}
+			if strings.Contains(got, "GIT_SSH_COMMAND") {
+				t.Errorf("bei https keine ssh-Absicherung erwartet:\n%s", got)
+			}
+			if strings.Count(got, "synth") != strings.Count(got, "CHECKOUT_CLI_TOKEN=synth") {
+				t.Errorf("Token darf nur in der Umgebung stehen:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestFetchPullRepoInvalidProtocol(t *testing.T) {
+	g, record := recordingGit(t)
+	repo := config.Repo{Provider: "p", Path: "a/b", Dir: "b", SSHURL: "git@example.com:a/b.git", HTTPSURL: "https://example.com/a/b.git"}
+	p := config.Provider{Name: "p", BaseURL: "https://example.com", Protocol: "ftp"}
+
+	if err := FetchRepo(context.Background(), g, t.TempDir(), p, repo); err == nil {
+		t.Error("FetchRepo: Fehler erwartet")
+	}
+	if err := PullRepo(context.Background(), g, t.TempDir(), p, repo); err == nil {
+		t.Error("PullRepo: Fehler erwartet")
+	}
+	if _, err := os.Stat(record); err == nil {
+		t.Error("git darf nicht gestartet werden")
+	}
 }

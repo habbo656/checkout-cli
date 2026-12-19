@@ -1,0 +1,151 @@
+package git
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// ErrDetachedHEAD meldet, dass das Repo auf keinem Branch steht.
+var ErrDetachedHEAD = errors.New("kein Branch ausgecheckt (detached HEAD)")
+
+// ErrNoDefaultBranch meldet, dass `origin/HEAD` fehlt (kein origin oder noch
+// nie gefetcht bzw. geklont). Ein Fetch (mit `remote set-head --auto`) legt
+// die Referenz an.
+var ErrNoDefaultBranch = errors.New("Default-Branch unbekannt (origin/HEAD fehlt)")
+
+// ErrConflict meldet einen Konflikt bei `pull --rebase` oder `stash pop`. Der
+// Konfliktzustand bleibt im Repo bestehen; der Fehler umhüllt zusätzlich den
+// *ExitError von git (soweit git fehlschlug), dessen Details den git-Text
+// liefern.
+var ErrConflict = errors.New("Konflikt")
+
+// CurrentBranch liefert den Namen des ausgecheckten Branches in dir. Steht das
+// Repo auf keinem Branch, ist der Fehler ErrDetachedHEAD.
+func (r *Runner) CurrentBranch(ctx context.Context, dir string) (string, error) {
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "symbolic-ref", Args: []string{"--quiet", "--short", "HEAD"}})
+	var ee *ExitError
+	if errors.As(err, &ee) && ee.ExitCode == 1 {
+		return "", ErrDetachedHEAD
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(res.Stdout), nil
+}
+
+// DefaultBranch liefert den Default-Branch aus der lokalen Referenz
+// `origin/HEAD` (ohne Netzwerkzugriff), z. B. "main". Fehlt die Referenz, ist
+// der Fehler ErrNoDefaultBranch.
+func (r *Runner) DefaultBranch(ctx context.Context, dir string) (string, error) {
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "symbolic-ref", Args: []string{"--quiet", "--short", "refs/remotes/origin/HEAD"}})
+	var ee *ExitError
+	if errors.As(err, &ee) && ee.ExitCode == 1 {
+		return "", ErrNoDefaultBranch
+	}
+	if err != nil {
+		return "", err
+	}
+	branch := strings.TrimPrefix(strings.TrimSpace(res.Stdout), "origin/")
+	if branch == "" {
+		return "", ErrNoDefaultBranch
+	}
+	return branch, nil
+}
+
+// HasChanges meldet, ob dir uncommittete Änderungen an versionierten Dateien
+// hat (staged oder unstaged, auch Konflikte). Unversionierte Dateien zählen
+// nicht: `stash` und `--autostash` fassen sie ohnehin nicht an.
+func (r *Runner) HasChanges(ctx context.Context, dir string) (bool, error) {
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "status", Args: []string{"--porcelain", "--untracked-files=no"}})
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(res.Stdout) != "", nil
+}
+
+// Fetch holt das Remote `origin` und frischt danach mit `remote set-head
+// origin --auto` die Referenz `origin/HEAD` (Default-Branch) auf. tr und cred
+// wie bei Clone: Bei TransportHTTPS geht der Token nur für diesen Aufruf an
+// den Host des Providers und wird nicht gespeichert.
+func (r *Runner) Fetch(ctx context.Context, dir string, tr Transport, cred Credential) error {
+	global, env, err := cred.httpsAuth(tr)
+	if err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"fetch"}, {"remote", "set-head", "origin", "--auto"}} {
+		c := Command{Dir: dir, GlobalArgs: global, Subcommand: args[0], Args: args[1:], Transport: tr, Env: env}
+		if _, err := r.Run(ctx, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Checkout wechselt in dir auf den Branch branch. Gibt es ihn lokal nicht, aber
+// als einziger `origin/<branch>`, legt git ihn an.
+func (r *Runner) Checkout(ctx context.Context, dir, branch string) error {
+	_, err := r.Run(ctx, Command{Dir: dir, Subcommand: "checkout", Args: []string{branch, "--"}})
+	return err
+}
+
+// Stash legt die uncommitteten Änderungen in dir in einen Stash. Der Aufrufer
+// prüft vorher mit HasChanges; ohne Änderungen legt git nichts an.
+func (r *Runner) Stash(ctx context.Context, dir string) error {
+	_, err := r.Run(ctx, Command{Dir: dir, Subcommand: "stash"})
+	return err
+}
+
+// StashPop holt den obersten Stash zurück. Bei einem Konflikt ist der Fehler
+// ErrConflict (der Stash bleibt dann erhalten, die Konfliktmarkierungen im
+// Arbeitsverzeichnis); siehe DiscardConflict.
+func (r *Runner) StashPop(ctx context.Context, dir string) error {
+	_, err := r.Run(ctx, Command{Dir: dir, Subcommand: "stash", Args: []string{"pop"}})
+	return r.asConflict(ctx, dir, err)
+}
+
+// DiscardConflict verwirft einen Konflikt nach StashPop: Das Arbeitsverzeichnis
+// wird auf HEAD zurückgesetzt. Der Stash bleibt erhalten. Nur nach einem
+// StashPop-Konflikt aufrufen, wenn vorher alles committet oder gestasht war.
+func (r *Runner) DiscardConflict(ctx context.Context, dir string) error {
+	_, err := r.Run(ctx, Command{Dir: dir, Subcommand: "reset", Args: []string{"--hard", "HEAD"}})
+	return err
+}
+
+// Pull führt `pull --rebase --autostash` aus. tr und cred wie bei Fetch.
+// Gibt es einen Konflikt (Rebase oder Zurückholen des Autostash), ist der
+// Fehler ErrConflict und der Konfliktzustand bleibt im Repo; das Tool bricht den
+// Rebase nicht ab.
+func (r *Runner) Pull(ctx context.Context, dir string, tr Transport, cred Credential) error {
+	global, env, err := cred.httpsAuth(tr)
+	if err != nil {
+		return err
+	}
+	_, err = r.Run(ctx, Command{
+		Dir:        dir,
+		GlobalArgs: global,
+		Subcommand: "pull",
+		Args:       []string{"--rebase", "--autostash"},
+		Transport:  tr,
+		Env:        env,
+	})
+	return r.asConflict(ctx, dir, err)
+}
+
+// asConflict macht aus err ErrConflict, wenn dir nicht aufgelöste Dateien hat.
+// Das gilt auch bei err == nil: Schlägt das Zurückholen des Autostash nach
+// einem Pull fehl, endet git ohne Fehler, lässt aber Konflikte zurück.
+func (r *Runner) asConflict(ctx context.Context, dir string, err error) error {
+	if ctx.Err() != nil {
+		return err
+	}
+	res, uerr := r.Run(ctx, Command{Dir: dir, Subcommand: "diff", Args: []string{"--name-only", "--diff-filter=U"}})
+	if uerr != nil || strings.TrimSpace(res.Stdout) == "" {
+		return err
+	}
+	if err == nil {
+		return ErrConflict
+	}
+	return fmt.Errorf("%w: %w", ErrConflict, err)
+}

@@ -116,8 +116,9 @@ type Command struct {
 	Args []string
 	// Transport ist das Protokoll bei Befehlen mit Remote (optional, Standard
 	// TransportUnknown). Wer weiß, dass der Befehl https nutzt, setzt
-	// TransportHTTPS; beim Klonen (provider.CloneRepo) leitet sich der Wert
-	// aus dem konfigurierten `protocol` des Providers ab.
+	// TransportHTTPS; beim Klonen und Aktualisieren (provider.CloneRepo,
+	// FetchRepo, PullRepo) leitet sich der Wert aus dem konfigurierten
+	// `protocol` des Providers ab.
 	Transport Transport
 	// Env sind zusätzliche Umgebungsvariablen (`NAME=wert`) nur für diesen
 	// Aufruf, z. B. der Token für einen eigenen Credential-Helper bei HTTPS.
