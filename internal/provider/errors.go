@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// ErrNotImplemented meldet einen Provider, dessen Anbindung noch fehlt.
-var ErrNotImplemented = errors.New("noch nicht umgesetzt")
-
 // ErrNoToken meldet, dass die Token-Umgebungsvariable nicht gesetzt oder leer
 // ist. Der Name der Variable steht nie in der Meldung.
 var ErrNoToken = errors.New("Token nicht gesetzt (Umgebungsvariable prüfen)")

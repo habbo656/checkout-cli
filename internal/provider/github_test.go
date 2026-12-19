@@ -303,7 +303,7 @@ func TestGitHubNetworkErrorHasNoURLOrToken(t *testing.T) {
 }
 
 func TestGitHubDefaultClientHasTimeout(t *testing.T) {
-	g := newGitHub(Settings{APIURL: "https://api.github.com"}).(*github)
+	g := newGitHub(Settings{APIURL: "https://api.github.com"}).(github)
 	if g.client.Timeout != httpTimeout || httpTimeout <= 0 {
 		t.Errorf("Timeout = %v", g.client.Timeout)
 	}

@@ -119,11 +119,3 @@ type failed struct {
 
 func (f failed) Info() Info                                { return f.info }
 func (f failed) ListRepos(context.Context) ([]Repo, error) { return nil, f.err }
-
-// notImplemented ist der Platzhalter, bis die Anbindung umgesetzt ist.
-type notImplemented struct{ info Info }
-
-func (n notImplemented) Info() Info { return n.info }
-func (n notImplemented) ListRepos(context.Context) ([]Repo, error) {
-	return nil, fmt.Errorf("%s: %w", n.info.Label, ErrNotImplemented)
-}

@@ -309,13 +309,6 @@ func TestNewBuildsProviders(t *testing.T) {
 		if info.Name != "p" || info.Label != "p" || info.Protocol != "https" {
 			t.Errorf("%s: Info = %+v", typ, info)
 		}
-		// GitLab ist noch ein Platzhalter und meldet "noch nicht umgesetzt".
-		if typ == "gitlab" {
-			_, err := p.ListRepos(context.Background())
-			if !errors.Is(err, ErrNotImplemented) {
-				t.Errorf("%s: erwartet ErrNotImplemented, bekam %v", typ, err)
-			}
-		}
 	}
 }
 

@@ -100,9 +100,9 @@ Fehlermeldungen wiederholen keine Werte aus der Config, damit versehentlich eing
 
 #### `base_url`
 
-`base_url` ist die Adresse, unter der du den Server im Browser erreichst. Die API-Adresse soll das Tool daraus selbst ableiten (geplant, noch nicht implementiert; bisher wird `base_url` nur geladen und geprüft). Einen API-Pfad wie `/api/v3` oder `/api/v4` darfst du **nicht** angeben, die Konfiguration wird sonst mit einem Fehler abgelehnt.
+`base_url` ist die Adresse, unter der du den Server im Browser erreichst. Die API-Adresse leitet das Tool daraus selbst ab. Einen API-Pfad wie `/api/v3` oder `/api/v4` darfst du **nicht** angeben, die Konfiguration wird sonst mit einem Fehler abgelehnt.
 
-| Provider | `base_url` | API-Adresse (geplante Ableitung) |
+| Provider | `base_url` | API-Adresse (abgeleitet) |
 |---|---|---|
 | GitHub | `https://github.com` | `https://api.github.com` |
 | GitHub Enterprise Server | `https://github.example.com` | `https://github.example.com/api/v3` |
@@ -218,3 +218,5 @@ Personal Access Token (gitlab.com und eigene Server gleichermaßen):
 | `read_repository` | Nur bei `protocol: https`, zum Klonen und Aktualisieren |
 
 Schreibrechte (`api`, `write_repository`) werden nicht benötigt.
+
+Ohne `groups` lädt das Tool alle Projekte, bei denen du Mitglied bist (`membership=true`). Mit `groups` lädt es die Projekte der Gruppen samt Untergruppen (nicht die nur mit der Gruppe geteilten Projekte); verschachtelte Gruppen gibst du mit Pfad an, z. B. `groups: [firma/team-a]`. Meldet das Tool für eine Gruppe „Nicht gefunden“ (HTTP 404), existiert sie nicht, oder du hast keinen Zugriff. Bei „Authentifizierung fehlgeschlagen“ (HTTP 401) ist der Token ungültig oder abgelaufen, bei „Zugriff verweigert“ (HTTP 403) fehlen ihm Rechte.
