@@ -146,6 +146,35 @@ checkout-cli --config /pfad/zur/config.yaml
 
 Mit `--config` wird ausschließlich die angegebene Datei verwendet. Root-Config und lokale Config werden ignoriert, und es wird keine Beispiel-Config angelegt.
 
+## Git-Zugriff
+
+Das Tool ruft die lokale `git`-CLI auf und schaltet ihre interaktiven Abfragen ab. Es soll keine Passwort-, Passphrase- oder Host-Key-Abfragen geben; fehlen Voraussetzungen, endet der Befehl in der Regel mit einem Fehler. Eine Garantie gibt das nicht, denn das Verhalten hängt auch von `git`, `ssh` und deiner Konfiguration ab. Bei jedem Aufruf gilt:
+
+- Es werden keine Askpass-Programme benutzt (`GIT_ASKPASS`, `core.askPass`, `SSH_ASKPASS` sind abgeschaltet, `DISPLAY` und `WAYLAND_DISPLAY` werden nicht weitergegeben) und `GIT_TERMINAL_PROMPT=0` gesetzt. Setzt du diese Variablen schon in deiner Umgebung, überschreibt das Tool sie für `git`.
+- **Credential-Helper des Systems werden nicht genutzt.** Das Tool leert die Helper-Liste (`credential.helper`) aus System-, Nutzer- und Repo-Config, also z. B. den macOS-Schlüsselbund (`osxkeychain`) oder den Git Credential Manager. Bei `protocol: https` kommt der Token ausschließlich aus der Umgebungsvariable aus `token_env`.
+- Bei Befehlen, die ein Remote ansprechen, setzt das Tool `GIT_SSH_COMMAND` so, dass `-o BatchMode=yes` direkt hinter dem `ssh`-Programm und vor deinen eigenen Optionen steht. OpenSSH nimmt bei einer Option den ersten Wert; ein `-o BatchMode=no` von dir hat dadurch keine Wirkung. Dein `~/.ssh/config` bleibt wirksam. Als Grundlage dient dein `GIT_SSH_COMMAND`, sonst `core.sshCommand`, sonst `ssh`.
+- Bei `protocol: https` startet das Tool `git` nur mit erlaubtem Protokoll https. Dafür setzt es `GIT_ALLOW_PROTOCOL=https` (hat laut git-Doku Vorrang vor allen `protocol.*.allow`-Einstellungen, auch `protocol.ssh.allow=always` in deiner Config, und überschreibt einen selbst gesetzten Wert) sowie `protocol.allow=never` und `protocol.https.allow=always`. Bei `ssh` bleibt ein von dir gesetztes `GIT_ALLOW_PROTOCOL` unverändert. Die SSH-Prüfungen unten entfallen dann, auch ein gesetztes `GIT_SSH` stört nicht. Dafür kann z. B. eine `url.<neu>.insteadOf`-Umschreibung in deiner Git-Config kein ssh starten, und Klartext-`http` ist ausgeschlossen. (Der Transport wird beim Klonen und Aktualisieren aus dem `protocol` des Providers abgeleitet; das ist Teil der Folge-Tickets.)
+- **Bei SSH (oder unbekanntem Protokoll) bricht das Tool ab, statt ohne BatchMode zu starten,** wenn es den `ssh`-Aufruf nicht sicher anpassen kann (Fehler „ssh-Aufruf lässt sich nicht mit BatchMode absichern“):
+  - Es ist nur `GIT_SSH` gesetzt. Das wird nicht unterstützt; verwende `GIT_SSH_COMMAND` (z. B. `GIT_SSH_COMMAND="/pfad/zu/ssh -i ~/.ssh/schluessel"`).
+  - `core.sshCommand` lässt sich nicht lesen (z. B. kaputte Git-Config).
+  - `GIT_SSH_COMMAND` bzw. `core.sshCommand` ist nicht eindeutig auswertbar. Erlaubt ist ein Programm (ggf. in Anführungszeichen oder mit `~/`), gefolgt von Optionen. Nicht erlaubt sind z. B. Variablenzuweisungen (`FOO=bar ssh`), Wrapper (`env`, `exec`, `sudo`), Expansionen im Programmnamen (`$VAR`, Backticks) und Shell-Operatoren (`;`, `|`, `&&`, `>`). Das Programm muss `-o`-Optionen wie OpenSSH verstehen.
+
+### SSH-Voraussetzungen (`protocol: ssh`)
+
+1. **Schlüssel geladen:** Dein Schlüssel muss im `ssh-agent` bzw. unter macOS im Schlüsselbund geladen sein, weil das Tool keine Passphrase abfragen kann. Beispiel macOS: `ssh-add --apple-use-keychain ~/.ssh/id_ed25519`; in `~/.ssh/config` helfen `AddKeysToAgent yes` und `UseKeychain yes`. Unter Linux: `ssh-add ~/.ssh/id_ed25519`.
+2. **Host-Key vorab bestätigen:** Verbinde dich einmal außerhalb des Tools, z. B. `ssh -T git@github.com`, und bestätige den Host-Key. Prüfe dabei den angezeigten Fingerprint gegen eine vertrauenswürdige Quelle, etwa die veröffentlichten Fingerprints des Anbieters oder die Angabe deines Server-Administrators bei eigenen Servern. Schalte die Host-Key-Prüfung **nicht** ab (`StrictHostKeyChecking no`), sonst ist die Verbindung gegen Man-in-the-Middle-Angriffe ungeschützt.
+
+Typische Meldungen, wenn etwas fehlt:
+
+| Meldung von git/ssh | Ursache |
+|---|---|
+| `Host key verification failed.` | Host-Key noch nicht bestätigt (oder geändert). Siehe Punkt 2. |
+| `Permission denied (publickey).` | Kein passender Schlüssel im Agent geladen oder nicht beim Anbieter hinterlegt. Siehe Punkt 1. |
+| `fatal: Could not read from remote repository.` | Folge der beiden obigen Fehler oder fehlender Rechte auf das Repo. |
+| `fatal: could not read Username` / `terminal prompts disabled` | Bei HTTPS fehlt der Token (Umgebungsvariable nicht gesetzt oder ohne Rechte). |
+
+Die Fehlermeldung des Tools nennt nur das git-Unterkommando und den Exit-Code, z. B. `git fetch fehlgeschlagen (Exit-Code 128)`. Den Text von git zeigt das Tool nur auf ausdrücklichen Wunsch an (Details), weil er trotz Maskierung von URL-Zugangsdaten nicht garantiert frei von Geheimnissen ist.
+
 ## Tokens
 
 Tokens stehen nie in der Config, sondern nur in Umgebungsvariablen. Die Config enthält in `token_env` nur den Namen der Variable:
