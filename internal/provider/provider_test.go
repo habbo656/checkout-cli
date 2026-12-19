@@ -141,6 +141,18 @@ func TestGitHubAPIURL(t *testing.T) {
 		{"  https://ghe.example.com  ", "https://ghe.example.com/api/v3"},
 		{"https://notgithub.com", "https://notgithub.com/api/v3"},
 		{"https://github.com.evil.example", "https://github.com.evil.example/api/v3"},
+		// GitHub Enterprise Cloud mit Datenresidenz
+		{"https://acme.ghe.com", "https://api.acme.ghe.com"},
+		{"https://acme.ghe.com/", "https://api.acme.ghe.com"},
+		{"https://ACME.GHE.COM", "https://api.acme.ghe.com"},
+		{"https://acme.ghe.com.", "https://api.acme.ghe.com"},
+		{"https://acme.ghe.com:443", "https://api.acme.ghe.com"},
+		{"http://acme.ghe.com", "https://api.acme.ghe.com"},
+		{"https://my-corp1.GHE.com/", "https://api.my-corp1.ghe.com"},
+		// kein Treffer: andere Domains
+		{"https://acme.ghe.com.evil.example", "https://acme.ghe.com.evil.example/api/v3"},
+		{"https://acmeghe.com", "https://acmeghe.com/api/v3"},
+		{"https://ghe.com.example", "https://ghe.com.example/api/v3"},
 	}
 	for _, tt := range tests {
 		got, err := GitHubAPIURL(tt.in)
@@ -176,6 +188,20 @@ func TestAPIURLErrors(t *testing.T) {
 	bad := []string{
 		"", "   ", "github.com", "ftp://github.com", "file:///x", "https://", "https:///pfad",
 		"https://user:" + secret + "@github.com", "https://" + secret + "@host.example", "://kaputt", "https://[::1",
+	}
+	for _, in := range []string{
+		"https://ghe.com", "https://ghe.com/", "https://GHE.com.", // ghe.com selbst
+		"https://a.b.ghe.com", "https://api.acme.ghe.com", // mehrstufig
+		"https://acme.ghe.com/foo", "https://acme.ghe.com/api/v3", "https://acme.ghe.com:8443", // Pfad, Port
+	} {
+		got, err := GitHubAPIURL(in)
+		if err == nil || !strings.Contains(err.Error(), "ghe.com") || strings.Contains(err.Error(), "acme") {
+			t.Errorf("GitHubAPIURL(%q) = %q, %v; Fehler mit Hinweis erwartet", in, got, err)
+		}
+	}
+	// GitLab kennt keine Sonderbehandlung von ghe.com.
+	if got, err := GitLabAPIURL("https://acme.ghe.com"); err != nil || got != "https://acme.ghe.com/api/v4" {
+		t.Errorf("GitLabAPIURL = %q, %v", got, err)
 	}
 	if got, err := GitHubAPIURL("https://github.com/foo"); err == nil {
 		t.Errorf("github.com mit Pfad: Fehler erwartet, bekam %q", got)
