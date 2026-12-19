@@ -116,16 +116,17 @@ type checkoutView struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	blocked  error // LoadRepos ist gescheitert: nur Esc
-	loading  bool  // Übersicht wird geladen
-	started  bool  // Enter wurde gedrückt
-	items    []checkoutItem
-	next     int  // nächster Eintrag, der gestartet wird
-	running  int  // Zahl laufender Einträge
-	finished int  // Zahl fertiger Einträge (auch mit Fehler)
-	details  bool // Detailansicht des Eintrags unter dem Cursor
-	cursor   int
-	offset   int
+	blocked   error // LoadRepos ist gescheitert: nur Esc
+	loading   bool  // Übersicht wird geladen
+	started   bool  // Enter wurde gedrückt
+	toDefault bool  // Schalter: vor dem Aktualisieren auf den Default-Branch wechseln
+	items     []checkoutItem
+	next      int  // nächster Eintrag, der gestartet wird
+	running   int  // Zahl laufender Einträge
+	finished  int  // Zahl fertiger Einträge (auch mit Fehler)
+	details   bool // Detailansicht des Eintrags unter dem Cursor
+	cursor    int
+	offset    int
 
 	width, height int
 }
@@ -231,6 +232,10 @@ func (v *checkoutView) key(s string) (tea.Model, tea.Cmd) {
 		if v.cursor < len(v.items) && v.items[v.cursor].err != nil {
 			v.details = true
 		}
+	case "w":
+		if !v.started {
+			v.toDefault = !v.toDefault
+		}
 	case "enter":
 		if !v.loading && !v.started && len(v.items) > 0 {
 			v.started = true
@@ -252,9 +257,9 @@ func (v *checkoutView) launch() []tea.Cmd {
 		v.next++
 		v.items[idx].state = stateRunning
 		v.running++
-		entry, ctx, g, cfg := v.items[idx].entry, v.ctx, v.git, v.cfg
+		entry, ctx, g, cfg, toDefault := v.items[idx].entry, v.ctx, v.git, v.cfg, v.toDefault
 		cmds = append(cmds, func() tea.Msg {
-			out, err := syncEntry(ctx, g, cfg, entry)
+			out, err := syncEntry(ctx, g, cfg, entry, toDefault)
 			return syncDoneMsg{idx: idx, out: out, err: err}
 		})
 	}
@@ -303,9 +308,12 @@ func cloneProblem(ctx context.Context, g *git.Runner, path string, e config.Repo
 }
 
 // syncEntry klont Eintrag e (Ordner fehlt) oder aktualisiert ihn mit fetch und
-// `pull --rebase --autostash`. Ist der Ordner kein Klon des Repos, bleibt er
-// unverändert und das Ergebnis ist ein Fehler.
-func syncEntry(ctx context.Context, g *git.Runner, cfg *config.Config, e config.Repo) (outcome, error) {
+// `pull --rebase --autostash`. Ist toDefault gesetzt, wechselt es vorher auf
+// den Default-Branch, sofern das Repo auf einem anderen Branch steht und keine
+// uncommitteten Änderungen hat (mit Änderungen bleibt es auf seinem Branch,
+// die Nachfrage folgt mit Ticket 05). Ist der Ordner kein Klon des Repos,
+// bleibt er unverändert und das Ergebnis ist ein Fehler.
+func syncEntry(ctx context.Context, g *git.Runner, cfg *config.Config, e config.Repo, toDefault bool) (outcome, error) {
 	var p config.Provider
 	found := false
 	for _, cp := range cfg.Providers {
@@ -333,6 +341,13 @@ func syncEntry(ctx context.Context, g *git.Runner, cfg *config.Config, e config.
 	if err := provider.FetchRepo(ctx, g, cfg.WorkDir, p, e); err != nil {
 		return 0, err
 	}
+	switched := false
+	if toDefault {
+		var err error
+		if switched, err = switchToDefault(ctx, g, path); err != nil {
+			return 0, err
+		}
+	}
 	if err := provider.PullRepo(ctx, g, cfg.WorkDir, p, e); err != nil {
 		return 0, err
 	}
@@ -340,10 +355,34 @@ func syncEntry(ctx context.Context, g *git.Runner, cfg *config.Config, e config.
 	if err != nil {
 		return 0, err
 	}
-	if after != before {
+	if switched || after != before {
 		return outUpdated, nil
 	}
 	return outUnchanged, nil
+}
+
+// switchToDefault wechselt path auf den Default-Branch, wenn das Repo auf einem
+// anderen Branch (oder detached) steht und keine uncommitteten Änderungen hat.
+// Es meldet, ob gewechselt wurde.
+func switchToDefault(ctx context.Context, g *git.Runner, path string) (bool, error) {
+	def, err := g.DefaultBranch(ctx, path)
+	if err != nil {
+		return false, err
+	}
+	cur, err := g.CurrentBranch(ctx, path)
+	if err != nil && !errors.Is(err, git.ErrDetachedHEAD) {
+		return false, err
+	}
+	if cur == def {
+		return false, nil
+	}
+	if changes, err := g.HasChanges(ctx, path); err != nil || changes {
+		return false, err
+	}
+	if err := g.Checkout(ctx, path, def); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // listHeight ist die Zahl der Listenzeilen, die auf den Bildschirm passen.
@@ -430,7 +469,11 @@ func (v *checkoutView) View() string {
 	}
 
 	line(hintStyle.Render(v.summary()))
-	b.WriteString("\n")
+	box := "[ ]"
+	if v.toDefault {
+		box = "[x]"
+	}
+	line(box + " Vor dem Aktualisieren auf Default-Branch wechseln")
 	lh := v.listHeight()
 	end := v.offset + lh
 	if end > len(v.items) {
@@ -462,7 +505,7 @@ func (v *checkoutView) View() string {
 	}
 	switch {
 	case !v.started:
-		line(hintStyle.Render("Enter: alle auschecken / aktualisieren · ↑/↓ j/k: bewegen · Esc: zurück"))
+		line(hintStyle.Render("Enter: alle auschecken / aktualisieren · w: Default-Branch · ↑/↓ j/k: bewegen · Esc: zurück"))
 	case v.finished < len(v.items):
 		line(hintStyle.Render("↑/↓ j/k: bewegen · d: Fehlertext · Esc: abbrechen und zurück"))
 	default:

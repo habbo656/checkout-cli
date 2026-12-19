@@ -427,3 +427,94 @@ func TestCheckoutEmptyAndBlocked(t *testing.T) {
 		t.Error("Esc soll zurückführen")
 	}
 }
+
+// Der Schalter ist standardmäßig aus, per w umschaltbar und sichtbar.
+func TestCheckoutToggleDefaultBranch(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	m := f.open(t)
+	if cv(m).toDefault || !strings.Contains(m.View(), "[ ] Vor dem Aktualisieren auf Default-Branch wechseln") {
+		t.Errorf("Schalter soll aus sein:\n%s", m.View())
+	}
+	m, _ = send(t, m, runes("w"))
+	if !cv(m).toDefault || !strings.Contains(m.View(), "[x] Vor dem Aktualisieren auf Default-Branch wechseln") {
+		t.Errorf("Schalter soll an sein:\n%s", m.View())
+	}
+	m, _ = send(t, m, runes("w"))
+	if cv(m).toDefault {
+		t.Error("zweites w soll ausschalten")
+	}
+	m, _ = send(t, m, runes("w"))
+	m, _ = send(t, m, keyEnter)
+	m, _ = send(t, m, runes("w"))
+	if !cv(m).toDefault {
+		t.Error("nach dem Start lässt sich der Schalter nicht mehr ändern")
+	}
+}
+
+// Ohne Schalter bleibt jedes Repo auf seinem Branch.
+func TestCheckoutWithoutSwitchKeepsBranch(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	clone := f.clone(t, "r")
+	gitIn(t, clone, "checkout", "-b", "dev", "--track", "origin/main")
+
+	m, _ := send(t, f.open(t), keyEnter)
+	if it := cv(m).item(t, "r"); it.state != stateDone {
+		t.Fatalf("state=%v err=%v", it.state, it.err)
+	}
+	if got := strings.TrimSpace(gitIn(t, clone, "branch", "--show-current")); got != "dev" {
+		t.Errorf("Branch = %q; erwartet dev", got)
+	}
+}
+
+// Mit Schalter wechseln Repos auf anderem Branch (auch detached) auf den
+// Default-Branch und werden dort aktualisiert; Repos auf dem Default-Branch
+// bleiben dort. Repos mit Änderungen werden (bis Ticket 05) nicht gewechselt,
+// aber wie sonst aktualisiert.
+func TestCheckoutSwitchToDefault(t *testing.T) {
+	f := newCheckoutFixture(t)
+	remotes := map[string]string{}
+	for _, n := range []string{"dev", "det", "main", "dirty"} {
+		remotes[n] = f.remote(t, n)
+	}
+	gitIn(t, f.clone(t, "dev"), "checkout", "-b", "feature", "--track", "origin/main")
+	gitIn(t, f.clone(t, "det"), "checkout", "--detach")
+	f.clone(t, "main")
+	dirty := f.clone(t, "dirty")
+	gitIn(t, dirty, "checkout", "-b", "feature", "--track", "origin/main")
+	writeTestFile(t, dirty, "a.txt", "lokal\n")
+	for _, dir := range remotes {
+		writeTestFile(t, dir, "b.txt", "b\n")
+		gitIn(t, dir, "add", ".")
+		gitIn(t, dir, "commit", "-m", "b")
+	}
+
+	m := f.open(t)
+	m, _ = send(t, m, runes("w"))
+	m, _ = send(t, m, keyEnter)
+	v := cv(m)
+	for _, n := range []string{"dev", "det", "main", "dirty"} {
+		if it := v.item(t, n); it.state != stateDone || it.err != nil {
+			t.Errorf("%s: state=%v err=%v", n, it.state, it.err)
+		}
+	}
+	for _, n := range []string{"dev", "det", "main"} {
+		dir := filepath.Join(f.cfg.WorkDir, n)
+		if got := strings.TrimSpace(gitIn(t, dir, "branch", "--show-current")); got != "main" {
+			t.Errorf("%s: Branch = %q; erwartet main", n, got)
+		}
+		if got := readTestFile(t, dir, "b.txt"); got != "b\n" {
+			t.Errorf("%s: nicht aktualisiert", n)
+		}
+	}
+	if it := v.item(t, "dev"); it.out != outUpdated {
+		t.Errorf("dev: out=%v; erwartet aktualisiert", it.out)
+	}
+	if got := strings.TrimSpace(gitIn(t, dirty, "branch", "--show-current")); got != "feature" {
+		t.Errorf("dirty: Branch = %q; erwartet feature (nicht gewechselt)", got)
+	}
+	if got := readTestFile(t, dirty, "a.txt"); got != "lokal\n" {
+		t.Errorf("dirty: lokale Änderung verloren: %q", got)
+	}
+}

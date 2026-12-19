@@ -64,6 +64,7 @@ Die Ansicht arbeitet immer die ganze Repo-Liste (`repos:`, siehe unten) ab. Vorh
 
 | Taste | Wirkung |
 |---|---|
+| `w` | Schalter „Vor dem Aktualisieren auf Default-Branch wechseln“ ein-/ausschalten (Standard aus; nur vor dem Start) |
 | `Enter` | Alle Einträge auschecken bzw. aktualisieren (nur einmal pro Öffnen) |
 | `↑` / `↓`, `k` / `j` | Cursor bewegen (die Liste scrollt) |
 | `d` | Details zum Eintrag unter dem Cursor: der Text von git (nur bei Fehlern, nur auf Wunsch). `Esc` oder `d` schließt sie |
@@ -72,7 +73,7 @@ Die Ansicht arbeitet immer die ganze Repo-Liste (`repos:`, siehe unten) ab. Vorh
 Pro Eintrag gilt:
 
 - **Ordner fehlt:** `git clone` (Klon-URL und Transport nach dem `protocol` des Providers).
-- **Ordner vorhanden:** `git fetch` (inkl. `git remote set-head origin --auto`), dann `git pull --rebase --autostash`. Lokale Änderungen bleiben dabei erhalten (`--autostash`), ohne Rückfrage; das Repo bleibt auf seinem Branch.
+- **Ordner vorhanden:** `git fetch` (inkl. `git remote set-head origin --auto`), dann `git pull --rebase --autostash`. Lokale Änderungen bleiben dabei erhalten (`--autostash`), ohne Rückfrage; das Repo bleibt auf seinem Branch. Ist der Schalter an, wechselt ein Repo vorher auf den Default-Branch (lokal aus `origin/HEAD`, nach dem Fetch aufgefrischt), wenn es auf einem anderen Branch oder detached steht und keine uncommitteten Änderungen hat; das zählt als „aktualisiert“. Repos mit Änderungen werden vorerst nicht gewechselt und wie ohne Schalter auf ihrem Branch aktualisiert (die Nachfrage dazu folgt). Lässt sich der Default-Branch nicht ermitteln, ist das ein Fehler.
 - **Ordner ohne Git-Repo, mit anderem `origin` als dem Eintrag (SSH- oder HTTPS-URL) oder mit unbekanntem Provider:** Fehler, der Ordner bleibt unverändert.
 
 Die Einträge werden parallel bearbeitet, höchstens 8 gleichzeitig; die übrigen stehen auf „wartet“. Ein Fehler stoppt die anderen nicht. Am Ende zeigt jede Zeile ihr Ergebnis (`geklont`, `aktualisiert`, `unverändert`, `Fehler`, `Konflikt`), darüber steht die Zusammenfassung. „aktualisiert“ heißt, dass sich der Commit des Branches geändert hat. Bei einem Konflikt (Rebase oder Zurückholen der lokalen Änderungen) bricht das Tool nichts ab: Der Konfliktzustand bleibt im Repo, löse ihn dort von Hand. Unter der Liste steht die kurze Fehlermeldung des Eintrags unter dem Cursor (nur Unterkommando und Exit-Code); den Text von git zeigt erst `d`. Ist die Repo-Liste leer oder ungültig, zeigt die Ansicht einen Hinweis, und nur `Esc` wirkt.
