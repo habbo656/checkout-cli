@@ -134,13 +134,30 @@ providers:
     groups: [team-b]
 ```
 
+### Repo-Liste (`repos:`)
+
+Welche Repos zu einem Startordner gehören, steht im Abschnitt `repos:` der lokalen Config (`<startordner>/.checkout-cli/config.yaml`). Diesen Abschnitt pflegt normalerweise das Tool („Repo-Liste pflegen“); du musst ihn nicht von Hand schreiben. Beim Speichern ersetzt das Tool nur diesen Abschnitt, der Rest der Datei und seine Kommentare bleiben erhalten. Fehlen Datei oder Ordner, werden sie angelegt.
+
+```yaml
+repos:
+  - provider: github                       # Name des Providers aus der Config
+    path: sample/foo                       # voller Pfad, bei GitLab auch gruppe/untergruppe/foo
+    dir: foo                               # Ordnername im Startordner
+    ssh_url: git@github.com:sample/foo.git
+    https_url: https://github.com/sample/foo.git
+```
+
+Alle fünf Felder sind Pflicht. `dir` muss eindeutig sein (ohne Beachtung der Groß-/Kleinschreibung; Σ, σ und ς gelten als gleich, I und ı nicht) und ein einfacher Ordnername: nicht leer, nicht `.` oder `..`, ohne `/`, `\` und Steuerzeichen. Die URLs dürfen keine Zugangsdaten (`user:passwort@`, bei https auch kein `token@`), keine Query (`?`) und kein Fragment (`#`) enthalten; bei `ssh_url` ist `git@host:pfad` erlaubt. `https_url` darf in der Liste auch mit `http://` beginnen (selbst gehosteter GitLab), geklont wird bei `protocol: https` aber nur mit `https://`. Ungültige Einträge meldet das Tool mit ihrer Position (`repos #2`), ohne die Werte zu wiederholen. Ein Eintrag, dessen `provider` nicht (mehr) in der Config steht, ist kein Fehler; er bleibt erhalten und wird in der Ansicht markiert.
+
+`repos:` ist nur in der lokalen Config erlaubt. Steht es in der Root-Config oder in einer mit `--config` angegebenen Datei, meldet das Tool einen Fehler. Ebenso lehnt das Tool ein `--config` ab, das auf `.checkout-cli/config.yaml` des Startordners zeigt („--config darf nicht auf .checkout-cli/config.yaml zeigen; ohne --config starten“). Beim Speichern prüft das Tool, dass die neue Datei wieder lesbar ist; sonst bleibt die alte unverändert.
+
 ### `--config`
 
 ```sh
 checkout-cli --config /pfad/zur/config.yaml
 ```
 
-Mit `--config` wird ausschließlich die angegebene Datei verwendet. Root-Config und lokale Config werden ignoriert, und es wird keine Beispiel-Config angelegt.
+Mit `--config` wird ausschließlich die angegebene Datei verwendet. Root-Config und lokale Config werden ignoriert, und es wird keine Beispiel-Config angelegt. Die Repo-Liste gehört trotzdem zum Startordner: Sie wird auch bei `--config` aus der lokalen Config `<startordner>/.checkout-cli/config.yaml` gelesen und dorthin geschrieben, nicht in die angegebene Datei.
 
 ## Git-Zugriff
 

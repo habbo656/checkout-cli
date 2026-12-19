@@ -144,7 +144,7 @@ func TestLoadCreatesExample(t *testing.T) {
 	if _, err := os.Stat(e.root); err != nil {
 		t.Fatalf("Beispiel-Config fehlt: %v", err)
 	}
-	if _, err := readFile(e.root); err != nil {
+	if _, err := readFile(e.root, false); err != nil {
 		t.Fatalf("Beispiel-Config nicht lesbar: %v", err)
 	}
 }

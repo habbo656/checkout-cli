@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"checkout-cli/internal/config"
 	"checkout-cli/internal/tui"
@@ -24,6 +25,9 @@ func run(configPath string) error {
 	// Der Startordner gilt auch bei --config als Ordner für die Repos.
 	workDir, err := os.Getwd()
 	if err != nil {
+		return err
+	}
+	if err := checkConfigFlag(configPath, workDir); err != nil {
 		return err
 	}
 	opts, err := resolveOptions(configPath, func() (string, error) { return workDir, nil }, config.DefaultRootPath)
@@ -57,4 +61,22 @@ func resolveOptions(configPath string, getwd, rootPath func() (string, error)) (
 		return config.Options{}, err
 	}
 	return config.Options{WorkDir: workDir, RootPath: root}, nil
+}
+
+// checkConfigFlag lehnt ein --config ab, das auf die lokale Config des
+// Startordners zeigt: Sie enthält die Repo-Liste und gehört nicht als
+// alleinige Config angegeben (repos: ist in einer --config-Datei nicht erlaubt).
+func checkConfigFlag(configPath, workDir string) error {
+	if configPath == "" {
+		return nil
+	}
+	given, err := os.Stat(configPath)
+	if err != nil {
+		return nil // Load meldet die nicht lesbare Datei
+	}
+	local, err := os.Stat(filepath.Join(workDir, config.LocalFile))
+	if err == nil && os.SameFile(given, local) {
+		return errors.New("--config darf nicht auf .checkout-cli/config.yaml zeigen; ohne --config starten")
+	}
+	return nil
 }

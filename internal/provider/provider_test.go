@@ -70,7 +70,7 @@ func TestCloneSpecErrors(t *testing.T) {
 		{"leeres Protokoll", "", Repo{SSHURL: "git@h:o/r.git"}},
 		{"ssh-URL fehlt", "ssh", Repo{HTTPSURL: "https://h/o/r.git"}},
 		{"https-URL fehlt", "https", Repo{SSHURL: "git@h:o/r.git"}},
-		{"https mit http-Schema", "https", Repo{HTTPSURL: "http://h/o/r.git"}},
+		{"https mit http-Schema", "https", Repo{SSHURL: "git@h:o/r.git", HTTPSURL: "http://h/o/r.git"}},
 		{"https mit ssh-Schema", "https", Repo{HTTPSURL: "ssh://git@h/o/r.git"}},
 		{"https mit Zugangsdaten", "https", Repo{HTTPSURL: "https://user:" + secret + "@h/o/r.git"}},
 		{"https mit Token als Benutzer", "https", Repo{HTTPSURL: "https://" + secret + "@h/o/r.git"}},
@@ -550,5 +550,20 @@ func TestLoadAllAlreadyCanceled(t *testing.T) {
 	results := LoadAll(ctx, []Provider{named("a", func(ctx context.Context) ([]Repo, error) { return nil, ctx.Err() })})
 	if !errors.Is(results[0].Err, context.Canceled) {
 		t.Errorf("Ergebnis = %+v", results[0])
+	}
+}
+
+// Ein Repo mit http-Alternative (selbst gehosteter GitLab) lässt sich per ssh
+// klonen und in der Repo-Liste speichern; der https-Klon verlangt https.
+func TestCloneSpecHTTPAlternative(t *testing.T) {
+	r := Repo{Owner: "g", Name: "x", SSHURL: "git@intern:g/x.git", HTTPSURL: "http://intern/g/x.git"}
+	if reason := config.CheckHTTPURL(r.HTTPSURL); reason != "" {
+		t.Errorf("Repo-Liste: http sollte erlaubt sein: %s", reason)
+	}
+	if c, err := r.CloneSpec("ssh"); err != nil || c.Transport != git.TransportSSH {
+		t.Errorf("CloneSpec(ssh) = %+v, %v", c, err)
+	}
+	if _, err := r.CloneSpec("https"); !errors.Is(err, ErrInvalidCloneURL) {
+		t.Errorf("CloneSpec(https) muss http ablehnen, bekam %v", err)
 	}
 }

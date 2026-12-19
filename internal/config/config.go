@@ -85,13 +85,13 @@ func DefaultRootPath() (string, error) {
 func Load(opts Options) (*Config, error) {
 	var errs []error
 	fatal := false
-	read := func(path string, optional bool) *Config {
+	read := func(path string, optional, allowRepos bool) *Config {
 		var c *Config
 		var err error
 		if optional {
-			c, err = readOptional(path)
+			c, err = readOptional(path, allowRepos)
 		} else {
-			c, err = readFile(path)
+			c, err = readFile(path, allowRepos)
 		}
 		if err != nil {
 			errs = append(errs, err)
@@ -104,13 +104,13 @@ func Load(opts Options) (*Config, error) {
 
 	var cfg *Config
 	if opts.ExplicitPath != "" {
-		cfg = read(opts.ExplicitPath, false)
+		cfg = read(opts.ExplicitPath, false, false)
 		if fatal {
 			return nil, errors.Join(errs...)
 		}
 	} else {
-		root := read(opts.RootPath, true)
-		local := read(filepath.Join(opts.WorkDir, LocalFile), true)
+		root := read(opts.RootPath, true, false)
+		local := read(filepath.Join(opts.WorkDir, LocalFile), true, true)
 		if fatal {
 			return nil, errors.Join(errs...)
 		}
@@ -132,11 +132,11 @@ func Load(opts Options) (*Config, error) {
 }
 
 // readOptional liest eine Datei, die fehlen darf. Fehlt sie, ist das Ergebnis (nil, nil).
-func readOptional(path string) (*Config, error) {
+func readOptional(path string, allowRepos bool) (*Config, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
-	return readFile(path)
+	return readFile(path, allowRepos)
 }
 
 // readFile liest eine Config-Datei. Ist das Ergebnis nicht nil, ist die Config
@@ -147,12 +147,12 @@ func readOptional(path string) (*Config, error) {
 // Die Datei wird als yaml.Node gelesen und feldweise ausgewertet. So lassen
 // sich mehrere Fehler pro Provider melden, und es landen keine Werte aus der
 // Datei in Fehlermeldungen.
-func readFile(path string) (*Config, error) {
+func readFile(path string, allowRepos bool) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("Config %s nicht lesbar: %w", path, err)
 	}
-	r := &docReader{path: path}
+	r := &docReader{path: path, allowRepos: allowRepos}
 	multiDocErr := fmt.Errorf("Config %s: enthält mehrere YAML-Dokumente (---), erlaubt ist genau eines", path)
 
 	var cfg *Config
@@ -223,6 +223,9 @@ func hasExtraDocuments(data []byte) bool {
 type docReader struct {
 	path string
 	errs []error
+	// allowRepos: Der Abschnitt repos ist erlaubt (nur in der lokalen Config).
+	// Seinen Inhalt prüft LoadRepos, Load ignoriert ihn.
+	allowRepos bool
 }
 
 func (r *docReader) add(line int, prefix, format string, a ...any) {
@@ -260,7 +263,7 @@ func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.ShortTag(
 func isText(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.ShortTag() == "!!str" }
 
 var (
-	configFields   = []string{"target_dir", "providers"} // target_dir nur, um es gezielt abzulehnen
+	configFields   = []string{"target_dir", "providers", "repos"} // target_dir nur, um es gezielt abzulehnen
 	providerFields = []string{"name", "type", "base_url", "token_env", "protocol", "orgs", "groups"}
 )
 
@@ -280,6 +283,9 @@ func (r *docReader) config(doc *yaml.Node) *Config {
 	f := r.fields(top, configFields, "")
 	if n, ok := f["target_dir"]; ok {
 		r.add(n.Line, "", "target_dir wird nicht mehr unterstützt; Repos liegen im Startordner")
+	}
+	if n, ok := f["repos"]; ok && !r.allowRepos {
+		r.add(n.Line, "", "repos ist nur in der lokalen Config (%s im Startordner) erlaubt", LocalFile)
 	}
 	n, ok := f["providers"]
 	if !ok {
