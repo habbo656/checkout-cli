@@ -224,6 +224,10 @@ func validateRepos(repos []Repo) error {
 	return errors.Join(errs...)
 }
 
+// ValidateRepos prüft Einträge nach denselben Regeln wie SaveRepos (Pflichtfelder,
+// dir, Klon-URLs, eindeutige dir). Die Meldungen enthalten keine Werte.
+func ValidateRepos(repos []Repo) error { return validateRepos(repos) }
+
 // SaveRepos schreibt die Repo-Liste in den Abschnitt `repos:` der lokalen
 // Config im Startordner. Nur dieser Knoten wird ersetzt bzw. angehängt; der
 // übrige Inhalt und Kommentare bleiben erhalten. Fehlen Datei oder Ordner,

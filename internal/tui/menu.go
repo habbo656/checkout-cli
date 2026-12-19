@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"checkout-cli/internal/config"
+	"checkout-cli/internal/provider"
 )
 
 var (
@@ -42,13 +43,25 @@ var (
 //
 // Abbruch laufender Arbeit (context.Context, Prozesse beenden) ist Aufgabe der
 // jeweiligen Ansicht. Das Menü verwirft nur die Ergebnisse, es stoppt keine
-// Goroutinen. Eine Ansicht, die Arbeit startet, muss sie also selbst abbrechen
-// (z. B. beim Esc, bevor sie backCmd liefert) und darf nichts außerhalb von
-// wrapCmd zurückmelden.
+// Goroutinen. Eine Ansicht mit laufender Arbeit implementiert dafür `Close()`
+// (Interface closer): Das Menü ruft es auf, wenn die Ansicht per BackMsg
+// verlassen wird und bevor Ctrl+C das Programm beendet. Close muss mehrfach
+// aufrufbar sein. Die Ansicht darf nichts außerhalb von wrapCmd zurückmelden.
 //
 // viewID identifiziert eine geöffnete Instanz einer Unteransicht. 0 bedeutet
 // "keine Ansicht".
 type viewID int
+
+// closer ist die optionale Schnittstelle einer Ansicht, die beim Verlassen
+// oder Beenden aufräumen muss (z. B. einen Context abbrechen).
+type closer interface{ Close() }
+
+// closeActive ruft Close der aktiven Ansicht auf, falls sie es hat.
+func (m model) closeActive() {
+	if c, ok := m.active.(closer); ok {
+		c.Close()
+	}
+}
 
 // viewMsg kapselt eine Nachricht, die von der Ansicht mit der ID id stammt.
 type viewMsg struct {
@@ -104,7 +117,12 @@ type menuItem struct {
 // Zifferntaste (1-basiert). Spätere Tickets ersetzen die Platzhalter durch
 // ihre eigenen Ansichten.
 var menuItems = []menuItem{
-	{"Repo-Liste pflegen", func(_ *config.Config, id viewID) tea.Model { return newPlaceholder("Repo-Liste pflegen", id) }},
+	{"Repo-Liste pflegen", func(cfg *config.Config, id viewID) tea.Model {
+		if cfg == nil {
+			cfg = &config.Config{}
+		}
+		return newRepoListView(cfg, id, provider.FromConfig(cfg))
+	}},
 	{"Auschecken / Aktualisieren", func(_ *config.Config, id viewID) tea.Model { return newPlaceholder("Auschecken / Aktualisieren", id) }},
 	{"Branches pflegen", func(_ *config.Config, id viewID) tea.Model { return newPlaceholder("Branches pflegen", id) }},
 	{"Beenden", nil},
@@ -135,6 +153,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.forward(msg)
 	case tea.KeyMsg:
 		if msg.String() == "ctrl+c" {
+			m.closeActive()
 			return m, tea.Quit
 		}
 		if m.active != nil {
@@ -143,6 +162,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateMenu(msg)
 	case BackMsg:
 		if m.active != nil && msg.ID == m.activeID {
+			m.closeActive()
 			m.active, m.activeID = nil, 0
 		}
 		return m, nil

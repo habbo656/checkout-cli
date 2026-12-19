@@ -40,7 +40,23 @@ Nach dem Start zeigt das Tool das Hauptmenü (mit dem Startordner in der Kopfzei
 | `Esc` | In einer Ansicht: zurück ins Hauptmenü |
 | `Ctrl+C` | Überall: beenden |
 
-In den Ansichten beendet `q` das Tool nicht, weil dort Texteingaben (z. B. Filter) möglich sind. Die ersten drei Einträge zeigen bisher nur den Hinweis „Noch nicht umgesetzt“.
+In den Ansichten beendet `q` das Tool nicht, weil dort Texteingaben (z. B. Filter) möglich sind. „Auschecken / Aktualisieren“ und „Branches pflegen“ zeigen bisher nur den Hinweis „Noch nicht umgesetzt“.
+
+### Repo-Liste pflegen
+
+Die Ansicht lädt die Repos aller konfigurierten Provider (mit Hinweis „lädt…“). Fällt ein Provider aus, steht seine Fehlermeldung oberhalb der Liste, die übrigen Provider werden trotzdem angezeigt. Angehakt sind die Repos, die schon in der Repo-Liste (`repos:` der lokalen Config, siehe unten) stehen. Gespeicherte Repos, die der Provider nicht mehr liefert (oder deren Provider nicht mehr in der Config steht), bleiben angehakt und sind mit `[nicht gefunden]` markiert; du kannst sie abwählen. Fiel der Provider selbst aus, ist unbekannt, ob das Repo noch existiert, daher fehlt dann die Markierung. Weitere Markierungen: `[archiviert]`, `[Fork]`, `[leer]` (ohne Commits; Klonen ist erlaubt).
+
+| Taste | Wirkung |
+|---|---|
+| `↑` / `↓`, `k` / `j` | Cursor bewegen (die Liste scrollt) |
+| `Leertaste` | Repo an- bzw. abhaken |
+| `a` / `n` | Alle **sichtbaren** (gefilterten) Repos an- bzw. abhaken |
+| `/` | Suche öffnen: Text eintippen (Teiltext in Provider, Pfad und Name, ohne Groß-/Kleinschreibung), `Enter` übernimmt den Filter, `Esc` leert die Suche und schließt sie |
+| `A` / `F` | Archivierte Repos / Forks ein- bzw. ausblenden (Standard: ausgeblendet) |
+| `s` | Speichern (die Ansicht bleibt offen) |
+| `Esc` | Zurück. Bei ungespeicherten Änderungen fragt das Tool: `s` speichern, `v` verwerfen, `Esc` abbrechen |
+
+Kopf: „Angehakt: X von Y“ (Y alle bekannten Repos, auch ausgeblendete). Beim Speichern wird die Liste nach Provider und Pfad sortiert in die lokale Config geschrieben; der Ordnername (`dir`) ist der Repo-Name. Hat ein anderes angehaktes Repo schon denselben Ordnernamen (ohne Beachtung der Groß-/Kleinschreibung), lässt sich das Repo vorerst nicht anhaken (Meldung in der Fußzeile). Beim Verlassen bricht das Tool ein laufendes Laden ab. Ist die gespeicherte Repo-Liste ungültig, zeigt die Ansicht die Fehler, und nur `Esc` wirkt.
 
 ## Konfiguration
 
@@ -80,7 +96,7 @@ providers:
 
 | Feld | Pflicht | Beschreibung |
 |---|---|---|
-| `providers[].name` | ja | Eindeutiger Name des Providers. Erscheint in Meldungen, wenn er harmlos ist (siehe oben). |
+| `providers[].name` | ja | Eindeutiger Name des Providers, 1–40 Zeichen aus Buchstaben, Ziffern, `-` und `_` (kein Token-Präfix wie `ghp_`). Andere Namen lehnt die Config ab („provider #N: name muss 1–40 Zeichen aus Buchstaben, Ziffern, - und _ sein“). Der Name steht in Meldungen, in der Ansicht und in der Repo-Liste. |
 | `providers[].type` | ja | `github` oder `gitlab`. |
 | `providers[].base_url` | ja | Adresse des Servers (Web-URL), bei beiden Providern ohne API-Pfad: GitHub `https://github.com` bzw. bei GitHub Enterprise Server z. B. `https://github.example.com`, GitLab `https://gitlab.com` oder eigener Server. Ein abschließender `/` wird entfernt. |
 | `providers[].token_env` | ja | Name der Umgebungsvariable, die den Personal Access Token enthält. |
@@ -96,7 +112,7 @@ Alle Textfelder und Listeneinträge müssen YAML-Text sein. Zahlen, `true`/`fals
 
 `orgs` bei GitLab-Providern und `groups` bei GitHub-Providern sind ein Fehler, auch als leere Liste (`[]`).
 
-Fehlermeldungen wiederholen keine Werte aus der Config, damit versehentlich eingetragene Tokens nirgends auftauchen. Stattdessen nennen sie das Feld, die Zeile und die erlaubten Werte. Das gilt auch für unbekannte Feldnamen (nur die Zeile wird genannt) und für `token_env` (die Meldung nennt nicht den Namen der Variable). Einzige Ausnahme ist der Providername: Er steht in den Meldungen, wenn er harmlos ist (höchstens 40 Zeichen, nur Buchstaben, Ziffern, `_` und `-`, und kein Token-Präfix wie `ghp_` oder `github_pat_`). Sonst nennt die Meldung die Position des Providers, z. B. `provider #2`. `token_env` muss der Name einer Umgebungsvariable sein (kein Token-Präfix), und `base_url` darf keine Zugangsdaten (`user:passwort@`) enthalten.
+Fehlermeldungen wiederholen keine Werte aus der Config, damit versehentlich eingetragene Tokens nirgends auftauchen. Stattdessen nennen sie das Feld, die Zeile und die erlaubten Werte. Das gilt auch für unbekannte Feldnamen (nur die Zeile wird genannt) und für `token_env` (die Meldung nennt nicht den Namen der Variable). Einzige Ausnahme ist der Providername. Er darf nur harmlos sein (höchstens 40 Zeichen, nur Buchstaben, Ziffern, `_` und `-`, kein Token-Präfix wie `ghp_` oder `github_pat_`), sonst lehnt die Config ihn ab; die Meldung nennt dann die Position des Providers, z. B. `provider #2`. Deshalb kann der Name unbedenklich in Meldungen und in der Repo-Liste stehen. `token_env` muss der Name einer Umgebungsvariable sein (kein Token-Präfix), und `base_url` darf keine Zugangsdaten (`user:passwort@`) enthalten.
 
 #### `base_url`
 

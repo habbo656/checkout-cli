@@ -125,7 +125,11 @@ func TestEnterOpensSubview(t *testing.T) {
 			t.Fatalf("%s: Unteransicht erwartet (quit=%v)", title, quit)
 		}
 		v := m.View()
-		for _, want := range []string{title, "Noch nicht umgesetzt", "Esc: zurück"} {
+		wants := []string{title, "Noch nicht umgesetzt", "Esc: zurück"}
+		if i == 0 { // echte Ansicht, siehe repolist_test.go
+			wants = []string{title, "Angehakt: 0 von 0", "Esc: zurück"}
+		}
+		for _, want := range wants {
 			if !strings.Contains(v, want) {
 				t.Errorf("%s: View enthält %q nicht:\n%s", title, want, v)
 			}
@@ -398,5 +402,40 @@ func TestWrapCmd(t *testing.T) {
 		if got := c(); got != (viewMsg{id: 7, msg: resultMsg("x")}) {
 			t.Errorf("Teilbefehl nicht gekapselt: %#v", got)
 		}
+	}
+}
+
+// closeView zählt Close-Aufrufe.
+type closeView struct{ closed *int }
+
+func (closeView) Init() tea.Cmd                         { return nil }
+func (c closeView) Update(tea.Msg) (tea.Model, tea.Cmd) { return c, nil }
+func (closeView) View() string                          { return "" }
+func (c closeView) Close()                              { *c.closed++ }
+
+func TestCloseIsCalledOnBackAndCtrlC(t *testing.T) {
+	orig := menuItems
+	defer func() { menuItems = orig }()
+	var closed int
+	var ids []viewID
+	menuItems = []menuItem{{"x", func(_ *config.Config, id viewID) tea.Model { ids = append(ids, id); return closeView{&closed} }}}
+
+	m, _ := send(t, newTestModel(), runes("1"))
+	// Ein BackMsg mit falscher ID schließt nicht und ruft Close nicht auf.
+	m, _ = send(t, m, BackMsg{ID: ids[0] + 100})
+	if closed != 0 || !inSubview(m) {
+		t.Fatalf("falsche ID: closed = %d", closed)
+	}
+	m, _ = send(t, m, BackMsg{ID: ids[0]})
+	if closed != 1 || inSubview(m) {
+		t.Fatalf("Zurück: closed = %d", closed)
+	}
+	// Ctrl+C im Menü ruft nichts auf, in der Ansicht schon.
+	if _, quit := send(t, m, keyCtrlC); !quit || closed != 1 {
+		t.Fatalf("Ctrl+C im Menü: closed = %d", closed)
+	}
+	m, _ = send(t, m, runes("1"))
+	if _, quit := send(t, m, keyCtrlC); !quit || closed != 2 {
+		t.Fatalf("Ctrl+C in der Ansicht: closed = %d", closed)
 	}
 }

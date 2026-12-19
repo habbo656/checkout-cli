@@ -460,6 +460,10 @@ func (c *Config) Validate() error {
 			if !bad("name") {
 				add("provider %s: name fehlt", label)
 			}
+		} else if label != p.Name {
+			// Nicht harmloser Name (zu lang, Sonderzeichen, Token-Präfix): kann
+			// sonst in Meldungen und in die Repo-Liste gelangen.
+			add("provider #%d: name muss 1–40 Zeichen aus Buchstaben, Ziffern, - und _ sein", i+1)
 		} else if seen[p.Name] && !p.dupReported {
 			add("provider %s: name doppelt vergeben", label)
 		}

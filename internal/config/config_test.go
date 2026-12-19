@@ -860,3 +860,28 @@ func TestExampleConfigHasNoTargetDir(t *testing.T) {
 		t.Error("Beispiel-Config darf target_dir nicht enthalten")
 	}
 }
+
+func TestProviderNameMustBeHarmless(t *testing.T) {
+	long := strings.Repeat("a", 41)
+	for _, name := range []string{"ghp_AbCdEf0123456789", "github_pat_x", "glpat-abc", long, "mit leerzeichen", "pfad/x", "ä", "a:b"} {
+		cfg := &Config{Providers: []Provider{
+			{Name: "ok", Type: "github", BaseURL: "https://github.com", TokenEnv: "TEST_GH_TOKEN", Protocol: "ssh"},
+			{Name: name, Type: "github", BaseURL: "https://github.com", TokenEnv: "TEST_GH_TOKEN", Protocol: "ssh"},
+		}}
+		err := cfg.Validate()
+		if err == nil || !strings.Contains(err.Error(), "provider #2: name muss 1–40 Zeichen aus Buchstaben, Ziffern, - und _ sein") {
+			t.Errorf("%q: unerwartet: %v", name, err)
+			continue
+		}
+		if strings.Contains(err.Error(), name) {
+			t.Errorf("Name in der Meldung: %v", err)
+		}
+	}
+	for _, name := range []string{"github", "sample-gitlab_2", strings.Repeat("a", 40), "A1"} {
+		cfg := &Config{Providers: []Provider{{Name: name, Type: "github", BaseURL: "https://github.com", TokenEnv: "TEST_GH_TOKEN", Protocol: "ssh"}}}
+		t.Setenv("TEST_GH_TOKEN", "x")
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+}
