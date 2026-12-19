@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -50,4 +51,16 @@ func (r Repo) CloneSpec(protocol string) (Clone, error) {
 		return Clone{}, fmt.Errorf("%s: %w (%s, %s)", r.FullName(), ErrInvalidCloneURL, protocol, reason)
 	}
 	return Clone{URL: raw, Transport: tr}, nil
+}
+
+// CloneRepo klont einen Eintrag der Repo-Liste nach <startDir>/<repo.Dir>.
+// Klon-URL und Transport kommen aus dem `protocol` des Providers (CloneSpec);
+// bei https wird dessen Token nur für diesen Klon und nur für seinen Host
+// übergeben (siehe git.Credential).
+func CloneRepo(ctx context.Context, g *git.Runner, startDir string, p config.Provider, repo config.Repo) error {
+	spec, err := Repo{Name: repo.Path, SSHURL: repo.SSHURL, HTTPSURL: repo.HTTPSURL}.CloneSpec(p.Protocol)
+	if err != nil {
+		return err
+	}
+	return g.Clone(ctx, startDir, repo.Dir, spec.URL, spec.Transport, git.Credential{BaseURL: p.BaseURL, Token: p.Token()})
 }

@@ -42,9 +42,9 @@
 //     ausdrücklich in Runner.Env/Command.Env gesetzt ist sie immer ein Fehler
 //     (ErrProtectedEnv). Ein geerbter Wert bleibt bei TransportUnknown,
 //     TransportSSH und Unterkommandos ohne Remote unverändert. Bei TransportUnknown (Standard) und
-//     TransportSSH gilt die SSH-Absicherung samt "SSH: fail-closed". Das
-//     Folgeticket zum Klonen/Aktualisieren setzt den Transport aus dem
-//     konfigurierten `protocol` des Providers (`https` oder `ssh`).
+//     TransportSSH gilt die SSH-Absicherung samt "SSH: fail-closed". Beim
+//     Klonen (provider.CloneRepo) kommt der Transport aus dem konfigurierten
+//     `protocol` des Providers (`https` oder `ssh`).
 //   - Prozess: git läuft in einer eigenen Sitzung ohne Kontrollterminal. Beim
 //     Abbruch und nach dem Ende von git wird die Prozessgruppe beendet. Die
 //     Gruppe wird nur signalisiert, solange git noch nicht eingesammelt ist
@@ -80,10 +80,12 @@
 //
 // # Token für HTTPS
 //
-// Ein Folgeticket (Klonen/Aktualisieren per HTTPS) übergibt den Token ohne ihn
-// zu speichern und ohne ihn in Argumente zu schreiben, indem es nach dem
-// geleerten Helper-Eintrag einen eigenen Helper über Command.Args einhängt und
-// den Token über eine frei benannte Variable in Command.Env liefert:
+// Runner.Clone übergibt den Token bei HTTPS ohne ihn zu speichern und ohne ihn
+// in Argumente zu schreiben (Credential). Dafür hängt es nach dem geleerten
+// Helper-Eintrag einen eigenen Helper an und liefert den Token über eine frei
+// benannte Variable in Command.Env. Der Helper gilt nur für Schema und Host
+// der `base_url` des Providers (`credential.<schema>://<host>.helper`). Das
+// Prinzip:
 //
 //	Command{
 //		GlobalArgs: []string{
