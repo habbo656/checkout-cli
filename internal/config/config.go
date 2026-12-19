@@ -29,6 +29,8 @@ type Config struct {
 	// targetDirSet unterscheidet ein explizit (auch leer) gesetztes
 	// target_dir von einem fehlenden.
 	targetDirSet bool
+	// targetDirBad: target_dir hatte den falschen Typ und wurde schon gemeldet.
+	targetDirBad bool
 }
 
 type Provider struct {
@@ -46,6 +48,8 @@ type Provider struct {
 	// badFields enthält Felder, die beim Einlesen schon als fehlerhaft
 	// (falscher Typ) gemeldet wurden; Validate meldet sie nicht erneut.
 	badFields map[string]bool
+	// dupReported: doppelter Name wurde schon beim Einlesen gemeldet.
+	dupReported bool
 }
 
 // Token liefert den Token aus der konfigurierten Umgebungsvariable.
@@ -158,38 +162,32 @@ func readFile(path string) (*Config, error) {
 	case err != nil:
 		errs := []error{syntaxError(path, err)}
 		if hasExtraDocuments(data) {
-			errs = append(errs, multiDocErr)
+			// Heuristik: die Datei ließ sich nicht parsen.
+			errs = append(errs, fmt.Errorf("Config %s: möglicherweise mehrere YAML-Dokumente (---), erlaubt ist genau eines", path))
 		}
 		return nil, errors.Join(errs...)
 	default:
 		cfg = r.config(&doc)
+		r.checkDuplicates(cfg)
 		var extra yaml.Node
 		if err := dec.Decode(&extra); err == nil {
 			r.errs = append(r.errs, multiDocErr)
 		} else if !errors.Is(err, io.EOF) {
-			return nil, syntaxError(path, err)
+			// Das erste Dokument ist nutzbar und wird trotzdem validiert (und
+			// ggf. gemergt); die Fehler werden gemeinsam gemeldet.
+			r.errs = append(r.errs, multiDocErr, syntaxError(path, err))
 		}
 	}
-
-	seen := map[string]bool{}
-	providers := cfg.Providers[:0]
-	for i, p := range cfg.Providers {
-		if p.Name != "" && seen[p.Name] {
-			r.errs = append(r.errs, fmt.Errorf("Config %s: provider %s: name doppelt vergeben", path, providerLabel(p.Name, i+1)))
-			continue
-		}
-		seen[p.Name] = true
-		p.BaseURL = strings.TrimRight(p.BaseURL, "/")
-		providers = append(providers, p)
-	}
-	cfg.Providers = providers
-
 	if cfg.TargetDir != "" {
 		dir, err := resolveDir(cfg.TargetDir, filepath.Dir(path))
 		if err != nil {
-			return nil, err
+			// Gesammelte Fehler nicht verwerfen; der Wert wird nicht ausgegeben.
+			r.errs = append(r.errs, fmt.Errorf("Config %s: target_dir lässt sich nicht auflösen (Home-Verzeichnis unbekannt)", path))
+			cfg.TargetDir = ""
+			cfg.targetDirBad = true
+		} else {
+			cfg.TargetDir = dir
 		}
-		cfg.TargetDir = dir
 	}
 	return cfg, errors.Join(r.errs...)
 }
@@ -240,6 +238,23 @@ func (r *docReader) add(line int, prefix, format string, a ...any) {
 	r.errs = append(r.errs, fmt.Errorf("Config %s: Zeile %d: %s%s", r.path, line, prefix, fmt.Sprintf(format, a...)))
 }
 
+// checkDuplicates meldet doppelte Providernamen innerhalb der Datei. Der
+// zweite Eintrag bleibt erhalten und wird später voll validiert; sein Flag
+// verhindert nur die doppelte Meldung in Validate. Außerdem wird base_url
+// um einen abschließenden "/" bereinigt.
+func (r *docReader) checkDuplicates(cfg *Config) {
+	seen := map[string]bool{}
+	for i := range cfg.Providers {
+		p := &cfg.Providers[i]
+		p.BaseURL = strings.TrimRight(p.BaseURL, "/")
+		if p.Name != "" && seen[p.Name] {
+			p.dupReported = true
+			r.errs = append(r.errs, fmt.Errorf("Config %s: provider %s: name doppelt vergeben", r.path, providerLabel(p.Name, i+1)))
+		}
+		seen[p.Name] = true
+	}
+}
+
 func deref(n *yaml.Node) *yaml.Node {
 	for n.Kind == yaml.AliasNode && n.Alias != nil {
 		n = n.Alias
@@ -247,7 +262,11 @@ func deref(n *yaml.Node) *yaml.Node {
 	return n
 }
 
-func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == "!!null" }
+func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.ShortTag() == "!!null" }
+
+// isText prüft, ob n ein Textwert ist (Tag !!str, also auch in Anführungszeichen).
+// Zahlen, Booleans, !!binary und andere Tags sind kein Text.
+func isText(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.ShortTag() == "!!str" }
 
 var (
 	configFields   = []string{"target_dir", "providers"}
@@ -270,7 +289,9 @@ func (r *docReader) config(doc *yaml.Node) *Config {
 	f := r.fields(top, configFields, "")
 	if n, ok := f["target_dir"]; ok {
 		cfg.targetDirSet = true
-		cfg.TargetDir, _ = r.str(n, "", "target_dir")
+		var ok bool
+		cfg.TargetDir, ok = r.str(n, "", "target_dir")
+		cfg.targetDirBad = !ok
 	}
 	n, ok := f["providers"]
 	if !ok {
@@ -301,6 +322,10 @@ func (r *docReader) fields(n *yaml.Node, known []string, prefix string) map[stri
 	out := map[string]*yaml.Node{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
+		if k.Kind == yaml.ScalarNode && k.ShortTag() == "!!merge" {
+			r.add(k.Line, prefix, "YAML-Merge-Key << wird nicht unterstützt")
+			continue
+		}
 		if k.Kind != yaml.ScalarNode || !contains(known, k.Value) {
 			r.add(k.Line, prefix, "unbekanntes Feld")
 			continue
@@ -329,7 +354,7 @@ func (r *docReader) str(n *yaml.Node, prefix, field string) (string, bool) {
 	if isNull(n) {
 		return "", true
 	}
-	if n.Kind != yaml.ScalarNode {
+	if !isText(n) {
 		r.add(n.Line, prefix, "Feld %s hat nicht den erwarteten Typ (Text erwartet)", field)
 		return "", false
 	}
@@ -350,7 +375,7 @@ func (r *docReader) list(n *yaml.Node, prefix, field string) ([]string, bool) {
 	ok := true
 	for _, item := range n.Content {
 		item = deref(item)
-		if item.Kind != yaml.ScalarNode || isNull(item) {
+		if !isText(item) {
 			r.add(item.Line, prefix, "Feld %s hat nicht den erwarteten Typ (Liste von Texten erwartet)", field)
 			ok = false
 			continue
@@ -364,7 +389,7 @@ func (r *docReader) provider(n *yaml.Node, idx int) Provider {
 	p := Provider{badFields: map[string]bool{}}
 	// Name vorab lesen, damit alle Meldungen den Provider benennen können.
 	for i := 0; i+1 < len(n.Content); i += 2 {
-		if k, v := n.Content[i], deref(n.Content[i+1]); k.Kind == yaml.ScalarNode && k.Value == "name" && v.Kind == yaml.ScalarNode && !isNull(v) {
+		if k, v := n.Content[i], deref(n.Content[i+1]); k.Kind == yaml.ScalarNode && k.Value == "name" && isText(v) {
 			p.Name = v.Value
 		}
 	}
@@ -417,19 +442,24 @@ func merge(root, local *Config) *Config {
 	if local == nil {
 		return root
 	}
-	out := &Config{TargetDir: root.TargetDir, targetDirSet: root.targetDirSet}
+	out := &Config{TargetDir: root.TargetDir, targetDirSet: root.targetDirSet, targetDirBad: root.targetDirBad}
 	if local.targetDirSet || local.TargetDir != "" {
 		out.TargetDir = local.TargetDir
 		out.targetDirSet = true
+		out.targetDirBad = local.targetDirBad
 	}
 	idx := map[string]int{}
 	for _, p := range root.Providers {
 		idx[p.Name] = len(out.Providers)
 		out.Providers = append(out.Providers, p)
 	}
+	replaced := map[int]bool{}
 	for _, p := range local.Providers {
-		if i, ok := idx[p.Name]; ok && p.Name != "" {
+		// Ein zweiter lokaler Eintrag mit gleichem Namen ersetzt den ersten
+		// nicht, damit er ebenfalls validiert wird.
+		if i, ok := idx[p.Name]; ok && p.Name != "" && !replaced[i] {
 			out.Providers[i] = p
+			replaced[i] = true
 			continue
 		}
 		out.Providers = append(out.Providers, p)
@@ -444,14 +474,16 @@ func (c *Config) Validate() error {
 	var errs []error
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 
-	if c.TargetDir == "" {
-		if c.targetDirSet {
-			add("target_dir ist leer")
-		} else {
-			add("target_dir fehlt")
+	switch {
+	case c.targetDirBad:
+	case c.TargetDir == "" && c.targetDirSet:
+		add("target_dir ist leer")
+	case c.TargetDir == "":
+		add("target_dir fehlt")
+	default:
+		if fi, err := os.Stat(c.TargetDir); err != nil || !fi.IsDir() {
+			add("target_dir existiert nicht oder ist kein Verzeichnis")
 		}
-	} else if fi, err := os.Stat(c.TargetDir); err != nil || !fi.IsDir() {
-		add("target_dir existiert nicht oder ist kein Verzeichnis")
 	}
 	if len(c.Providers) == 0 {
 		add("keine providers konfiguriert")
@@ -465,7 +497,7 @@ func (c *Config) Validate() error {
 			if !bad("name") {
 				add("provider %s: name fehlt", label)
 			}
-		} else if seen[p.Name] {
+		} else if seen[p.Name] && !p.dupReported {
 			add("provider %s: name doppelt vergeben", label)
 		}
 		seen[p.Name] = true

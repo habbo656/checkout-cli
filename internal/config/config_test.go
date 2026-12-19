@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -591,6 +592,9 @@ func TestLoadRejectsMultipleDocumentsWhenFirstIsBroken(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "mehrere YAML-Dokumente") {
 			t.Errorf("%s: unerwartet: %v", name, err)
 		}
+		if name != "Typfehler" && (err == nil || !strings.Contains(err.Error(), "möglicherweise mehrere YAML-Dokumente")) {
+			t.Errorf("%s: heuristische Erkennung muss als unsicher formuliert sein: %v", name, err)
+		}
 	}
 }
 
@@ -660,6 +664,230 @@ providers:
 		_, err := Load(e.opts())
 		if err == nil || !strings.Contains(err.Error(), "provider p: "+field+" gilt nur für") {
 			t.Errorf("%s/%s: Fehler erwartet, bekam %v", typ, field, err)
+		}
+	}
+}
+
+func TestNameWithNonTextTagIsNeverPrinted(t *testing.T) {
+	b64 := base64.StdEncoding.EncodeToString([]byte(secret))
+	e := setup(t)
+	writeFile(t, e.root, "target_dir: "+e.target+`
+providers:
+  - name: !!binary `+b64+`
+    type: bitbucket
+    base_url: https://github.com
+    token_env: TEST_GH_TOKEN
+    protocol: ssh
+  - name: 12345
+    type: !!binary `+b64+`
+    base_url: https://github.com
+    token_env: TEST_GH_TOKEN
+    protocol: ssh
+`)
+	_, err := Load(e.opts())
+	if err == nil {
+		t.Fatal("Fehler erwartet")
+	}
+	for _, unwanted := range []string{b64, secret, "12345"} {
+		if strings.Contains(err.Error(), unwanted) {
+			t.Fatalf("Wert %q darf nicht in der Meldung stehen:\n%s", unwanted, err)
+		}
+	}
+	for _, want := range []string{
+		"provider #1: Feld name hat nicht den erwarteten Typ",
+		"provider #1: type ungültig",
+		"provider #2: Feld name hat nicht den erwarteten Typ",
+		"provider #2: Feld type hat nicht den erwarteten Typ",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
+		}
+	}
+	for _, unwanted := range []string{"name fehlt", "type fehlt"} {
+		if strings.Contains(err.Error(), unwanted) {
+			t.Errorf("unerwartete Meldung %q\nbekam:\n%s", unwanted, err)
+		}
+	}
+}
+
+func TestLoadNonTextValuesAreTypeErrors(t *testing.T) {
+	e := setup(t)
+	writeFile(t, e.root, "target_dir: 123\nproviders:\n  - name: p\n    type: github\n    base_url: https://github.com\n    token_env: TEST_GH_TOKEN\n    protocol: true\n    orgs: [1, a]\n")
+	_, err := Load(e.opts())
+	if err == nil {
+		t.Fatal("Fehler erwartet")
+	}
+	for _, want := range []string{
+		"Feld target_dir hat nicht den erwarteten Typ",
+		"provider p: Feld protocol hat nicht den erwarteten Typ",
+		"provider p: Feld orgs hat nicht den erwarteten Typ",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
+		}
+	}
+	for _, unwanted := range []string{"target_dir fehlt", "target_dir ist leer", "protocol fehlt"} {
+		if strings.Contains(err.Error(), unwanted) {
+			t.Errorf("unerwartete Meldung %q\nbekam:\n%s", unwanted, err)
+		}
+	}
+}
+
+func TestLoadDuplicateProviderIsStillValidated(t *testing.T) {
+	e := setup(t)
+	writeFile(t, e.root, "target_dir: "+e.target+providerYAML+`
+  - name: gh
+    type: gitlab
+    base_url: https://gitlab.com/api/v4
+    protocol: git
+`)
+	_, err := Load(e.opts())
+	if err == nil {
+		t.Fatal("Fehler erwartet")
+	}
+	if n := strings.Count(err.Error(), "name doppelt vergeben"); n != 1 {
+		t.Errorf("genau eine Duplikat-Meldung erwartet, %d:\n%s", n, err)
+	}
+	for _, want := range []string{"provider gh: base_url enthält einen API-Pfad", "provider gh: protocol ungültig", "provider gh: token_env fehlt"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
+		}
+	}
+}
+
+func TestLoadDuplicateInLocalReplacingRootIsStillValidated(t *testing.T) {
+	e := setup(t)
+	writeFile(t, e.root, "target_dir: "+e.target+providerYAML)
+	writeFile(t, filepath.Join(e.work, LocalFile), providerYAML+`
+  - name: gh
+    type: github
+    base_url: https://github.com
+    protocol: ssh
+`)
+	_, err := Load(e.opts())
+	if err == nil || !strings.Contains(err.Error(), "provider gh: token_env fehlt") || strings.Count(err.Error(), "name doppelt vergeben") != 1 {
+		t.Fatalf("unerwartet: %v", err)
+	}
+}
+
+func TestLoadSyntaxErrorInSecondDocumentKeepsEarlierErrors(t *testing.T) {
+	e := setup(t)
+	writeFile(t, e.root, "target_dir: "+e.target+`
+unbekannt: 1
+providers:
+  - name: a
+    type: github
+    base_url: https://github.com
+    protocol: svn
+---
+target_dir: [
+`)
+	_, err := Load(e.opts())
+	if err == nil {
+		t.Fatal("Fehler erwartet")
+	}
+	for _, want := range []string{
+		"Zeile 2: unbekanntes Feld",
+		"provider a: protocol ungültig",
+		"provider a: token_env fehlt",
+		"enthält mehrere YAML-Dokumente",
+		"kein gültiges YAML",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "möglicherweise") {
+		t.Errorf("sichere Erkennung darf nicht als unsicher gemeldet werden:\n%s", err)
+	}
+}
+
+func TestLoadSyntaxErrorInSecondDocumentWithMerge(t *testing.T) {
+	e := setup(t)
+	writeFile(t, e.root, "target_dir: "+e.target+providerYAML)
+	writeFile(t, filepath.Join(e.work, LocalFile), `
+providers:
+  - name: gh
+    type: github
+    base_url: https://github.com
+    protocol: svn
+---
+target_dir: [
+`)
+	_, err := Load(e.opts())
+	if err == nil {
+		t.Fatal("Fehler erwartet")
+	}
+	for _, want := range []string{"provider gh: protocol ungültig", "provider gh: token_env fehlt", "enthält mehrere YAML-Dokumente", "kein gültiges YAML"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
+		}
+	}
+}
+
+func TestLoadMergeKeyNotSupported(t *testing.T) {
+	e := setup(t)
+	writeFile(t, e.root, "target_dir: "+e.target+`
+base: &base
+  type: github
+providers:
+  - <<: *base
+    name: p
+    base_url: https://github.com
+    token_env: TEST_GH_TOKEN
+    protocol: ssh
+`)
+	_, err := Load(e.opts())
+	if err == nil || !strings.Contains(err.Error(), "Zeile 5: provider p: YAML-Merge-Key << wird nicht unterstützt") {
+		t.Fatalf("unerwartet: %v", err)
+	}
+	if strings.Contains(err.Error(), "Zeile 5: provider p: unbekanntes Feld") {
+		t.Errorf("Merge-Key darf nicht als unbekanntes Feld gemeldet werden: %v", err)
+	}
+}
+
+func TestLoadAliasesForValuesWork(t *testing.T) {
+	e := setup(t)
+	writeFile(t, e.root, "target_dir: "+e.target+`
+providers:
+  - name: gh
+    type: github
+    base_url: &url https://github.com
+    token_env: &tok TEST_GH_TOKEN
+    protocol: ssh
+    orgs: &orgs [a, b]
+  - name: gh2
+    type: github
+    base_url: *url
+    token_env: *tok
+    protocol: https
+    orgs: *orgs
+`)
+	cfg, err := Load(e.opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := cfg.Providers[1]; p.BaseURL != "https://github.com" || p.TokenEnv != "TEST_GH_TOKEN" || len(p.Orgs) != 2 {
+		t.Fatalf("Alias nicht aufgelöst: %+v", p)
+	}
+}
+
+func TestLoadTargetDirResolveErrorKeepsCollectedErrors(t *testing.T) {
+	e := setup(t)
+	t.Setenv("HOME", "")
+	writeFile(t, e.root, "target_dir: ~/repos-geheim\n"+providerYAML+"---\ntarget_dir: [\n")
+	_, err := Load(e.opts())
+	if err == nil {
+		t.Fatal("Fehler erwartet")
+	}
+	for _, want := range []string{"target_dir lässt sich nicht auflösen", "enthält mehrere YAML-Dokumente", "kein gültiges YAML"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
+		}
+	}
+	for _, unwanted := range []string{"repos-geheim", "target_dir fehlt", "target_dir ist leer"} {
+		if strings.Contains(err.Error(), unwanted) {
+			t.Errorf("unerwartet: %q\nbekam:\n%s", unwanted, err)
 		}
 	}
 }

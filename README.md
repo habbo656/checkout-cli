@@ -76,6 +76,10 @@ providers:
 
 Unbekannte Felder gelten als Fehler, damit Tippfehler auffallen. Alle Fehler werden gemeinsam gemeldet. Nur bei YAML-Syntaxfehlern bricht das Tool sofort ab. Eine Datei darf nur ein YAML-Dokument enthalten (kein `---`), und `name` darf pro Datei nur einmal vorkommen.
 
+Alle Textfelder und Listeneinträge müssen YAML-Text sein. Zahlen, `true`/`false` und getaggte Werte wie `!!binary` werden als Typfehler gemeldet. Setze solche Werte in Anführungszeichen. Ein doppelter `name` wird gemeldet, der zweite Eintrag wird trotzdem vollständig geprüft.
+
+**YAML-Anker und -Aliase:** Aliase auf Werte funktionieren (z. B. `base_url: &url https://github.com` und später `base_url: *url`, ebenso für Listen und ganze Provider-Einträge). Der YAML-Merge-Key `<<` wird bewusst **nicht** unterstützt und mit der Meldung „YAML-Merge-Key << wird nicht unterstützt“ abgelehnt. Gemeinsame Werte lassen sich stattdessen über Aliase auf einzelne Felder teilen.
+
 `orgs` bei GitLab-Providern und `groups` bei GitHub-Providern sind ein Fehler, auch als leere Liste (`[]`). Ein explizit leeres `target_dir` ist ebenfalls ein Fehler, auch in der lokalen Config.
 
 Fehlermeldungen wiederholen keine Werte aus der Config, damit versehentlich eingetragene Tokens nirgends auftauchen. Stattdessen nennen sie das Feld, die Zeile und die erlaubten Werte. Das gilt auch für unbekannte Feldnamen (nur die Zeile wird genannt) und für `token_env` (die Meldung nennt nicht den Namen der Variable). Einzige Ausnahme ist der Providername: Er steht in den Meldungen, wenn er harmlos ist (höchstens 40 Zeichen, nur Buchstaben, Ziffern, `_` und `-`, und kein Token-Präfix wie `ghp_` oder `github_pat_`). Sonst nennt die Meldung die Position des Providers, z. B. `provider #2`. `token_env` muss der Name einer Umgebungsvariable sein (kein Token-Präfix), und `base_url` darf keine Zugangsdaten (`user:passwort@`) enthalten.
