@@ -53,7 +53,7 @@ func (e *Error) Error() string {
 	case KindForbidden:
 		return fmt.Sprintf("%s: Zugriff verweigert (HTTP %d). Dem Token fehlen Rechte, oder die Organisation verlangt eine SSO-Autorisierung des Tokens.", e.Provider, e.Status)
 	case KindNotFound:
-		return fmt.Sprintf("%s: Nicht gefunden (HTTP %d). Org/Gruppe oder Server-Adresse prüfen.", e.Provider, e.Status)
+		return fmt.Sprintf("%s: Nicht gefunden (HTTP %d). Org/Gruppe nicht vorhanden, kein Zugriff oder Server-Adresse falsch.", e.Provider, e.Status)
 	case KindRateLimit:
 		msg := fmt.Sprintf("%s: Rate-Limit erreicht (HTTP %d)", e.Provider, e.Status)
 		if e.RetryAfter > 0 {

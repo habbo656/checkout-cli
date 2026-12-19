@@ -14,7 +14,7 @@ type Repo struct {
 	HTTPSURL string
 	// WebURL ist die Adresse im Browser (optional).
 	WebURL string
-	// DefaultBranch ist der Standard-Branch; leer bei leeren Repos.
+	// DefaultBranch ist der Standard-Branch; leer, wenn der Provider keinen liefert (z. B. leere Repos).
 	DefaultBranch string
 	// Provider ist der Name des Providers aus der Config (Config.Providers[].Name).
 	Provider string

@@ -108,6 +108,8 @@ Fehlermeldungen wiederholen keine Werte aus der Config, damit versehentlich eing
 | GitHub Enterprise Server | `https://github.example.com` | `https://github.example.com/api/v3` |
 | GitLab | `https://gitlab.com` oder eigener Server | `<base_url>/api/v4` |
 
+**Verwende für echte Tokens immer eine `https://`-Adresse.** Bei `http://` sendet das Tool den Token unverschlüsselt über das Netz. Das Tool folgt außerdem keinen HTTP-Weiterleitungen der API (eine Weiterleitung wird als Fehler gemeldet), damit der Token nie an einen anderen Server geht; ein `http://`-Server, der auf `https://` umleitet, muss deshalb direkt mit `https://` konfiguriert werden.
+
 `https://api.github.com` ist als `base_url` nicht erlaubt (auch nicht bei anderen Providern); verwende `https://github.com`. Ein abschließender `/` wird entfernt. Pfade ohne `api`-Segment, z. B. GitLab unter `https://example.com/gitlab`, sind erlaubt.
 
 ### Startordner
@@ -203,6 +205,8 @@ Das Tool liest die Repo-Liste über die API. Bei `protocol: https` nutzt es den 
 | `read:org` | Wenn `orgs` gesetzt ist bzw. Repos von Organisationen geladen werden sollen. |
 
 Nutzt eine Organisation SAML-SSO, muss der Token zusätzlich für diese Organisation autorisiert werden („Configure SSO“ beim Token).
+
+Meldet das Tool für eine Organisation aus `orgs` „Nicht gefunden“ (HTTP 404), existiert sie nicht, oder der Token hat dort keinen Zugriff (GitHub antwortet bei fehlendem Zugriff ebenfalls mit 404). Bei „Zugriff verweigert“ (HTTP 403) fehlen Rechte oder die SSO-Autorisierung.
 
 #### GitLab
 
