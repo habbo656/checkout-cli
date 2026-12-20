@@ -1,0 +1,327 @@
+package tui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"checkout-cli/internal/config"
+)
+
+// openBranches öffnet die Ansicht „Branches pflegen“ über das echte Menü.
+func (f *checkoutFixture) openBranches(t *testing.T) tea.Model {
+	t.Helper()
+	orig := menuItems
+	t.Cleanup(func() { menuItems = orig })
+	menuItems = []menuItem{{"Branches pflegen", func(c *config.Config, id viewID) tea.Model {
+		v := newBranchesView(c, id)
+		v.git = f.g
+		return v
+	}}}
+	m := tea.Model(newModel(f.cfg))
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m, quit := send(t, m, runes("1"))
+	if quit || !inSubview(m) {
+		t.Fatal("Ansicht erwartet")
+	}
+	return m
+}
+
+func bv(m tea.Model) *branchesView { return m.(model).active.(*branchesView) }
+
+// moveTo setzt den Cursor mit Tastendrücken auf den Branch name.
+func moveTo(t *testing.T, m tea.Model, name string) tea.Model {
+	t.Helper()
+	idx := -1
+	for i, it := range bv(m).items {
+		if it.name == name {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		t.Fatalf("Branch %q nicht in der Liste", name)
+	}
+	for bv(m).cursor > idx {
+		m, _ = send(t, m, keyUp)
+	}
+	for bv(m).cursor < idx {
+		m, _ = send(t, m, keyDown)
+	}
+	return m
+}
+
+func (v *branchesView) branch(t *testing.T, name string) branchItem {
+	t.Helper()
+	for _, it := range v.items {
+		if it.name == name {
+			return it
+		}
+	}
+	t.Fatalf("Branch %q nicht in der Liste", name)
+	return branchItem{}
+}
+
+// branchFixture: ein ausgechecktes Repo „r“ auf main mit den Branches
+// „gemergt“ (gemergt), „dev“ (gemergt) und „ungemergt“ (eigener Commit).
+func branchFixture(t *testing.T) (*checkoutFixture, string) {
+	t.Helper()
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	clone := f.clone(t, "r")
+	gitIn(t, clone, "branch", "gemergt")
+	gitIn(t, clone, "branch", "dev")
+	gitIn(t, clone, "checkout", "-b", "ungemergt")
+	writeTestFile(t, clone, "u.txt", "u\n")
+	gitIn(t, clone, "add", ".")
+	gitIn(t, clone, "commit", "-m", "u")
+	gitIn(t, clone, "checkout", "main")
+	return f, clone
+}
+
+func localBranches(t *testing.T, clone string) string {
+	t.Helper()
+	return strings.Join(strings.Fields(gitIn(t, clone, "for-each-ref", "--format=%(refname:short)", "refs/heads")), " ")
+}
+
+func TestBranchesListsOnlyCheckedOutRepos(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "da")
+	f.remote(t, "fehlt")
+	f.remote(t, "kein-git")
+	f.clone(t, "da")
+	if err := os.Mkdir(filepath.Join(f.cfg.WorkDir, "kein-git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	m := f.openBranches(t)
+	v := bv(m)
+	if len(v.repos) != 1 || v.repos[0].entry.Dir != "da" {
+		t.Fatalf("erwartet nur das ausgecheckte Repo, bekam %+v", v.repos)
+	}
+	for _, want := range []string{"Branches pflegen", "Repo wählen (1 ausgecheckt)", "grp/da"} {
+		if !strings.Contains(m.View(), want) {
+			t.Errorf("View enthält %q nicht:\n%s", want, m.View())
+		}
+	}
+}
+
+func TestBranchesEmptyList(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "fehlt")
+	m := f.openBranches(t)
+	if !strings.Contains(m.View(), "Kein Repo der Repo-Liste ist ausgecheckt") {
+		t.Errorf("Hinweis erwartet:\n%s", m.View())
+	}
+	// Enter wirkt nicht, Esc führt zurück.
+	if m, _ = send(t, m, keyEnter); bv(m).phase != phaseRepos {
+		t.Error("Enter ohne Repos darf nichts öffnen")
+	}
+	if m, _ = send(t, m, keyEsc); inSubview(m) {
+		t.Error("Esc soll ins Menü zurückführen")
+	}
+}
+
+func TestBranchesInvalidRepoList(t *testing.T) {
+	f := newCheckoutFixture(t)
+	local := filepath.Join(f.cfg.WorkDir, config.LocalFile)
+	if err := os.MkdirAll(filepath.Dir(local), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, []byte("repos:\n  - provider: p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := f.openBranches(t)
+	if !strings.Contains(m.View(), "Die Repo-Liste lässt sich nicht lesen") {
+		t.Errorf("Fehler erwartet:\n%s", m.View())
+	}
+	if m, _ = send(t, m, keyEnter); !inSubview(m) {
+		t.Error("nur Esc darf wirken")
+	}
+	if m, _ = send(t, m, keyEsc); inSubview(m) {
+		t.Error("Esc soll zurückführen")
+	}
+}
+
+func TestBranchesDeleteFlow(t *testing.T) {
+	f, clone := branchFixture(t)
+	m := f.openBranches(t)
+	m, _ = send(t, m, keyEnter)
+	v := bv(m)
+	if v.phase != phaseBranches {
+		t.Fatalf("phase = %v; Branches erwartet, Fehler %v", v.phase, v.loadErr)
+	}
+	view := m.View()
+	for _, want := range []string{"0 von 4 Branches ausgewählt", "[-] main  (gesperrt: Default-Branch, aktueller Branch)", "[ ] gemergt", "[ ] ungemergt"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("View enthält %q nicht:\n%s", want, view)
+		}
+	}
+
+	// Geschützter Branch lässt sich nicht ankreuzen.
+	m = moveTo(t, m, "main")
+	m, _ = send(t, m, keySpace)
+	if bv(m).branch(t, "main").checked {
+		t.Error("main darf nicht auswählbar sein")
+	}
+	// Enter ohne Auswahl fragt nicht.
+	if m, _ = send(t, m, keyEnter); bv(m).phase != phaseBranches {
+		t.Error("Enter ohne Auswahl darf nicht nachfragen")
+	}
+
+	for _, name := range []string{"gemergt", "ungemergt"} {
+		m = moveTo(t, m, name)
+		m, _ = send(t, m, keySpace)
+	}
+	if !strings.Contains(m.View(), "2 von 4 Branches ausgewählt") {
+		t.Errorf("Zähler erwartet:\n%s", m.View())
+	}
+
+	// Bestätigung: Abbrechen löscht nichts.
+	m, _ = send(t, m, keyEnter)
+	if bv(m).phase != phaseConfirm || !strings.Contains(m.View(), "? 2 Branches in grp/r mit `git branch -d` löschen?") {
+		t.Fatalf("Nachfrage erwartet:\n%s", m.View())
+	}
+	m, _ = send(t, m, runes("2"))
+	if bv(m).phase != phaseBranches || localBranches(t, clone) != "dev gemergt main ungemergt" {
+		t.Fatalf("Abbrechen darf nichts löschen: %s", localBranches(t, clone))
+	}
+	// Auch andere Tasten löschen nicht, nur „1“.
+	m, _ = send(t, m, keyEnter)
+	m, _ = send(t, m, keyEnter)
+	if localBranches(t, clone) != "dev gemergt main ungemergt" {
+		t.Fatalf("Enter in der Nachfrage darf nichts löschen: %s", localBranches(t, clone))
+	}
+	m, _ = send(t, m, runes("1"))
+
+	if bv(m).phase != phaseResult {
+		t.Fatalf("phase = %v; Ergebnis erwartet", bv(m).phase)
+	}
+	if got := localBranches(t, clone); got != "dev main ungemergt" {
+		t.Errorf("Branches = %q; nur gemergt soll gelöscht sein", got)
+	}
+	view = m.View()
+	for _, want := range []string{"1 gelöscht · 1 nicht gemergt (nicht gelöscht) · 0 Fehler", "gemergt  gelöscht", "ungemergt  nicht gelöscht: nicht gemergt"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("Ergebnis enthält %q nicht:\n%s", want, view)
+		}
+	}
+
+	// Esc: zurück zur Repo-Auswahl, dann ins Menü; erneutes Öffnen lädt neu.
+	m, _ = send(t, m, keyEsc)
+	if bv(m).phase != phaseRepos {
+		t.Fatalf("phase = %v; Repo-Auswahl erwartet", bv(m).phase)
+	}
+	m, _ = send(t, m, keyEnter)
+	if strings.Contains(m.View(), "[ ] gemergt") || !strings.Contains(m.View(), "[ ] dev") {
+		t.Errorf("Liste muss neu geladen sein:\n%s", m.View())
+	}
+	m, _ = send(t, m, keyEsc)
+	if m, quit := send(t, m, keyEsc); quit || inSubview(m) {
+		t.Error("Esc in der Repo-Auswahl soll ins Menü führen")
+	}
+}
+
+func TestBranchesCurrentAndDefaultAreProtected(t *testing.T) {
+	f, clone := branchFixture(t)
+	gitIn(t, clone, "checkout", "dev")
+
+	m, _ := send(t, f.openBranches(t), keyEnter)
+	v := bv(m)
+	if got := v.branch(t, "main").protect; got != "Default-Branch" {
+		t.Errorf("main: %q", got)
+	}
+	if got := v.branch(t, "dev").protect; got != "aktueller Branch" {
+		t.Errorf("dev: %q", got)
+	}
+	for _, name := range []string{"main", "dev"} {
+		m = moveTo(t, m, name)
+		m, _ = send(t, m, keySpace)
+		if bv(m).branch(t, name).checked {
+			t.Errorf("%s darf nicht auswählbar sein", name)
+		}
+	}
+	if !strings.Contains(m.View(), "(gesperrt: aktueller Branch)") {
+		t.Errorf("Sperre sichtbar erwartet:\n%s", m.View())
+	}
+}
+
+func TestBranchesDetachedHEAD(t *testing.T) {
+	f, clone := branchFixture(t)
+	gitIn(t, clone, "checkout", "--detach")
+
+	m, _ := send(t, f.openBranches(t), keyEnter)
+	v := bv(m)
+	if v.phase != phaseBranches || !v.detached {
+		t.Fatalf("phase = %v, detached = %v", v.phase, v.detached)
+	}
+	if got := v.branch(t, "main").protect; got != "Default-Branch" {
+		t.Errorf("main: %q", got)
+	}
+	if got := v.branch(t, "dev").protect; got != "" {
+		t.Errorf("dev soll löschbar sein: %q", got)
+	}
+	if !strings.Contains(m.View(), "detached HEAD") {
+		t.Errorf("Hinweis erwartet:\n%s", m.View())
+	}
+}
+
+func TestBranchesUnknownDefaultBranchBlocks(t *testing.T) {
+	f, clone := branchFixture(t)
+	gitIn(t, clone, "remote", "remove", "origin")
+
+	m, _ := send(t, f.openBranches(t), keyEnter)
+	view := m.View()
+	for _, want := range []string{"! Default-Branch unbekannt", "Aktualisiere das Repo zuerst"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("View enthält %q nicht:\n%s", want, view)
+		}
+	}
+	// Nichts lässt sich auswählen oder löschen.
+	m, _ = send(t, m, keySpace)
+	m, _ = send(t, m, keyEnter)
+	if bv(m).phase != phaseBranches {
+		t.Error("ohne Default-Branch darf nichts nachgefragt werden")
+	}
+	if m, _ = send(t, m, keyEsc); bv(m).phase != phaseRepos {
+		t.Error("Esc soll zur Repo-Auswahl zurückführen")
+	}
+}
+
+func TestBranchesEscWhileLoadingIgnoresLateResult(t *testing.T) {
+	f, _ := branchFixture(t)
+	m := f.openBranches(t)
+	v := bv(m)
+
+	// Enter startet das Laden; das Ergebnis liegt noch nicht vor.
+	m, cmd := m.Update(keyEnter)
+	if bv(m).phase != phaseLoading || cmd == nil {
+		t.Fatalf("Laden erwartet, phase = %v", bv(m).phase)
+	}
+	m, _ = send(t, m, keyEsc)
+	if v.phase != phaseRepos {
+		t.Fatalf("phase = %v; Esc soll zur Repo-Auswahl führen", v.phase)
+	}
+	// Das verspätete Ergebnis ändert nichts.
+	m, _ = send(t, m, cmd())
+	if v.phase != phaseRepos || v.items != nil {
+		t.Errorf("verspätetes Ergebnis darf nichts ändern: phase = %v", v.phase)
+	}
+}
+
+func TestBranchesFailedDeleteIsReported(t *testing.T) {
+	f, clone := branchFixture(t)
+	m, _ := send(t, f.openBranches(t), keyEnter)
+	m = moveTo(t, m, "dev")
+	m, _ = send(t, m, keySpace)
+	// Der Branch verschwindet, bevor gelöscht wird.
+	gitIn(t, clone, "branch", "-D", "dev")
+	m, _ = send(t, m, keyEnter)
+	m, _ = send(t, m, runes("1"))
+
+	if !strings.Contains(m.View(), "0 gelöscht · 0 nicht gemergt (nicht gelöscht) · 1 Fehler") || !strings.Contains(m.View(), "dev  Fehler: git branch fehlgeschlagen") {
+		t.Errorf("Fehler erwartet:\n%s", m.View())
+	}
+}

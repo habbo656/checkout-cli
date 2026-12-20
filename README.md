@@ -2,7 +2,7 @@
 
 Terminal-Tool zum Auschecken und Aktualisieren lokaler Git-Repositories von GitHub und GitLab.
 
-> Status: in Entwicklung. Bisher umgesetzt sind das Grundgerüst, das Laden der Konfiguration und das Hauptmenü. „Repo-Liste pflegen“ und „Auschecken / Aktualisieren“ sind umgesetzt, „Branches pflegen“ ist noch ein Platzhalter. Die Repos liegen im Ordner, in dem das Tool gestartet wird (Startordner).
+> Status: in Entwicklung. Bisher umgesetzt sind das Grundgerüst, das Laden der Konfiguration und das Hauptmenü. „Repo-Liste pflegen“, „Auschecken / Aktualisieren“ und „Branches pflegen“ (erste Version: Branches löschen) sind umgesetzt. Die Repos liegen im Ordner, in dem das Tool gestartet wird (Startordner).
 
 ## Voraussetzungen
 
@@ -40,7 +40,7 @@ Nach dem Start zeigt das Tool das Hauptmenü (mit dem Startordner in der Kopfzei
 | `Esc` | In einer Ansicht: zurück ins Hauptmenü |
 | `Ctrl+C` | Überall: beenden |
 
-In den Ansichten beendet `q` das Tool nicht, weil dort Texteingaben (z. B. Filter) möglich sind. „Branches pflegen“ zeigt bisher nur den Hinweis „Noch nicht umgesetzt“.
+In den Ansichten beendet `q` das Tool nicht, weil dort Texteingaben (z. B. Filter) möglich sind.
 
 ### Repo-Liste pflegen
 
@@ -87,6 +87,23 @@ Pro Eintrag gilt:
 - **Ordner ohne Git-Repo, mit anderem `origin` als dem Eintrag (SSH- oder HTTPS-URL) oder mit unbekanntem Provider:** Fehler, der Ordner bleibt unverändert.
 
 Die Einträge werden parallel bearbeitet, höchstens 8 gleichzeitig; die übrigen stehen auf „wartet“. Ein Fehler stoppt die anderen nicht. Am Ende zeigt jede Zeile ihr Ergebnis (`geklont`, `aktualisiert`, `unverändert`, `Fehler`, `Konflikt`), darüber steht die Zusammenfassung. „aktualisiert“ heißt, dass sich der Commit des Branches geändert hat. Bei einem Konflikt (Rebase oder Zurückholen der lokalen Änderungen) bricht das Tool nichts ab: Der Konfliktzustand bleibt im Repo, löse ihn dort von Hand. Unter der Liste steht die kurze Fehlermeldung des Eintrags unter dem Cursor (nur Unterkommando und Exit-Code); den Text von git zeigt erst `d`. Ist die Repo-Liste leer oder ungültig, zeigt die Ansicht einen Hinweis, und nur `Esc` wirkt.
+
+### Branches pflegen
+
+Erste Version: gemergte lokale Branches **eines** Repos mit einer Aktion löschen. Das Löschen geht nie über mehrere Repos hinweg.
+
+1. **Repo wählen:** Die Ansicht listet die Einträge der Repo-Liste (`repos:`), deren Ordner `<startordner>/<dir>` ausgecheckt ist (eigenes `.git`). Nicht ausgecheckte Einträge fehlen. Ist keiner ausgecheckt, steht ein Hinweis da, und nur `Esc` wirkt. Ist die Repo-Liste ungültig, zeigt die Ansicht die Fehler, und nur `Esc` wirkt.
+2. **Branches ankreuzen:** Nach `Enter` zeigt die Ansicht die lokalen Branches des Repos (keine Remote-Branches). Der **Default-Branch** (lokal aus `origin/HEAD`) und der **aktuelle Branch** sind sichtbar, aber gesperrt (`[-]`, mit Grund) und nicht auswählbar. Steht das Repo auf keinem Branch (detached HEAD), ist nur der Default-Branch gesperrt. Lässt sich der Default-Branch nicht ermitteln (`origin/HEAD` fehlt), zeigt die Ansicht einen Fehler und löscht nichts; aktualisiere das Repo dann zuerst unter „Auschecken / Aktualisieren“.
+3. **Bestätigen:** `Enter` fragt nach (nur mit mindestens einem angekreuzten Branch): `1` löscht, `2` oder `Esc` bricht ab (die Auswahl bleibt).
+4. **Ergebnis:** Gelöscht wird mit `git branch -d`, also nur gemergte Branches, nacheinander. Die Ansicht zeigt pro Branch `gelöscht`, `nicht gelöscht: nicht gemergt` oder `Fehler: …`; ein Fehler stoppt die übrigen nicht. Ungemergte Branches bleiben bestehen.
+
+| Taste | Wirkung |
+|---|---|
+| `↑` / `↓`, `k` / `j` | Cursor bewegen (die Liste scrollt) |
+| `Enter` | Repo wählen / ausgewählte Branches zur Bestätigung vorlegen |
+| `Leertaste` | Branch an- bzw. abhaken (gesperrte Branches nicht) |
+| `1` / `2` | In der Nachfrage: löschen / abbrechen |
+| `Esc` | Einen Schritt zurück: Ergebnis oder Branch-Liste → Repo-Auswahl → Hauptmenü |
 
 ## Konfiguration
 

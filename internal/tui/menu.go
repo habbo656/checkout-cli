@@ -114,8 +114,7 @@ type menuItem struct {
 }
 
 // menuItems ist die Reihenfolge der Einträge; die Position bestimmt auch die
-// Zifferntaste (1-basiert). Spätere Tickets ersetzen die Platzhalter durch
-// ihre eigenen Ansichten.
+// Zifferntaste (1-basiert).
 var menuItems = []menuItem{
 	{"Repo-Liste pflegen", func(cfg *config.Config, id viewID) tea.Model {
 		if cfg == nil {
@@ -129,7 +128,12 @@ var menuItems = []menuItem{
 		}
 		return newCheckoutView(cfg, id)
 	}},
-	{"Branches pflegen", func(_ *config.Config, id viewID) tea.Model { return newPlaceholder("Branches pflegen", id) }},
+	{"Branches pflegen", func(cfg *config.Config, id viewID) tea.Model {
+		if cfg == nil {
+			cfg = &config.Config{}
+		}
+		return newBranchesView(cfg, id)
+	}},
 	{"Beenden", nil},
 }
 
