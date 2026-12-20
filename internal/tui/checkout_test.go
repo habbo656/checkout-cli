@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -698,24 +699,194 @@ func TestCheckoutUpdateOnly(t *testing.T) {
 	}
 }
 
-// Ein Konflikt beim Zurückholen bleibt bestehen, der Stash bleibt erhalten
-// und die Aktion „zurückgeholt“ steht nicht im Protokoll.
-func TestCheckoutStashPopConflict(t *testing.T) {
-	f := newCheckoutFixture(t)
-	remote, clone := f.dirty(t, "r")
+// conflicted legt ein Repo an (siehe dirty), bei dem „Stashen + zurückholen“
+// zu einem Konflikt führt: Das Remote ändert a.txt ebenfalls. Die Ansicht
+// wartet auf die Antwort zum Konflikt.
+func (f *checkoutFixture) conflicted(t *testing.T, name string) (m tea.Model, clone string) {
+	t.Helper()
+	remote, clone := f.dirty(t, name)
 	writeTestFile(t, remote, "a.txt", "remote\n")
 	gitIn(t, remote, "commit", "-am", "a")
+	m = answerFor(t, f.asked(t), name, "3")
+	return m, clone
+}
 
-	m, _ := send(t, f.asked(t), runes("3"))
+// Ein Konflikt beim Zurückholen wird erst nach Rückfrage beendet; bis dahin
+// ist der Stash erhalten und die Aktion „zurückgeholt“ steht nicht im
+// Protokoll.
+func TestCheckoutStashPopConflictAsks(t *testing.T) {
+	f := newCheckoutFixture(t)
+	m, clone := f.conflicted(t, "r")
 	it := cv(m).item(t, "r")
-	if it.state != stateFailed || it.status() != "Konflikt" {
-		t.Fatalf("state=%v err=%v; erwartet Konflikt", it.state, it.err)
+	if it.state != stateAsking || it.ask == nil || it.ask.conflict == nil {
+		t.Fatalf("state=%v ask=%v; erwartet Frage zum Konflikt", it.state, it.ask)
+	}
+	view := m.View()
+	for _, want := range []string{"Konflikt beim Zurückholen des Stashes", "1 Nur melden", "2 Zurücksetzen + melden", "Der Stash bleibt in beiden Fällen erhalten", "0 von 1 fertig"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("Frage enthält %q nicht:\n%s", want, view)
+		}
+	}
+	// Andere Tasten wirken nicht.
+	m, _ = send(t, m, runes("3"))
+	m, _ = send(t, m, keyEnter)
+	if cv(m).item(t, "r").state != stateAsking {
+		t.Error("Frage muss offen bleiben")
 	}
 	if out := gitIn(t, clone, "stash", "list"); strings.Count(out, "\n") != 1 {
 		t.Errorf("Stash muss erhalten bleiben: %q", out)
 	}
 	if fmt.Sprint(actionKinds(it)) != fmt.Sprint([]actionKind{actStashed, actSwitched}) {
 		t.Errorf("actions = %v", it.actions)
+	}
+}
+
+func TestCheckoutStashPopConflictReport(t *testing.T) {
+	f := newCheckoutFixture(t)
+	m, clone := f.conflicted(t, "r")
+
+	m, _ = send(t, m, runes("1"))
+	v := cv(m)
+	it := v.item(t, "r")
+	if it.state != stateFailed || it.status() != "Konflikt" || !errors.Is(it.err, git.ErrConflict) {
+		t.Fatalf("state=%v status=%q err=%v; erwartet Konflikt", it.state, it.status(), it.err)
+	}
+	// Der Konfliktzustand bleibt, der Stash auch.
+	if out := gitIn(t, clone, "diff", "--name-only", "--diff-filter=U"); strings.TrimSpace(out) != "a.txt" {
+		t.Errorf("Konflikt muss bleiben: %q", out)
+	}
+	if out := gitIn(t, clone, "stash", "list"); strings.Count(out, "\n") != 1 {
+		t.Errorf("Stash muss erhalten bleiben: %q", out)
+	}
+	if !strings.Contains(m.View(), "1 Fehler/Konflikt") || !strings.Contains(m.View(), "Zurückholen des Stashes") {
+		t.Errorf("Zusammenfassung und Meldung erwartet:\n%s", m.View())
+	}
+	// Der Text von git steht in den Details.
+	if m, _ = send(t, m, runes("d")); !cv(m).details {
+		t.Error("d soll die Details öffnen")
+	}
+}
+
+func TestCheckoutStashPopConflictDiscard(t *testing.T) {
+	f := newCheckoutFixture(t)
+	m, clone := f.conflicted(t, "r")
+
+	m, _ = send(t, m, runes("2"))
+	it := cv(m).item(t, "r")
+	if it.state != stateFailed || it.status() != "Konflikt" || !errors.Is(it.err, git.ErrConflict) || !strings.Contains(it.err.Error(), "Konflikt verworfen") {
+		t.Fatalf("state=%v status=%q err=%v; erwartet markierten Konflikt", it.state, it.status(), it.err)
+	}
+	// Der Konflikt ist verworfen: sauberes Arbeitsverzeichnis auf main, Stash erhalten.
+	if out := gitIn(t, clone, "status", "--porcelain", "--untracked-files=no"); out != "" {
+		t.Errorf("Arbeitsverzeichnis muss sauber sein: %q", out)
+	}
+	if branchOf(t, clone) != "main" || readTestFile(t, clone, "a.txt") != "remote\n" {
+		t.Error("erwartet: auf main, aktualisiert")
+	}
+	if out := gitIn(t, clone, "stash", "list"); strings.Count(out, "\n") != 1 {
+		t.Errorf("Stash muss erhalten bleiben: %q", out)
+	}
+}
+
+// Die Fragen zum Konflikt kommen nacheinander, jedes Repo wird einzeln
+// beantwortet.
+func TestCheckoutStashPopConflictPerRepo(t *testing.T) {
+	f := newCheckoutFixture(t)
+	for _, n := range []string{"r1", "r2"} {
+		remote, _ := f.dirty(t, n)
+		writeTestFile(t, remote, "a.txt", "remote\n")
+		gitIn(t, remote, "commit", "-am", "a")
+	}
+	m := f.asked(t)
+	m = answerFor(t, m, "r1", "3")
+	m = answerFor(t, m, "r2", "3")
+	m = answerFor(t, m, "r1", "1")
+	if !strings.Contains(m.View(), "Konflikt beim Zurückholen des Stashes") {
+		t.Errorf("zweite Frage erwartet:\n%s", m.View())
+	}
+	m = answerFor(t, m, "r2", "2")
+	v := cv(m)
+	for _, n := range []string{"r1", "r2"} {
+		if it := v.item(t, n); it.state != stateFailed || it.status() != "Konflikt" {
+			t.Errorf("%s: state=%v", n, it.state)
+		}
+	}
+	if out := gitIn(t, filepath.Join(f.cfg.WorkDir, "r1"), "diff", "--name-only", "--diff-filter=U"); strings.TrimSpace(out) != "a.txt" {
+		t.Errorf("r1: Konflikt muss bleiben: %q", out)
+	}
+	if out := gitIn(t, filepath.Join(f.cfg.WorkDir, "r2"), "diff", "--name-only", "--diff-filter=U"); out != "" {
+		t.Errorf("r2: Konflikt muss verworfen sein: %q", out)
+	}
+}
+
+// Abbrechen: Die offene Frage zum Konflikt entfällt wie „Nur melden“; das Repo
+// bleibt markiert. Die Frage Belassen / Zurücksetzen kommt erst danach.
+func TestCheckoutAbortWithConflictAsk(t *testing.T) {
+	f := newCheckoutFixture(t)
+	remote, c1 := f.dirty(t, "r1")
+	writeTestFile(t, remote, "a.txt", "remote\n")
+	gitIn(t, remote, "commit", "-am", "a")
+	f.dirty(t, "r2")
+
+	m := f.asked(t)
+	m = answerFor(t, m, "r1", "3") // Konflikt: Frage steht hinter r2
+	if v := cv(m); len(v.queue) != 2 || v.resetAsk {
+		t.Fatalf("queue=%v resetAsk=%v", v.queue, v.resetAsk)
+	}
+	m = answerFor(t, m, "r2", "5")
+	v := cv(m)
+	if it := v.item(t, "r1"); it.state != stateFailed || it.status() != "Konflikt" {
+		t.Errorf("r1: state=%v err=%v; erwartet Konflikt", it.state, it.err)
+	}
+	if it := v.item(t, "r2"); it.out != outAborted {
+		t.Errorf("r2: out=%v", it.out)
+	}
+	if !v.resetAsk {
+		t.Fatal("Frage Belassen / Zurücksetzen erwartet")
+	}
+	if out := gitIn(t, c1, "diff", "--name-only", "--diff-filter=U"); strings.TrimSpace(out) != "a.txt" {
+		t.Errorf("Konflikt muss bleiben: %q", out)
+	}
+}
+
+// Zusammenspiel mit dem Zurücksetzen nach Abbruch (resetEntry): Nach „Zurücksetzen
+// + melden“ ist das Repo sauber, das Zurücksetzen gelingt (zurück auf den
+// ursprünglichen Branch, Stash zurückgeholt). Nach „Nur melden“ scheitert es
+// am Konfliktzustand, nichts geht verloren.
+func TestCheckoutResetAfterStashPopConflict(t *testing.T) {
+	for _, tc := range []struct {
+		name, key string
+		ok        bool
+	}{{"verworfen", "2", true}, {"gemeldet", "1", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCheckoutFixture(t)
+			m, clone := f.conflicted(t, "r")
+			m, _ = send(t, m, runes(tc.key))
+			v := cv(m)
+			it := v.item(t, "r")
+			err := resetEntry(context.Background(), v.git, clone, it.actions)
+			if (err == nil) != tc.ok {
+				t.Fatalf("resetEntry: err=%v; erwartet Erfolg=%v", err, tc.ok)
+			}
+			if tc.ok {
+				if branchOf(t, clone) != "feature" || readTestFile(t, clone, "a.txt") != "lokal\n" {
+					t.Error("erwartet: auf feature mit lokaler Änderung")
+				}
+				if out := gitIn(t, clone, "stash", "list"); out != "" {
+					t.Errorf("Stash muss zurückgeholt sein: %q", out)
+				}
+				return
+			}
+			if !strings.Contains(err.Error(), "Zurücksetzen") {
+				t.Errorf("Fehler = %v", err)
+			}
+			if branchOf(t, clone) != "main" {
+				t.Error("Branch bleibt unverändert")
+			}
+			if out := gitIn(t, clone, "stash", "list"); strings.Count(out, "\n") != 1 {
+				t.Errorf("Stash muss erhalten bleiben: %q", out)
+			}
+		})
 	}
 }
 

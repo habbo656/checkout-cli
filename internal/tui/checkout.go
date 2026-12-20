@@ -61,9 +61,14 @@ type action struct {
 	from string
 }
 
-// askInfo beschreibt die Nachfrage zu einem Repo: Branch (Anzeigetext) und
-// Default-Branch.
-type askInfo struct{ branch, def string }
+// askInfo beschreibt die Nachfrage zu einem Repo. Ohne conflict geht es um
+// die lokalen Änderungen: Branch (Anzeigetext) und Default-Branch. Mit
+// conflict ist es die Frage nach einem Konflikt bei `stash pop`; conflict ist
+// dann der Fehler, mit dem der Eintrag endet.
+type askInfo struct {
+	branch, def string
+	conflict    error
+}
 
 // itemState ist der Bearbeitungsstand eines Eintrags.
 type itemState int
@@ -278,7 +283,7 @@ func (v *checkoutView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		it.actions = append(it.actions, msg.actions...)
 		v.running--
 		switch {
-		case msg.ask != nil && !v.aborted:
+		case msg.ask != nil && (!v.aborted || msg.ask.conflict != nil):
 			it.state, it.ask = stateAsking, msg.ask
 			v.queue = append(v.queue, msg.idx)
 		case msg.ask != nil:
@@ -307,9 +312,10 @@ func (v *checkoutView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // askReset stellt nach einem Abbruch die Frage Belassen / Zurücksetzen, sobald
-// kein Eintrag mehr läuft: Erst dann steht fest, was zurückzusetzen ist.
+// kein Eintrag mehr läuft und keine Frage offen ist: Erst dann steht fest, was
+// zurückzusetzen ist.
 func (v *checkoutView) askReset() {
-	if v.aborted && v.running == 0 && !v.resetDone && !v.resetting {
+	if v.aborted && v.running == 0 && len(v.queue) == 0 && !v.resetDone && !v.resetting {
 		v.resetAsk = true
 	}
 }
@@ -385,10 +391,19 @@ func (v *checkoutView) answer(dec decision) (tea.Model, tea.Cmd) {
 		v.aborted = true
 		v.next = len(v.items)
 		v.finish(idx, outAborted, nil)
+		var conflicts []int
 		for _, i := range v.queue {
+			if v.items[i].ask.conflict != nil {
+				conflicts = append(conflicts, i)
+				continue
+			}
 			v.finish(i, outAborted, nil)
 		}
 		v.queue = nil
+		for _, i := range conflicts {
+			// Die Frage zum Konflikt entfällt: wie „Nur melden“.
+			v.finish(i, outUpdated, v.items[i].ask.conflict)
+		}
 		for i := range v.items {
 			if v.items[i].state == stateWaiting {
 				v.finish(i, outAborted, nil)
@@ -403,6 +418,32 @@ func (v *checkoutView) answer(dec decision) (tea.Model, tea.Cmd) {
 	entry, ctx, g, cfg, toDefault := it.entry, v.ctx, v.git, v.cfg, v.toDefault
 	return v, wrapCmd(v.id, func() tea.Msg {
 		return syncDoneMsg{idx: idx, syncResult: resumeEntry(ctx, g, cfg, entry, toDefault, dec)}
+	})
+}
+
+// answerConflict verarbeitet die Antwort auf die Frage zum Konflikt bei
+// `stash pop` des ersten Eintrags der Warteschlange: Nur melden (Konfliktzustand
+// bleibt) oder, mit discard, Zurücksetzen + melden. Der Stash bleibt in beiden
+// Fällen erhalten.
+func (v *checkoutView) answerConflict(discard bool) (tea.Model, tea.Cmd) {
+	idx := v.queue[0]
+	v.queue = v.queue[1:]
+	it := &v.items[idx]
+	cerr := it.ask.conflict
+	if !discard {
+		v.finish(idx, outUpdated, cerr)
+		v.askReset()
+		return v, nil
+	}
+	it.state, it.ask = stateRunning, nil
+	v.running++
+	path, ctx, g := filepath.Join(v.cfg.WorkDir, it.entry.Dir), v.ctx, v.git
+	return v, wrapCmd(v.id, func() tea.Msg {
+		res := syncResult{out: outUpdated, err: fmt.Errorf("%w; Konflikt verworfen", cerr)}
+		if err := g.DiscardConflict(ctx, path); err != nil {
+			res.err = fmt.Errorf("%w; Konflikt verwerfen fehlgeschlagen: %w", cerr, err)
+		}
+		return syncDoneMsg{idx: idx, syncResult: res}
 	})
 }
 
@@ -427,6 +468,17 @@ func (v *checkoutView) key(s string) (tea.Model, tea.Cmd) {
 			v.resetAsk = false
 		case "2":
 			return v, v.resetAll()
+		}
+		return v, nil
+	}
+	if len(v.queue) > 0 && v.items[v.queue[0]].ask.conflict != nil {
+		switch s {
+		case "esc":
+			return v.leave()
+		case "1":
+			return v.answerConflict(false)
+		case "2":
+			return v.answerConflict(true)
 		}
 		return v, nil
 	}
@@ -662,6 +714,11 @@ func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p confi
 	}
 	if stashed && dec == decStashPop {
 		if err := g.StashPop(ctx, path); err != nil {
+			if errors.Is(err, git.ErrConflict) {
+				// Der Stash bleibt liegen; der Nutzer entscheidet über den Konflikt.
+				res.ask = &askInfo{conflict: fmt.Errorf("Zurückholen des Stashes: %w", err)}
+				return res
+			}
 			res.err = err
 			return res
 		}
@@ -824,6 +881,17 @@ func (v *checkoutView) View() string {
 		line("? Vorgang abgebrochen. Was soll mit den bereits bearbeiteten Repos geschehen?")
 		line("1 Belassen (Zusammenfassung anzeigen) · 2 Zurücksetzen (Branch-Wechsel und Stashes rückgängig)")
 		line(hintStyle.Render("Klone und Updates bleiben in beiden Fällen erhalten · Esc: belassen und zurück"))
+		return b.String()
+	}
+	if len(v.queue) > 0 && v.items[v.queue[0]].ask.conflict != nil {
+		it := v.items[v.queue[0]]
+		q := "? " + safeText(it.label) + " " + safeText(it.entry.Path) + ": Konflikt beim Zurückholen des Stashes"
+		if n := len(v.queue) - 1; n > 0 {
+			q += fmt.Sprintf(" · %d weitere warten", n)
+		}
+		line(q)
+		line("1 Nur melden (Konfliktzustand bleibt) · 2 Zurücksetzen + melden (Konflikt verwerfen)")
+		line(hintStyle.Render("Der Stash bleibt in beiden Fällen erhalten · Esc: abbrechen und zurück"))
 		return b.String()
 	}
 	if len(v.queue) > 0 {
