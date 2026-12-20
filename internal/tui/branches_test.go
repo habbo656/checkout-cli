@@ -380,3 +380,55 @@ func TestBranchesCountDoesNotBlockSelection(t *testing.T) {
 		t.Errorf("Anzahl erwartet:\n%s", m.View())
 	}
 }
+
+func TestBranchesCountReloadedOnlyForDeletedRepo(t *testing.T) {
+	f, clone := branchFixture(t)
+	f.remote(t, "zwei")
+	zwei := f.clone(t, "zwei")
+	gitIn(t, zwei, "branch", "x")
+
+	m := f.openBranches(t)
+	view := m.View()
+	for _, want := range []string{"grp/r  (3 Branches)", "grp/zwei  (1 Branch)"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("View enthält %q nicht:\n%s", want, view)
+		}
+	}
+	// Beide Repos ändern sich; nur in „r“ wird gelöscht.
+	gitIn(t, zwei, "branch", "y")
+	m, _ = send(t, m, keyEnter)
+	m = moveTo(t, m, "gemergt")
+	m, _ = send(t, m, keySpace)
+	m, _ = send(t, m, keyEnter)
+	m, _ = send(t, m, runes("1"))
+	if localBranches(t, clone) != "dev main ungemergt" {
+		t.Fatalf("gemergt soll gelöscht sein: %s", localBranches(t, clone))
+	}
+
+	m, _ = send(t, m, keyEsc)
+	view = m.View()
+	for _, want := range []string{"grp/r  (2 Branches)", "grp/zwei  (1 Branch)"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("View enthält %q nicht:\n%s", want, view)
+		}
+	}
+}
+
+func TestBranchesCountRefreshDoesNotChainToOtherRepos(t *testing.T) {
+	f, _ := branchFixture(t)
+	f.remote(t, "zwei")
+	f.clone(t, "zwei")
+	m := f.openBranches(t)
+	v := bv(m)
+
+	// Das Ergebnis eines Neuladens stößt kein weiteres Repo an.
+	if _, cmd := v.Update(branchCountMsg{idx: 0, count: 1, refresh: true}); cmd != nil {
+		t.Error("Neuladen darf keine weitere Anzahl laden")
+	}
+	if v.repos[0].count != 1 {
+		t.Errorf("count = %d; 1 erwartet", v.repos[0].count)
+	}
+	if _, cmd := v.Update(branchCountMsg{idx: 0, count: 1}); cmd == nil {
+		t.Error("das Erstladen soll das nächste Repo anstoßen")
+	}
+}

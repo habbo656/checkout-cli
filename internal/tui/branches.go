@@ -60,11 +60,13 @@ type branchesLoadedMsg struct {
 	err      error
 }
 
-// branchCountMsg trägt die Zahl der löschbaren Branches von Repo idx.
+// branchCountMsg trägt die Zahl der löschbaren Branches von Repo idx. refresh
+// ist gesetzt, wenn nur dieses Repo neu geladen wurde (nach dem Löschen).
 type branchCountMsg struct {
-	idx   int
-	count int
-	err   error
+	idx     int
+	count   int
+	err     error
+	refresh bool
 }
 
 // branchesDeletedMsg meldet das Ende des Löschens.
@@ -124,17 +126,18 @@ func newBranchesView(cfg *config.Config, id viewID) *branchesView {
 }
 
 // Init lädt die Branch-Anzahlen der Repos nacheinander im Hintergrund.
-func (v *branchesView) Init() tea.Cmd { return v.countCmd(0) }
+func (v *branchesView) Init() tea.Cmd { return v.countCmd(0, false) }
 
 // countCmd lädt die Branch-Anzahl von Repo idx; nil, wenn es keines mehr gibt.
-func (v *branchesView) countCmd(idx int) tea.Cmd {
+// Mit refresh stößt das Ergebnis kein weiteres Repo an.
+func (v *branchesView) countCmd(idx int, refresh bool) tea.Cmd {
 	if v.blocked != nil || idx >= len(v.repos) {
 		return nil
 	}
 	path, ctx, g := filepath.Join(v.cfg.WorkDir, v.repos[idx].entry.Dir), v.ctx, v.git
 	return wrapCmd(v.id, func() tea.Msg {
 		loaded := loadBranches(ctx, g, idx, path)
-		msg := branchCountMsg{idx: idx, err: loaded.err}
+		msg := branchCountMsg{idx: idx, err: loaded.err, refresh: refresh}
 		for _, it := range loaded.items {
 			if it.protect == "" {
 				msg.count++
@@ -162,7 +165,10 @@ func (v *branchesView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case branchCountMsg:
 		r := &v.repos[msg.idx]
 		r.counted, r.count, r.countErr = true, msg.count, msg.err
-		return v, v.countCmd(msg.idx + 1)
+		if msg.refresh {
+			return v, nil
+		}
+		return v, v.countCmd(msg.idx+1, false)
 	case branchesLoadedMsg:
 		// Ergebnis eines Repos, das der Nutzer inzwischen verlassen hat.
 		if v.phase != phaseLoading || msg.idx != v.repo {
@@ -174,6 +180,8 @@ func (v *branchesView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		v.results = msg.results
 		v.phase = phaseResult
 		v.cursor, v.offset = 0, 0
+		// Nur das Repo, in dem gelöscht wurde, bekommt eine neue Anzahl.
+		return v, v.countCmd(v.repo, true)
 	case tea.KeyMsg:
 		return v.key(msg.String())
 	}
