@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"checkout-cli/internal/config"
 	"checkout-cli/internal/git"
@@ -354,22 +354,30 @@ func loadBranches(ctx context.Context, g *git.Runner, idx int, path string) bran
 func (r branchRepo) countText() string {
 	switch {
 	case !r.counted:
-		return "(…)"
+		return "…"
 	case r.countErr != nil:
-		return "(Anzahl unbekannt: " + errText(r.countErr) + ")"
-	case r.count == 1:
-		return "(1 Branch)"
+		return "Anzahl unbekannt: " + errText(r.countErr)
 	}
-	return fmt.Sprintf("(%d Branches)", r.count)
+	return strconv.Itoa(r.count)
 }
 
-// listHeight ist die Zahl der Listenzeilen, die auf den Bildschirm passen.
+// Zeilen unter der Tabelle in den Phasen (siehe View).
+const (
+	reposFooter    = 1 // „Repo wählen …“
+	branchesFooter = 4 // Repo, Zähler, Nachfrage, Hinweis
+	resultFooter   = 2 // Repo, Zusammenfassung
+)
+
+// listHeight ist die Zahl der Tabellenzeilen, die auf den Bildschirm passen.
 func (v *branchesView) listHeight() int {
-	h := v.height - 7
-	if h < 3 {
-		h = 3
+	footer := branchesFooter
+	switch v.phase {
+	case phaseRepos:
+		footer = reposFooter
+	case phaseResult:
+		footer = resultFooter
 	}
-	return h
+	return newLayout(v.width, v.height).tableRows(footer)
 }
 
 func (v *branchesView) scroll() {
@@ -385,147 +393,109 @@ func (v *branchesView) scroll() {
 	}
 }
 
+var (
+	keysBack   = []keyHint{{"Esc", "zurück"}}
+	keysMove   = keyHint{"↑↓/jk", "bewegen"}
+	keysRepos  = []keyHint{keysMove, {"Enter", "Branches anzeigen"}, {"Esc", "zurück"}}
+	keysLoad   = []keyHint{{"Esc", "abbrechen und zurück"}}
+	keysList   = []keyHint{keysMove, {"Leertaste", "an-/abhaken"}, {"Enter", "ausgewählte löschen"}, {"Esc", "zurück"}}
+	keysAsk    = []keyHint{{"1", "Löschen"}, {"2", "Abbrechen"}, {"Esc", "Abbrechen"}}
+	keysResult = []keyHint{keysMove, {"Esc", "zurück zur Repo-Auswahl"}}
+)
+
 func (v *branchesView) View() string {
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("Branches pflegen") + "\n")
-	line := func(s string) { b.WriteString(lipgloss.NewStyle().MaxWidth(v.width).Render(s) + "\n") }
+	const title = "Branches pflegen"
+	l := newLayout(v.width, v.height)
 
 	if v.blocked != nil {
-		b.WriteString("\n")
-		b.WriteString(errStyle.Render("Die Repo-Liste lässt sich nicht lesen:") + "\n")
-		for _, l := range strings.Split(v.blocked.Error(), "\n") {
-			b.WriteString("  " + safeText(l) + "\n")
+		body := []string{"", l.text(mcErr, "Die Repo-Liste lässt sich nicht lesen:")}
+		for _, s := range strings.Split(v.blocked.Error(), "\n") {
+			body = append(body, l.text(mcBase, "  "+safeText(s)))
 		}
-		b.WriteString("\n" + hintStyle.Render("Config-Datei korrigieren und neu öffnen. Esc: zurück") + "\n")
-		return b.String()
+		body = append(body, "", l.text(mcDim, "Config-Datei korrigieren und neu öffnen."))
+		return l.render(title, body, keysBack)
 	}
 
 	switch v.phase {
 	case phaseRepos:
 		if len(v.repos) == 0 {
-			b.WriteString("\n")
-			line("Kein Repo der Repo-Liste ist ausgecheckt. Checke zuerst unter „Auschecken / Aktualisieren“ Repos aus.")
-			b.WriteString("\n")
-			line(hintStyle.Render("Esc: zurück"))
-			return b.String()
+			return l.render(title, []string{
+				"",
+				l.text(mcBase, "Kein Repo der Repo-Liste ist ausgecheckt. Checke zuerst unter „Auschecken / Aktualisieren“ Repos aus."),
+			}, keysBack)
 		}
-		line(hintStyle.Render(fmt.Sprintf("Repo wählen (%d ausgecheckt)", len(v.repos))))
-		rows := make([]string, len(v.repos))
+		rows := make([]tableRow, len(v.repos))
 		for i, r := range v.repos {
-			rows[i] = safeText(r.label) + "  " + safeText(r.entry.Path) + "  " + r.countText()
+			rows[i] = tableRow{cells: []string{safeText(r.label) + " " + safeText(r.entry.Path), r.countText()}}
 		}
-		v.writeList(&b, line, len(rows), func(i int) (string, bool) { return rows[i], false })
-		b.WriteString("\n\n")
-		line(hintStyle.Render("↑/↓ j/k: bewegen · Enter: Branches anzeigen · Esc: zurück"))
-		return b.String()
+		footer := []string{l.text(mcDim, fmt.Sprintf("Repo wählen (%d ausgecheckt)", len(v.repos)))}
+		return l.renderTable(title, tableSpec{[]string{"Repo", "Branches"}, rows, v.cursor, v.offset}, footer, keysRepos)
 	case phaseLoading:
-		b.WriteString("\n")
-		line("Branches laden…")
-		b.WriteString("\n")
-		line(hintStyle.Render("Esc: abbrechen und zurück"))
-		return b.String()
+		return l.render(title, []string{"", l.text(mcBase, "Branches laden…")}, keysLoad)
 	case phaseResult:
-		return v.resultView(&b, line)
+		return v.resultView(l, title)
 	}
 
 	// Branches ankreuzen, Nachfrage und Löschen (die Liste bleibt sichtbar).
 	r := v.repos[v.repo]
-	line(hintStyle.Render(safeText(r.label) + " " + safeText(r.entry.Path)))
+	repoLine := l.text(mcDim, safeText(r.label)+" "+safeText(r.entry.Path))
 	if v.loadErr != nil {
-		b.WriteString("\n")
-		line(errStyle.Render("! " + errText(v.loadErr)))
+		body := []string{repoLine, "", l.text(mcErr, "! "+errText(v.loadErr))}
 		if errors.Is(v.loadErr, git.ErrNoDefaultBranch) {
-			line("Aktualisiere das Repo zuerst unter „Auschecken / Aktualisieren“.")
+			body = append(body, l.text(mcBase, "Aktualisiere das Repo zuerst unter „Auschecken / Aktualisieren“."))
 		}
-		b.WriteString("\n")
-		line(hintStyle.Render("Esc: zurück"))
-		return b.String()
+		return l.render(title, body, keysBack)
 	}
 	head := fmt.Sprintf("%d von %d Branches ausgewählt", v.checked(), len(v.items))
 	if v.detached {
 		head += " · kein Branch ausgecheckt (detached HEAD)"
 	}
-	line(head)
-	v.writeList(&b, line, len(v.items), func(i int) (string, bool) {
-		it := v.items[i]
+	rows := make([]tableRow, len(v.items))
+	for i, it := range v.items {
 		switch {
 		case it.protect != "":
-			return "[-] " + safeText(it.name) + "  (gesperrt: " + it.protect + ")", true
+			rows[i] = tableRow{cells: []string{"[-]", safeText(it.name), "gesperrt: " + it.protect}, dim: true}
 		case it.checked:
-			return "[x] " + safeText(it.name), false
+			rows[i] = tableRow{cells: []string{"[x]", safeText(it.name), ""}}
+		default:
+			rows[i] = tableRow{cells: []string{"[ ]", safeText(it.name), ""}}
 		}
-		return "[ ] " + safeText(it.name), false
-	})
-	b.WriteString("\n")
+	}
+	footer := []string{repoLine, l.text(mcBase, head), "", ""}
+	keys := keysList
 	switch v.phase {
 	case phaseConfirm:
-		line(fmt.Sprintf("? %d Branches in %s mit `git branch -d` löschen?", v.checked(), safeText(r.entry.Path)))
-		line("1 Löschen · 2 Abbrechen")
-		line(hintStyle.Render("Nur gemergte Branches lassen sich löschen · Esc: abbrechen"))
+		footer[2] = l.text(mcWarn, fmt.Sprintf("? %d Branches in %s mit `git branch -d` löschen?", v.checked(), safeText(r.entry.Path)))
+		footer[3] = l.text(mcDim, "Nur gemergte Branches lassen sich löschen.")
+		keys = keysAsk
 	case phaseDeleting:
-		line("Löschen läuft…")
-		line("")
-	default:
-		line("")
-		line(hintStyle.Render("↑/↓ j/k: bewegen · Leertaste: an-/abhaken · Enter: ausgewählte löschen · Esc: zurück"))
+		footer[2] = l.text(mcBase, "Löschen läuft…")
+		keys = nil
 	}
-	return b.String()
-}
-
-// writeList schreibt den sichtbaren Teil einer Liste mit n Zeilen und füllt
-// auf die Listenhöhe auf. row liefert den Text einer Zeile und ob sie gesperrt
-// (blass) dargestellt wird.
-func (v *branchesView) writeList(b *strings.Builder, line func(string), n int, row func(int) (string, bool)) {
-	lh := v.listHeight()
-	end := v.offset + lh
-	if end > n {
-		end = n
-	}
-	rows := 0
-	for pos := v.offset; pos < end; pos++ {
-		text, locked := row(pos)
-		switch {
-		case pos == v.cursor:
-			line(selectedStyle.Render("> " + text))
-		case locked:
-			line(hintStyle.Render("  " + text))
-		default:
-			line("  " + text)
-		}
-		rows++
-	}
-	for ; rows < lh; rows++ {
-		b.WriteString("\n")
-	}
+	return l.renderTable(title, tableSpec{[]string{"Auswahl", "Branch", "Hinweis"}, rows, v.cursor, v.offset}, footer, keys)
 }
 
 // resultView zeigt das Ergebnis pro Branch.
-func (v *branchesView) resultView(b *strings.Builder, line func(string)) string {
+func (v *branchesView) resultView(l layout, title string) string {
 	r := v.repos[v.repo]
 	var deleted, notMerged, failed int
-	for _, res := range v.results {
+	rows := make([]tableRow, len(v.results))
+	for i, res := range v.results {
 		switch {
 		case res.err == nil:
 			deleted++
+			rows[i] = tableRow{cells: []string{safeText(res.name), "gelöscht"}}
 		case errors.Is(res.err, git.ErrNotMerged):
 			notMerged++
+			rows[i] = tableRow{cells: []string{safeText(res.name), "nicht gelöscht: nicht gemergt"}}
 		default:
 			failed++
+			rows[i] = tableRow{cells: []string{safeText(res.name), "Fehler: " + errText(res.err)}}
 		}
 	}
-	line(hintStyle.Render(safeText(r.label) + " " + safeText(r.entry.Path)))
-	line(fmt.Sprintf("%d gelöscht · %d nicht gemergt (nicht gelöscht) · %d Fehler", deleted, notMerged, failed))
-	v.writeList(b, line, len(v.results), func(i int) (string, bool) {
-		res := v.results[i]
-		switch {
-		case res.err == nil:
-			return safeText(res.name) + "  gelöscht", false
-		case errors.Is(res.err, git.ErrNotMerged):
-			return safeText(res.name) + "  nicht gelöscht: nicht gemergt", false
-		}
-		return safeText(res.name) + "  Fehler: " + errText(res.err), false
-	})
-	b.WriteString("\n\n")
-	line(hintStyle.Render("↑/↓ j/k: bewegen · Esc: zurück zur Repo-Auswahl"))
-	return b.String()
+	footer := []string{
+		l.text(mcDim, safeText(r.label)+" "+safeText(r.entry.Path)),
+		l.text(mcBase, fmt.Sprintf("%d gelöscht · %d nicht gemergt (nicht gelöscht) · %d Fehler", deleted, notMerged, failed)),
+	}
+	return l.renderTable(title, tableSpec{[]string{"Branch", "Ergebnis"}, rows, v.cursor, v.offset}, footer, keysResult)
 }

@@ -106,6 +106,8 @@ Erste Version: gemergte lokale Branches **eines** Repos mit einer Aktion lösche
 | `1` / `2` | In der Nachfrage: löschen / abbrechen |
 | `Esc` | Einen Schritt zurück: Ergebnis oder Branch-Liste → Repo-Auswahl → Hauptmenü |
 
+**Layout (Prototyp):** Diese Ansicht ist die erste im Stil des Midnight Commander: blaues Farbschema, Doppelrahmen mit Titel und Tabellen mit senkrechten Spaltentrennern, die an Rahmen und Trennlinien anschließen (Repo-Auswahl: *Repo* / *Branches*, Branch-Liste: *Auswahl* / *Branch* / *Hinweis*, Ergebnis: *Branch* / *Ergebnis*). Unter der Tabelle steht, durch eine Trennlinie abgesetzt, der Statusbereich (Repo, Zähler, Nachfrage). Die Zeile unter dem Cursor ist ein farbiger Balken über die ganze Breite. Die Tastenleiste liegt als eigene Zeile unter dem Rahmen, die Felder stehen kompakt von links (Taste hell auf dunklem Grund, Beschriftung auf Cyan). Die Ansicht füllt das Terminal (ab 80×24) und passt sich bei Größenänderung an. Die Bedienung ist unverändert; in der Repo-Auswahl steht die Branch-Zahl ohne Klammern (`…` während des Ladens). Die übrigen Ansichten folgen nach Abnahme.
+
 ### Repository entfernen
 
 Entfernt **ein** Repo pro Durchgang: Der Ordner `<startordner>/<dir>` wird gelöscht und der Eintrag aus `repos:` genommen.

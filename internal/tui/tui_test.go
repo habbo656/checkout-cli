@@ -133,7 +133,7 @@ func TestEnterOpensSubview(t *testing.T) {
 			wants = []string{title, "Die Repo-Liste ist leer", "Esc: zurück"}
 		}
 		if i == 2 { // echte Ansicht, siehe branches_test.go
-			wants = []string{title, "Kein Repo der Repo-Liste ist ausgecheckt", "Esc: zurück"}
+			wants = []string{title, "Kein Repo der Repo-Liste ist ausgecheckt", "Esc zurück"}
 		}
 		if i == 3 { // echte Ansicht, siehe remove_test.go
 			wants = []string{title, "Die Repo-Liste ist leer", "Esc: zurück"}
