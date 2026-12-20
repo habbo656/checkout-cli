@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"checkout-cli/internal/config"
 	"checkout-cli/internal/git"
@@ -268,11 +267,18 @@ func (v *checkoutView) Close() { v.cancel() }
 
 func (v *checkoutView) leave() (tea.Model, tea.Cmd) { return v, backCmd(v.id) }
 
+// Update verarbeitet die Nachricht und hält danach den Cursor sichtbar: Die
+// Höhe des Statusbereichs hängt vom Zustand ab (Nachfragen).
 func (v *checkoutView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m, cmd := v.update(msg)
+	v.scroll()
+	return m, cmd
+}
+
+func (v *checkoutView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		v.width, v.height = msg.Width, msg.Height
-		v.scroll()
 	case infoMsg:
 		v.loading = false
 		for i, info := range msg.infos {
@@ -736,13 +742,13 @@ func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p confi
 	return res
 }
 
-// listHeight ist die Zahl der Listenzeilen, die auf den Bildschirm passen.
+// listHeight ist die Zahl der Tabellenzeilen, die auf den Bildschirm passen.
 func (v *checkoutView) listHeight() int {
-	h := v.height - 6
-	if h < 3 {
-		h = 3
+	l := newLayout(v.width, v.height)
+	if v.blocked != nil || len(v.items) == 0 {
+		return l.tableRows(0)
 	}
-	return h
+	return l.tableRows(len(v.footer(l)))
 }
 
 func (v *checkoutView) scroll() {
@@ -816,131 +822,129 @@ func errText(err error) string {
 	return safeText(strings.ReplaceAll(err.Error(), "\n", " "))
 }
 
-func (v *checkoutView) View() string {
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("Auschecken / Aktualisieren") + "\n")
-	line := func(s string) { b.WriteString(lipgloss.NewStyle().MaxWidth(v.width).Render(s) + "\n") }
+// Tastenleisten der Ansicht. Die Leiste der Übersicht passt in 80 Spalten nur
+// gekürzt; die Antworten auf die Nachfrage stehen im Statusbereich.
+var (
+	keysCheckBack     = []keyHint{{"Esc", "zurück"}}
+	keysCheckLoad     = []keyHint{{"Esc", "abbrechen und zurück"}}
+	keysCheckOverview = []keyHint{keysMove, {"w", "Default-Branch"}, {"Enter", "alle aktualisieren"}, {"Esc", "zurück"}}
+	keysCheckRun      = []keyHint{keysMove, {"d", "Fehlertext"}, {"Esc", "abbrechen und zurück"}}
+	keysCheckDone     = []keyHint{keysMove, {"d", "Fehlertext"}, {"Esc", "zurück"}}
+	keysCheckAsk      = []keyHint{{"1-5", "Antwort wählen"}, {"Esc", "abbrechen und zurück"}}
+	keysCheckConflict = []keyHint{{"1", "Nur melden"}, {"2", "Zurücksetzen + melden"}, {"Esc", "abbrechen und zurück"}}
+	keysCheckReset    = []keyHint{{"1", "Belassen"}, {"2", "Zurücksetzen"}, {"Esc", "belassen und zurück"}}
+	keysCheckDetails  = []keyHint{{"Esc/d", "zurück"}}
+)
 
-	if v.blocked != nil {
-		b.WriteString("\n")
-		b.WriteString(errStyle.Render("Die Repo-Liste lässt sich nicht lesen:") + "\n")
-		for _, l := range strings.Split(v.blocked.Error(), "\n") {
-			b.WriteString("  " + safeText(l) + "\n")
-		}
-		b.WriteString("\n" + hintStyle.Render("Config-Datei korrigieren und neu öffnen. Esc: zurück") + "\n")
-		return b.String()
+// keys ist die Tastenleiste der Tabellenansicht im aktuellen Zustand.
+func (v *checkoutView) keys() []keyHint {
+	switch {
+	case v.resetAsk:
+		return keysCheckReset
+	case len(v.queue) > 0 && v.items[v.queue[0]].ask.conflict != nil:
+		return keysCheckConflict
+	case len(v.queue) > 0:
+		return keysCheckAsk
+	case !v.started:
+		return keysCheckOverview
+	case v.finished < len(v.items):
+		return keysCheckRun
 	}
-	if len(v.items) == 0 {
-		b.WriteString("\n")
-		line("Die Repo-Liste ist leer. Wähle zuerst unter „Repo-Liste pflegen“ Repos aus.")
-		b.WriteString("\n")
-		line(hintStyle.Render("Esc: zurück"))
-		return b.String()
-	}
-	if v.details {
-		return v.detailsView()
-	}
-	if v.loading {
-		b.WriteString("\n")
-		line("Übersicht lädt…")
-		b.WriteString("\n")
-		line(hintStyle.Render("Esc: abbrechen und zurück"))
-		return b.String()
-	}
+	return keysCheckDone
+}
 
-	line(hintStyle.Render(v.summary()))
+// footer ist der Statusbereich unter der Tabelle: Zusammenfassung, Schalter und
+// darunter die Nachfrage bzw. die Fehlermeldung des Eintrags unter dem Cursor
+// (eine Zeile, bei Bedarf leer; den ganzen Text zeigt `d`).
+func (v *checkoutView) footer(l layout) []string {
 	box := "[ ]"
 	if v.toDefault {
 		box = "[x]"
 	}
-	line(box + " Vor dem Aktualisieren auf Default-Branch wechseln")
-	lh := v.listHeight()
-	end := v.offset + lh
-	if end > len(v.items) {
-		end = len(v.items)
-	}
-	rows := 0
-	for pos := v.offset; pos < end; pos++ {
-		it := v.items[pos]
-		status := it.status()
-		if (it.state == stateFailed || it.resetErr != nil) && pos != v.cursor {
-			status = errStyle.Render(status)
+	f := append(l.textLines(mcDim, v.summary()), l.text(mcBase, box+" Vor dem Aktualisieren auf Default-Branch wechseln"))
+	ask := func(q string, options ...string) {
+		f = append(f, l.textLines(mcWarn, q)...)
+		for _, o := range options {
+			f = append(f, l.textLines(mcBase, o)...)
 		}
-		row := safeText(it.label) + "  " + safeText(it.entry.Path) + "  " + status
-		if pos == v.cursor {
-			line(selectedStyle.Render("> " + row))
-		} else {
-			line("  " + row)
-		}
-		rows++
-	}
-	for ; rows < lh; rows++ {
-		b.WriteString("\n")
-	}
-	if v.resetAsk {
-		line("? Vorgang abgebrochen. Was soll mit den bereits bearbeiteten Repos geschehen?")
-		line("1 Belassen (Zusammenfassung anzeigen) · 2 Zurücksetzen (Branch-Wechsel und Stashes rückgängig)")
-		line(hintStyle.Render("Klone und Updates bleiben in beiden Fällen erhalten · Esc: belassen und zurück"))
-		return b.String()
-	}
-	if len(v.queue) > 0 && v.items[v.queue[0]].ask.conflict != nil {
-		it := v.items[v.queue[0]]
-		q := "? " + safeText(it.label) + " " + safeText(it.entry.Path) + ": Konflikt beim Zurückholen des Stashes"
-		if n := len(v.queue) - 1; n > 0 {
-			q += fmt.Sprintf(" · %d weitere warten", n)
-		}
-		line(q)
-		line("1 Nur melden (Konfliktzustand bleibt) · 2 Zurücksetzen + melden (Konflikt verwerfen)")
-		line(hintStyle.Render("Der Stash bleibt in beiden Fällen erhalten · Esc: abbrechen und zurück"))
-		return b.String()
-	}
-	if len(v.queue) > 0 {
-		it := v.items[v.queue[0]]
-		q := "? " + safeText(it.label) + " " + safeText(it.entry.Path) + ": lokale Änderungen, steht auf „" +
-			safeText(it.ask.branch) + "“ (Default-Branch: „" + safeText(it.ask.def) + "“)"
-		if n := len(v.queue) - 1; n > 0 {
-			q += fmt.Sprintf(" · %d weitere warten", n)
-		}
-		line(q)
-		line("1 Überspringen · 2 Stashen · 3 Stashen + zurückholen")
-		line(hintStyle.Render("4 Nur aktualisieren · 5 Vorgang abbrechen · Esc: abbrechen und zurück"))
-		return b.String()
-	}
-	b.WriteString("\n")
-	if it := v.items[v.cursor]; it.shownErr() != nil {
-		line(errStyle.Render("! " + errText(it.shownErr())))
-	} else {
-		line("")
 	}
 	switch {
-	case !v.started:
-		line(hintStyle.Render("Enter: alle auschecken / aktualisieren · w: Default-Branch · ↑/↓ j/k: bewegen · Esc: zurück"))
-	case v.finished < len(v.items):
-		line(hintStyle.Render("↑/↓ j/k: bewegen · d: Fehlertext · Esc: abbrechen und zurück"))
+	case v.resetAsk:
+		ask("? Vorgang abgebrochen. Was soll mit den bereits bearbeiteten Repos geschehen?",
+			"1 Belassen (Zusammenfassung anzeigen)",
+			"2 Zurücksetzen (Branch-Wechsel und Stashes rückgängig)",
+			"Klone und Updates bleiben in beiden Fällen erhalten")
+	case len(v.queue) > 0:
+		it := v.items[v.queue[0]]
+		var q string
+		var options []string
+		if it.ask.conflict != nil {
+			q = "? " + safeText(it.label) + " " + safeText(it.entry.Path) + ": Konflikt beim Zurückholen des Stashes"
+			options = []string{"1 Nur melden (Konfliktzustand bleibt)", "2 Zurücksetzen + melden (Konflikt verwerfen)", "Der Stash bleibt in beiden Fällen erhalten"}
+		} else {
+			q = "? " + safeText(it.label) + " " + safeText(it.entry.Path) + ": lokale Änderungen, steht auf „" +
+				safeText(it.ask.branch) + "“ (Default-Branch: „" + safeText(it.ask.def) + "“)"
+			options = []string{"1 Überspringen · 2 Stashen · 3 Stashen + zurückholen", "4 Nur aktualisieren · 5 Vorgang abbrechen"}
+		}
+		if n := len(v.queue) - 1; n > 0 {
+			q += fmt.Sprintf(" · %d weitere warten", n)
+		}
+		ask(q, options...)
 	default:
-		line(hintStyle.Render("↑/↓ j/k: bewegen · d: Fehlertext · Esc: zurück"))
+		if it := v.items[v.cursor]; it.shownErr() != nil {
+			f = append(f, l.text(mcErr, "! "+errText(it.shownErr())))
+		} else {
+			f = append(f, "")
+		}
 	}
-	return b.String()
+	return f
+}
+
+func (v *checkoutView) View() string {
+	const title = "Auschecken / Aktualisieren"
+	l := newLayout(v.width, v.height)
+
+	if v.blocked != nil {
+		body := []string{"", l.text(mcErr, "Die Repo-Liste lässt sich nicht lesen:")}
+		for _, s := range strings.Split(v.blocked.Error(), "\n") {
+			body = append(body, l.textLines(mcBase, "  "+safeText(s))...)
+		}
+		body = append(body, "", l.text(mcDim, "Config-Datei korrigieren und neu öffnen."))
+		return l.render(title, body, keysCheckBack)
+	}
+	if len(v.items) == 0 {
+		body := append([]string{""}, l.textLines(mcBase, "Die Repo-Liste ist leer. Wähle zuerst unter „Repo-Liste pflegen“ Repos aus.")...)
+		return l.render(title, body, keysCheckBack)
+	}
+	if v.details {
+		return v.detailsView(l, title)
+	}
+	if v.loading {
+		return l.render(title, []string{"", l.text(mcBase, "Übersicht lädt…")}, keysCheckLoad)
+	}
+
+	rows := make([]tableRow, len(v.items))
+	for i, it := range v.items {
+		rows[i] = tableRow{cells: []string{safeText(it.entry.Path), safeText(it.label), it.status()}}
+	}
+	return l.renderTable(title, tableSpec{[]string{"Repo", "Provider", "Status"}, rows, v.cursor, v.offset}, v.footer(l), v.keys())
 }
 
 // detailsView zeigt Meldung und git-Text des Eintrags unter dem Cursor. Der
 // git-Text erscheint nur hier, auf ausdrücklichen Wunsch (siehe
 // git.ExitError.Details).
-func (v *checkoutView) detailsView() string {
+func (v *checkoutView) detailsView(l layout, title string) string {
 	it := v.items[v.cursor]
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("Auschecken / Aktualisieren") + "\n\n")
-	b.WriteString(safeText(it.label) + "  " + safeText(it.entry.Path) + "\n")
-	b.WriteString(errStyle.Render("! "+errText(it.shownErr())) + "\n\n")
+	body := []string{"", l.text(mcDim, safeText(it.label)+" "+safeText(it.entry.Path))}
+	body = append(body, l.textLines(mcErr, "! "+errText(it.shownErr()))...)
+	body = append(body, "")
 	var ee *git.ExitError
 	if errors.As(it.shownErr(), &ee) && strings.TrimSpace(ee.Details()) != "" {
-		// Ohne Kürzen: Das Terminal bricht lange Zeilen um.
-		for _, l := range strings.Split(strings.TrimSpace(ee.Details()), "\n") {
-			b.WriteString("  " + safeText(l) + "\n")
+		for _, s := range strings.Split(strings.TrimSpace(ee.Details()), "\n") {
+			body = append(body, l.textLines(mcBase, "  "+safeText(s))...)
 		}
 	} else {
-		b.WriteString(hintStyle.Render("  (keine Ausgabe von git)") + "\n")
+		body = append(body, l.text(mcDim, "  (keine Ausgabe von git)"))
 	}
-	b.WriteString("\n" + hintStyle.Render("Esc/d: zurück") + "\n")
-	return b.String()
+	return l.render(title, body, keysCheckDetails)
 }

@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 
 	"checkout-cli/internal/config"
 	"checkout-cli/internal/git"
@@ -170,7 +172,7 @@ func TestCheckoutOverviewAndRun(t *testing.T) {
 	m := f.open(t)
 	v := cv(m)
 	view := m.View()
-	for _, want := range []string{"4 Repos in der Repo-Liste", "nicht ausgecheckt", "ausgecheckt · main", "ausgecheckt · dev · lokale Änderungen", "Enter: alle auschecken"} {
+	for _, want := range []string{"4 Repos in der Repo-Liste", "nicht ausgecheckt", "ausgecheckt · main", "ausgecheckt · dev · lokale Änderungen", "Enter alle aktualisieren"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Übersicht enthält %q nicht:\n%s", want, view)
 		}
@@ -1145,5 +1147,142 @@ func TestCheckoutAbortWaitsForRunning(t *testing.T) {
 	}
 	if !v.resetAsk {
 		t.Error("nach dem Ende aller laufenden Einträge soll die Frage kommen")
+	}
+}
+
+// resize meldet dem Menü eine neue Fenstergröße.
+func resize(t *testing.T, m tea.Model, w, h int) tea.Model {
+	t.Helper()
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
+	return m
+}
+
+// Jeder Zustand der Ansicht füllt das Terminal genau (Breite × Höhe).
+func TestCheckoutLayoutFillsTerminal(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 40}, {200, 60}} {
+		w, h := size[0], size[1]
+
+		f := newCheckoutFixture(t)
+		m := resize(t, f.open(t), w, h)
+		checkSize(t, m.View(), w, h) // leere Liste
+
+		f = newCheckoutFixture(t)
+		for i := range 40 {
+			f.list(t, f.entry(fmt.Sprintf("r%02d", i)))
+		}
+		m = resize(t, f.open(t), w, h)
+		checkSize(t, m.View(), w, h) // Übersicht, Liste länger als der Bildschirm
+
+		f = newCheckoutFixture(t)
+		f.dirty(t, "r")
+		m = resize(t, f.asked(t), w, h)
+		checkSize(t, m.View(), w, h) // Nachfrage
+
+		f = newCheckoutFixture(t)
+		m, _ = f.conflicted(t, "r")
+		m = resize(t, m, w, h)
+		checkSize(t, m.View(), w, h) // Frage zum Konflikt
+		m = answerFor(t, m, "r", "1")
+		checkSize(t, m.View(), w, h) // Ergebnis mit Fehler
+		m, _ = send(t, m, runes("d"))
+		checkSize(t, m.View(), w, h) // Details
+
+		f = newCheckoutFixture(t)
+		m, _, _ = abortedWithWork(t, f)
+		m = resize(t, m, w, h)
+		checkSize(t, m.View(), w, h) // Frage Belassen / Zurücksetzen
+	}
+
+	// Fehleransicht.
+	f := newCheckoutFixture(t)
+	dir := filepath.Join(f.cfg.WorkDir, ".checkout-cli")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, "config.yaml", "repos:\n  - provider: p\n")
+	checkSize(t, f.open(t).View(), 100, 30)
+}
+
+// Die Tastenleisten der Ansicht passen bei 80 Spalten vollständig.
+func TestCheckoutKeyBarsFitIn80Columns(t *testing.T) {
+	l := newLayout(80, 24)
+	for name, keys := range map[string][]keyHint{
+		"Übersicht": keysCheckOverview, "Lauf": keysCheckRun, "Ergebnis": keysCheckDone, "Nachfrage": keysCheckAsk,
+		"Konflikt": keysCheckConflict, "Abbruch": keysCheckReset, "Details": keysCheckDetails,
+		"Laden": keysCheckLoad, "Zurück": keysCheckBack,
+	} {
+		bar := l.keyBar(keys)
+		for _, k := range keys {
+			if !strings.Contains(bar, k.key+" "+k.label) {
+				t.Errorf("%s: %q fehlt in %q", name, k.key+" "+k.label, bar)
+			}
+		}
+	}
+}
+
+// Die Tastenleiste folgt dem Zustand der Ansicht.
+func TestCheckoutKeyBarFollowsState(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.dirty(t, "r")
+	m := f.open(t)
+	if !strings.Contains(m.View(), "Enter alle aktualisieren") || !strings.Contains(m.View(), "w Default-Branch") {
+		t.Errorf("Leiste der Übersicht erwartet:\n%s", m.View())
+	}
+	m, _ = send(t, m, runes("w"))
+	m, _ = send(t, m, keyEnter)
+	if !strings.Contains(m.View(), "1-5 Antwort wählen") {
+		t.Errorf("Leiste der Nachfrage erwartet:\n%s", m.View())
+	}
+	m = answerFor(t, m, "r", "2")
+	if view := m.View(); !strings.Contains(view, "d Fehlertext") || !strings.Contains(view, "Esc zurück") {
+		t.Errorf("Leiste nach dem Lauf erwartet:\n%s", view)
+	}
+}
+
+// Der Cursor bleibt sichtbar, auch wenn eine Nachfrage den Statusbereich
+// vergrößert; die Zeile unter dem Cursor ist der Balken.
+func TestCheckoutCursorStaysVisible(t *testing.T) {
+	f := newCheckoutFixture(t)
+	for i := range 30 {
+		f.list(t, f.entry(fmt.Sprintf("r%02d", i)))
+	}
+	f.dirty(t, "zz")
+	m := resize(t, f.open(t), 80, 24)
+	for range 40 {
+		m, _ = send(t, m, keyDown)
+	}
+	if v := cv(m); v.cursor != len(v.items)-1 {
+		t.Fatalf("cursor=%d; erwartet letzte Zeile", v.cursor)
+	}
+	if view := m.View(); !strings.Contains(view, "grp/zz") {
+		t.Errorf("Cursorzeile fehlt:\n%s", view)
+	}
+	// Mit Nachfrage ist der Statusbereich größer: Cursor bleibt sichtbar.
+	m, _ = send(t, m, runes("w"))
+	m, _ = send(t, m, keyEnter)
+	m = answerFor(t, m, "zz", "1")
+	checkSize(t, m.View(), 80, 24)
+	if view := m.View(); !strings.Contains(view, "grp/zz") {
+		t.Errorf("Cursorzeile fehlt nach dem Lauf:\n%s", view)
+	}
+}
+
+// Die Zeile unter dem Cursor ist der Auswahlbalken.
+func TestCheckoutCursorRowIsBar(t *testing.T) {
+	orig := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI)
+	defer lipgloss.SetColorProfile(orig)
+
+	f := newCheckoutFixture(t)
+	f.list(t, f.entry("a"), f.entry("b"))
+	m := f.open(t)
+	lines := strings.Split(m.View(), "\n")
+	if !strings.Contains(lines[3], "\x1b[30;46m") || strings.Contains(lines[4], "\x1b[30;46m") {
+		t.Errorf("Balken nur in der ersten Zeile erwartet:\n%q\n%q", lines[3], lines[4])
+	}
+	m, _ = send(t, m, keyDown)
+	lines = strings.Split(m.View(), "\n")
+	if strings.Contains(lines[3], "\x1b[30;46m") || !strings.Contains(lines[4], "\x1b[30;46m") {
+		t.Errorf("Balken nach ↓ in der zweiten Zeile erwartet:\n%q\n%q", lines[3], lines[4])
 	}
 }
