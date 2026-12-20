@@ -9,6 +9,6 @@ import (
 
 // Run startet die TUI und blockiert, bis sie beendet wird.
 func Run(cfg *config.Config) error {
-	_, err := tea.NewProgram(newModel(cfg)).Run()
+	_, err := tea.NewProgram(newModel(cfg), tea.WithAltScreen()).Run()
 	return err
 }
