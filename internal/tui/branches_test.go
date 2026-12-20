@@ -325,3 +325,58 @@ func TestBranchesFailedDeleteIsReported(t *testing.T) {
 		t.Errorf("Fehler erwartet:\n%s", m.View())
 	}
 }
+
+func TestBranchesCountShownPerRepo(t *testing.T) {
+	f, clone := branchFixture(t)
+	gitIn(t, clone, "checkout", "dev") // aktueller Branch zählt nicht mit
+	f.remote(t, "eins")
+	gitIn(t, f.clone(t, "eins"), "branch", "x")
+	f.remote(t, "kaputt")
+	kaputt := f.clone(t, "kaputt")
+	gitIn(t, kaputt, "remote", "remove", "origin")
+
+	m := f.openBranches(t)
+	view := m.View()
+	for _, want := range []string{"grp/r  (2 Branches)", "grp/eins  (1 Branch)", "grp/kaputt  (Anzahl unbekannt: Default-Branch unbekannt"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("View enthält %q nicht:\n%s", want, view)
+		}
+	}
+	// Ein gescheiterter Repo-Eintrag hindert die Auswahl nicht.
+	m, _ = send(t, m, keyDown)
+	m, _ = send(t, m, keyDown)
+	if m, _ = send(t, m, keyEnter); bv(m).phase != phaseBranches {
+		t.Errorf("phase = %v; Branches erwartet", bv(m).phase)
+	}
+}
+
+func TestBranchesCountDoesNotBlockSelection(t *testing.T) {
+	f, _ := branchFixture(t)
+	orig := menuItems
+	t.Cleanup(func() { menuItems = orig })
+	var v *branchesView
+	menuItems = []menuItem{{"Branches pflegen", func(c *config.Config, id viewID) tea.Model {
+		v = newBranchesView(c, id)
+		v.git = f.g
+		return v
+	}}}
+	m := tea.Model(newModel(f.cfg))
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	// Die Anzahl wird nicht ausgeführt: Sie fehlt noch, die Auswahl wirkt trotzdem.
+	m, cmd := m.Update(runes("1"))
+	if cmd == nil || !strings.Contains(m.View(), "grp/r  (…)") {
+		t.Fatalf("Anzeige „(…)“ erwartet:\n%s", m.View())
+	}
+	if m, _ = send(t, m, keyEnter); v.phase != phaseBranches {
+		t.Fatalf("phase = %v; Branches erwartet", v.phase)
+	}
+	// Das späte Ergebnis ändert die Branch-Ansicht nicht, die Anzahl ist danach da.
+	m, _ = send(t, m, cmd())
+	if v.phase != phaseBranches || !v.repos[0].counted || v.repos[0].count != 3 {
+		t.Errorf("phase = %v, Repo = %+v", v.phase, v.repos[0])
+	}
+	m, _ = send(t, m, keyEsc)
+	if !strings.Contains(m.View(), "grp/r  (3 Branches)") {
+		t.Errorf("Anzahl erwartet:\n%s", m.View())
+	}
+}

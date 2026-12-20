@@ -31,6 +31,10 @@ const (
 type branchRepo struct {
 	entry config.Repo
 	label string // Bezeichnung des Providers
+
+	counted  bool  // die Branch-Anzahl ist geladen (oder gescheitert)
+	count    int   // lokale Branches ohne geschützte
+	countErr error // die Anzahl ließ sich nicht ermitteln
 }
 
 // branchItem ist ein lokaler Branch. protect nennt den Grund, warum er
@@ -54,6 +58,13 @@ type branchesLoadedMsg struct {
 	items    []branchItem
 	detached bool
 	err      error
+}
+
+// branchCountMsg trägt die Zahl der löschbaren Branches von Repo idx.
+type branchCountMsg struct {
+	idx   int
+	count int
+	err   error
 }
 
 // branchesDeletedMsg meldet das Ende des Löschens.
@@ -112,7 +123,26 @@ func newBranchesView(cfg *config.Config, id viewID) *branchesView {
 	return v
 }
 
-func (v *branchesView) Init() tea.Cmd { return nil }
+// Init lädt die Branch-Anzahlen der Repos nacheinander im Hintergrund.
+func (v *branchesView) Init() tea.Cmd { return v.countCmd(0) }
+
+// countCmd lädt die Branch-Anzahl von Repo idx; nil, wenn es keines mehr gibt.
+func (v *branchesView) countCmd(idx int) tea.Cmd {
+	if v.blocked != nil || idx >= len(v.repos) {
+		return nil
+	}
+	path, ctx, g := filepath.Join(v.cfg.WorkDir, v.repos[idx].entry.Dir), v.ctx, v.git
+	return wrapCmd(v.id, func() tea.Msg {
+		loaded := loadBranches(ctx, g, idx, path)
+		msg := branchCountMsg{idx: idx, err: loaded.err}
+		for _, it := range loaded.items {
+			if it.protect == "" {
+				msg.count++
+			}
+		}
+		return msg
+	})
+}
 
 // Close bricht laufende Arbeit ab. Das Menü ruft es beim Verlassen der Ansicht
 // und vor dem Beenden auf.
@@ -129,6 +159,10 @@ func (v *branchesView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		v.width, v.height = msg.Width, msg.Height
 		v.scroll()
+	case branchCountMsg:
+		r := &v.repos[msg.idx]
+		r.counted, r.count, r.countErr = true, msg.count, msg.err
+		return v, v.countCmd(msg.idx + 1)
 	case branchesLoadedMsg:
 		// Ergebnis eines Repos, das der Nutzer inzwischen verlassen hat.
 		if v.phase != phaseLoading || msg.idx != v.repo {
@@ -274,7 +308,7 @@ func (v *branchesView) deleteChecked() tea.Cmd {
 // loadBranches liest die Branches von path und markiert den aktuellen und den
 // Default-Branch als gesperrt. Lässt sich der Default-Branch nicht ermitteln,
 // ist das ein Fehler: Ohne ihn wäre dessen Schutz nicht möglich.
-func loadBranches(ctx context.Context, g *git.Runner, idx int, path string) tea.Msg {
+func loadBranches(ctx context.Context, g *git.Runner, idx int, path string) branchesLoadedMsg {
 	msg := branchesLoadedMsg{idx: idx}
 	names, err := g.Branches(ctx, path)
 	if err != nil {
@@ -306,6 +340,19 @@ func loadBranches(ctx context.Context, g *git.Runner, idx int, path string) tea.
 		msg.items = append(msg.items, it)
 	}
 	return msg
+}
+
+// countText ist die Anzeige der Branch-Anzahl in der Repo-Auswahl.
+func (r branchRepo) countText() string {
+	switch {
+	case !r.counted:
+		return "(…)"
+	case r.countErr != nil:
+		return "(Anzahl unbekannt: " + errText(r.countErr) + ")"
+	case r.count == 1:
+		return "(1 Branch)"
+	}
+	return fmt.Sprintf("(%d Branches)", r.count)
 }
 
 // listHeight ist die Zahl der Listenzeilen, die auf den Bildschirm passen.
@@ -357,7 +404,7 @@ func (v *branchesView) View() string {
 		line(hintStyle.Render(fmt.Sprintf("Repo wählen (%d ausgecheckt)", len(v.repos))))
 		rows := make([]string, len(v.repos))
 		for i, r := range v.repos {
-			rows[i] = safeText(r.label) + "  " + safeText(r.entry.Path)
+			rows[i] = safeText(r.label) + "  " + safeText(r.entry.Path) + "  " + r.countText()
 		}
 		v.writeList(&b, line, len(rows), func(i int) (string, bool) { return rows[i], false })
 		b.WriteString("\n\n")
