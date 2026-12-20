@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"strconv"
-	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -249,20 +248,27 @@ func (m model) View() string {
 		return m.active.View()
 	}
 
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("checkout-cli") + "\n")
+	w, h := 80, 24
+	if m.size != nil {
+		w, h = m.size.Width, m.size.Height
+	}
+	l := newLayout(w, h)
+
+	var footer []string
 	if m.cfg != nil && m.cfg.WorkDir != "" {
-		b.WriteString(hintStyle.Render("Startordner: "+safeText(m.cfg.WorkDir)) + "\n")
+		footer = []string{l.text(mcDim, "Startordner: "+safeText(m.cfg.WorkDir))}
 	}
-	b.WriteString("\n")
+	rows := make([]tableRow, len(menuItems))
 	for i, item := range menuItems {
-		line := strconv.Itoa(i+1) + ". " + item.label
-		if i == m.cursor {
-			b.WriteString(selectedStyle.Render("> "+line) + "\n")
-		} else {
-			b.WriteString("  " + line + "\n")
-		}
+		rows[i] = tableRow{cells: []string{strconv.Itoa(i + 1), item.label}}
 	}
-	b.WriteString("\n" + hintStyle.Render(fmt.Sprintf("↑/↓ j/k: Auswahl · Enter: öffnen · 1–%d: direkt · q/Esc: Beenden", len(menuItems))) + "\n")
-	return b.String()
+	// Bei sehr kleinen Terminals bleibt der Cursor sichtbar.
+	offset := max(m.cursor-l.tableRows(len(footer))+1, 0)
+	keys := []keyHint{
+		{"↑↓/jk", "bewegen"},
+		{"Enter", "öffnen"},
+		{fmt.Sprintf("1–%d", len(menuItems)), "direkt wählen"},
+		{"q/Esc", "beenden"},
+	}
+	return l.renderTable("checkout-cli", tableSpec{[]string{"Nr.", "Menüpunkt"}, rows, m.cursor, offset}, footer, keys)
 }

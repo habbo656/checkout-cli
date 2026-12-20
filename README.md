@@ -24,7 +24,7 @@ go build -o checkout-cli ./cmd/checkout-cli
 
 ## Bedienung
 
-Nach dem Start zeigt das Tool das Hauptmenü (mit dem Startordner in der Kopfzeile):
+Nach dem Start zeigt das Tool das Hauptmenü im Stil des Midnight Commander (blauer Doppelrahmen mit Titel, Tabelle *Nr.* / *Menüpunkt* mit farbigem Auswahlbalken, Startordner im Statusbereich unter der Tabelle, Tastenleiste unten; füllt das Terminal ab 80×24):
 
 1. Repo-Liste pflegen
 2. Auschecken / Aktualisieren

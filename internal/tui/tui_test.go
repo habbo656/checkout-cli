@@ -63,14 +63,38 @@ func cursorOf(t *testing.T, m tea.Model) int {
 func inSubview(m tea.Model) bool { return m.(model).active != nil }
 
 func TestMenuView(t *testing.T) {
-	v := newTestModel().View()
-	for _, want := range []string{"checkout-cli", "Startordner: /tmp/start", "1. Repo-Liste pflegen", "2. Auschecken / Aktualisieren", "3. Branches pflegen", "4. Repository entfernen", "5. Beenden"} {
+	v := flat(newTestModel().View())
+	for _, want := range []string{"checkout-cli", "Startordner: /tmp/start", "Nr. Menüpunkt", "1 Repo-Liste pflegen", "2 Auschecken / Aktualisieren", "3 Branches pflegen", "4 Repository entfernen", "5 Beenden"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("View enthält %q nicht:\n%s", want, v)
 		}
 	}
-	if !strings.Contains(v, "> 1. Repo-Liste pflegen") {
-		t.Errorf("erster Eintrag sollte markiert sein:\n%s", v)
+	// Tastenleiste in Langform, linksbündig.
+	for _, want := range []string{"↑↓/jk bewegen", "Enter öffnen", "1–5 direkt wählen", "q/Esc beenden"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("Tastenleiste enthält %q nicht:\n%s", want, v)
+		}
+	}
+}
+
+func TestMenuViewFillsTerminal(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 40}, {200, 60}, {1, 1}} {
+		w, h := size[0], size[1]
+		var m tea.Model = newTestModel()
+		m, _ = send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
+		checkSize(t, m.View(), max(w, minWidth), max(h, minHeight))
+	}
+	// Ohne Größenmeldung gilt 80×24.
+	checkSize(t, newTestModel().View(), 80, 24)
+
+	// Der Auswahlbalken folgt dem Cursor, auch in einem kleinen Terminal.
+	var m tea.Model = newTestModel()
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 40, Height: 8})
+	for range 4 {
+		m, _ = send(t, m, keyDown)
+	}
+	if v := flat(m.View()); !strings.Contains(v, "5 Beenden") {
+		t.Errorf("gewählter Eintrag muss sichtbar sein:\n%s", v)
 	}
 }
 
@@ -193,7 +217,7 @@ func TestBackToMenuFromEverySubview(t *testing.T) {
 		if got := cursorOf(t, m); got != i {
 			t.Errorf("Eintrag %d: Auswahl nach Zurück = %d, erwartet %d", i+1, got, i)
 		}
-		if !strings.Contains(m.View(), "1. Repo-Liste pflegen") {
+		if !strings.Contains(flat(m.View()), "1 Repo-Liste pflegen") {
 			t.Errorf("Eintrag %d: Menü erwartet:\n%s", i+1, m.View())
 		}
 	}
