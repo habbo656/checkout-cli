@@ -84,13 +84,17 @@ func TestRemoveCleanRepo(t *testing.T) {
 	if got := listDirs(t, f.cfg.WorkDir); got != "b" {
 		t.Errorf("Repo-Liste = %q, erwartet \"b\"", got)
 	}
-	if !strings.Contains(flat(m.View()), "Ordner gelöscht und Eintrag entfernt.") {
-		t.Errorf("Ergebnis erwartet:\n%s", m.View())
-	}
-	// Zurück zur Auswahl: der Eintrag ist weg.
-	m, _ = send(t, m, keyEsc)
-	if remv(m).phase != remRepos || len(remv(m).repos) != 1 || !strings.Contains(m.View(), "grp/b") || strings.Contains(m.View(), "grp/a") {
+	// Direkt zurück in der Auswahl: der Eintrag ist weg, die Meldung steht da.
+	if remv(m).phase != remRepos || len(remv(m).repos) != 1 || !strings.Contains(m.View(), "grp/b") || strings.Contains(m.View(), "grp/a │") {
 		t.Errorf("Auswahl ohne a erwartet:\n%s", m.View())
+	}
+	if !strings.Contains(flat(m.View()), "grp/a entfernt") || !strings.Contains(flat(m.View()), "Repo wählen (1 in der Repo-Liste)") {
+		t.Errorf("Erfolgsmeldung erwartet:\n%s", m.View())
+	}
+	// Die Meldung verschwindet mit der nächsten Taste.
+	m, _ = send(t, m, keyDown)
+	if strings.Contains(m.View(), "entfernt") {
+		t.Errorf("Meldung soll verschwinden:\n%s", m.View())
 	}
 }
 
@@ -136,7 +140,7 @@ func TestRemoveWarnsAboutUnsecuredWork(t *testing.T) {
 	// Nach Bestätigung wird trotz Warnung entfernt.
 	m, _ = send(t, m, keyEnter)
 	m, _ = send(t, m, runes("1"))
-	if exists(clone) || listDirs(t, f.cfg.WorkDir) != "" {
+	if remv(m).phase != remRepos || exists(clone) || listDirs(t, f.cfg.WorkDir) != "" {
 		t.Error("Ordner und Eintrag sollen entfernt sein")
 	}
 }
@@ -166,8 +170,8 @@ func TestRemoveMissingFolderRemovesOnlyEntry(t *testing.T) {
 	if !exists(filepath.Join(f.cfg.WorkDir, "da")) {
 		t.Error("anderer Ordner darf nicht berührt werden")
 	}
-	if !strings.Contains(flat(m.View()), "Eintrag entfernt (der Ordner war nicht vorhanden).") {
-		t.Errorf("Ergebnis erwartet:\n%s", m.View())
+	if remv(m).phase != remRepos || !strings.Contains(flat(m.View()), "grp/fehlt entfernt") {
+		t.Errorf("Auswahl mit Erfolgsmeldung erwartet:\n%s", m.View())
 	}
 }
 
@@ -200,6 +204,70 @@ func TestRemoveDeleteErrorKeepsEntry(t *testing.T) {
 	m, _ = send(t, m, keyEsc)
 	if len(remv(m).repos) != 1 {
 		t.Errorf("Eintrag muss in der Auswahl bleiben: %+v", remv(m).repos)
+	}
+}
+
+func TestRemoveSaveErrorShowsResult(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("Schreibschutz greift hier nicht")
+	}
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	clone := f.clone(t, "r")
+
+	m, _ := send(t, f.openRemove(t), keyEnter)
+	// Die Config-Datei lässt sich nicht mehr schreiben.
+	dir := filepath.Dir(filepath.Join(f.cfg.WorkDir, config.LocalFile))
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	m, _ = send(t, m, runes("1"))
+
+	if remv(m).phase != remResult || exists(clone) || !strings.Contains(flat(m.View()), "! Der Eintrag ließ sich nicht aus der Repo-Liste entfernen:") {
+		t.Errorf("Ergebnis mit Fehler erwartet:\n%s", m.View())
+	}
+	if m, _ = send(t, m, keyEsc); remv(m).phase != remRepos || len(remv(m).repos) != 1 || strings.Contains(m.View(), "grp/r entfernt") {
+		t.Errorf("Eintrag bleibt in der Auswahl, keine Erfolgsmeldung:\n%s", m.View())
+	}
+}
+
+// Nach dem Entfernen steht der Cursor auf dem Nachbarn, am Ende auf dem
+// letzten Eintrag; die letzte Entfernung hinterlässt eine leere Liste mit Meldung.
+func TestRemoveCursorAfterRemoval(t *testing.T) {
+	f := newCheckoutFixture(t)
+	for _, n := range []string{"a", "b", "c"} {
+		f.remote(t, n)
+		f.clone(t, n)
+	}
+	m := f.openRemove(t)
+	remove := func() {
+		t.Helper()
+		m, _ = send(t, m, keyEnter)
+		m, _ = send(t, m, runes("1"))
+	}
+
+	m, _ = send(t, m, keyDown) // b
+	remove()
+	if v := remv(m); v.phase != remRepos || v.cursor != 1 || v.repos[v.cursor].entry.Dir != "c" {
+		t.Fatalf("Cursor soll auf c stehen: %+v", v.cursor)
+	}
+	remove() // c, der letzte Eintrag: Cursor rückt auf a
+	if v := remv(m); v.cursor != 0 || v.repos[v.cursor].entry.Dir != "a" {
+		t.Fatalf("Cursor soll auf a stehen: %+v", v.cursor)
+	}
+	remove()
+	v := remv(m)
+	if v.phase != remRepos || v.cursor != 0 || len(v.repos) != 0 || listDirs(t, f.cfg.WorkDir) != "" {
+		t.Fatalf("leere Liste erwartet: %+v", v.repos)
+	}
+	view := flat(m.View())
+	if !strings.Contains(view, "Die Repo-Liste ist leer.") || !strings.Contains(view, "grp/a entfernt") {
+		t.Errorf("leere Liste mit Meldung erwartet:\n%s", view)
+	}
+	checkSize(t, m.View(), 100, 30)
+	if m, _ = send(t, m, keyEnter); !inSubview(m) || strings.Contains(m.View(), "entfernt") {
+		t.Error("Meldung soll verschwinden, Enter darf nichts öffnen")
 	}
 }
 
@@ -329,13 +397,14 @@ func TestRemoveLayoutFillsTerminal(t *testing.T) {
 		}
 	}
 
-	// Ergebnis, leere Liste, Fehleransicht.
+	// Auswahl mit Erfolgsmeldung, leere Liste, Fehleransicht.
 	m := f.openRemove(t)
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, keyEnter)
 	m, _ = send(t, m, runes("1"))
-	checkSize(t, m.View(), 80, 24)
-	m, _ = send(t, m, keyEsc)
+	if !strings.Contains(m.View(), "entfernt") {
+		t.Fatalf("Erfolgsmeldung erwartet:\n%s", m.View())
+	}
 	checkSize(t, m.View(), 80, 24)
 
 	e := newCheckoutFixture(t)

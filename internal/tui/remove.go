@@ -70,7 +70,8 @@ type removeView struct {
 
 	unsecured git.Unsecured // Ergebnis der Prüfung des gewählten Repos
 	checkErr  error         // die Prüfung ist gescheitert: nichts wird gelöscht
-	removed   *removedMsg   // Ergebnis des Entfernens
+	removed   *removedMsg   // Ergebnis des Entfernens (nur bei einem Fehler)
+	notice    string        // Erfolgsmeldung in der Repo-Auswahl, bis zur nächsten Taste
 
 	cursor, offset int
 	width, height  int
@@ -133,8 +134,15 @@ func (v *removeView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.phase != remRemoving || msg.idx != v.repo {
 			return v, nil
 		}
-		v.removed = &msg
-		v.phase = remResult
+		if msg.delErr != nil || msg.saveErr != nil {
+			v.removed = &msg
+			v.phase = remResult
+			return v, nil
+		}
+		// Erfolg: direkt zurück zur Auswahl ohne den entfernten Eintrag.
+		v.notice = safeText(v.repos[v.repo].entry.Path) + " entfernt"
+		v.repos = append(v.repos[:v.repo], v.repos[v.repo+1:]...)
+		v.toRepos()
 	case tea.KeyMsg:
 		return v.key(msg.String())
 	}
@@ -142,6 +150,7 @@ func (v *removeView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (v *removeView) key(s string) (tea.Model, tea.Cmd) {
+	v.notice = ""
 	if v.blocked != nil {
 		if s == "esc" {
 			return v.leave()
@@ -170,12 +179,9 @@ func (v *removeView) key(s string) (tea.Model, tea.Cmd) {
 	return v, nil
 }
 
-// toRepos kehrt zur Repo-Auswahl zurück.
+// toRepos kehrt zur Repo-Auswahl zurück. Der Cursor bleibt auf Index v.repo,
+// also auf dem Nachbarn eines entfernten Eintrags, und innerhalb der Liste.
 func (v *removeView) toRepos() {
-	// Ein entfernter Eintrag verschwindet jetzt aus der Auswahl.
-	if res := v.removed; res != nil && res.delErr == nil && res.saveErr == nil {
-		v.repos = append(v.repos[:v.repo], v.repos[v.repo+1:]...)
-	}
 	v.phase = remRepos
 	v.unsecured, v.checkErr, v.removed = git.Unsecured{}, nil, nil
 	v.cursor = v.repo
@@ -307,7 +313,11 @@ func (v *removeView) View() string {
 		return l.render(title, body, keysRemBack)
 	}
 	if len(v.repos) == 0 {
-		return l.render(title, []string{"", l.text(mcBase, "Die Repo-Liste ist leer.")}, keysRemBack)
+		body := []string{"", l.text(mcBase, "Die Repo-Liste ist leer.")}
+		if v.notice != "" {
+			body = append(body, "", l.text(mcBase, v.notice))
+		}
+		return l.render(title, body, keysRemBack)
 	}
 
 	// Die Auswahl bleibt in allen Schritten sichtbar, der Cursor steht auf dem
@@ -328,7 +338,11 @@ func (v *removeView) View() string {
 // aktuellen Schritts.
 func (v *removeView) footer(l layout) ([]string, []keyHint) {
 	if v.phase == remRepos {
-		return []string{l.text(mcDim, fmt.Sprintf("Repo wählen (%d in der Repo-Liste)", len(v.repos)))}, keysRemRepos
+		footer := []string{l.text(mcDim, fmt.Sprintf("Repo wählen (%d in der Repo-Liste)", len(v.repos)))}
+		if v.notice != "" {
+			footer = append(footer, l.text(mcBase, v.notice))
+		}
+		return footer, keysRemRepos
 	}
 	r := v.repos[v.repo]
 	footer := []string{l.text(mcDim, safeText(r.label)+" "+safeText(r.entry.Path))}
@@ -384,7 +398,8 @@ func (v *removeView) confirmFooter(l layout, footer []string, r removeRepo) ([]s
 	return append(footer, ask...), keysRemAsk
 }
 
-// resultFooter ergänzt das Ergebnis des Entfernens.
+// resultFooter ergänzt den Fehler beim Entfernen; ein Erfolg zeigt keine
+// Ergebnisansicht, sondern die Auswahl mit Meldung.
 func (v *removeView) resultFooter(l layout, footer []string, r removeRepo) ([]string, []keyHint) {
 	res := v.removed
 	switch {
@@ -396,10 +411,6 @@ func (v *removeView) resultFooter(l layout, footer []string, r removeRepo) ([]st
 			footer = append(footer, l.text(mcBase, "Der Ordner wurde gelöscht."))
 		}
 		footer = append(footer, l.textLines(mcErr, "! Der Eintrag ließ sich nicht aus der Repo-Liste entfernen: "+errText(res.saveErr))...)
-	case r.missing:
-		footer = append(footer, l.text(mcBase, "Eintrag entfernt (der Ordner war nicht vorhanden)."))
-	default:
-		footer = append(footer, l.text(mcBase, "Ordner gelöscht und Eintrag entfernt."))
 	}
 	return footer, keysRemResult
 }
