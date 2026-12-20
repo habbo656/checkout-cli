@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -778,5 +779,200 @@ func TestCheckoutAbortStopsWaiting(t *testing.T) {
 	}
 	if v.next != len(v.items) {
 		t.Error("es darf nichts Neues starten")
+	}
+}
+
+// answerFor beantwortet die Nachfrage, die gerade ansteht; sie muss zu name
+// gehören.
+func answerFor(t *testing.T, m tea.Model, name, key string) tea.Model {
+	t.Helper()
+	v := cv(m)
+	if len(v.queue) == 0 || v.items[v.queue[0]].entry.Dir != name {
+		t.Fatalf("Nachfrage zu %q erwartet, Warteschlange: %v", name, v.queue)
+	}
+	m, _ = send(t, m, runes(key))
+	return m
+}
+
+// abortedWithWork bearbeitet r1 (Stashen), r2 (Stashen + zurückholen) und
+// d (detached HEAD, Stashen + zurückholen) und bricht bei r3 ab. Die Ansicht
+// wartet dann auf Belassen / Zurücksetzen.
+func abortedWithWork(t *testing.T, f *checkoutFixture) (m tea.Model, clones map[string]string, head string) {
+	t.Helper()
+	clones = map[string]string{}
+	for _, n := range []string{"r1", "r2"} {
+		_, clones[n] = f.dirty(t, n)
+	}
+	f.remote(t, "d")
+	clones["d"] = f.clone(t, "d")
+	gitIn(t, clones["d"], "checkout", "--detach")
+	head = strings.TrimSpace(gitIn(t, clones["d"], "rev-parse", "HEAD"))
+	writeTestFile(t, clones["d"], "a.txt", "lokal\n")
+	_, clones["r3"] = f.dirty(t, "r3")
+
+	m = f.asked(t)
+	m = answerFor(t, m, "r1", "2")
+	m = answerFor(t, m, "r2", "3")
+	m = answerFor(t, m, "d", "3")
+	m = answerFor(t, m, "r3", "5")
+	if v := cv(m); !v.resetAsk || v.resetting {
+		t.Fatalf("resetAsk=%v resetting=%v; erwartet Frage", v.resetAsk, v.resetting)
+	}
+	return m, clones, head
+}
+
+func TestCheckoutAbortAsksKeepOrReset(t *testing.T) {
+	f := newCheckoutFixture(t)
+	m, clones, _ := abortedWithWork(t, f)
+	view := m.View()
+	for _, want := range []string{"Vorgang abgebrochen", "1 Belassen", "2 Zurücksetzen", "Klone und Updates bleiben"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("Frage enthält %q nicht:\n%s", want, view)
+		}
+	}
+	// Andere Tasten wirken nicht.
+	m, _ = send(t, m, runes("x"))
+	m, _ = send(t, m, keyEnter)
+	if !cv(m).resetAsk {
+		t.Fatal("Frage muss offen bleiben")
+	}
+
+	m, _ = send(t, m, runes("1"))
+	v := cv(m)
+	if v.resetAsk || v.resetting || v.resetDone {
+		t.Errorf("resetAsk=%v resetting=%v resetDone=%v", v.resetAsk, v.resetting, v.resetDone)
+	}
+	if !strings.Contains(m.View(), "Abgebrochen: 0 geklont · 3 aktualisiert") {
+		t.Errorf("Zusammenfassung erwartet:\n%s", m.View())
+	}
+	// Belassen: nichts wird zurückgesetzt.
+	for _, n := range []string{"r1", "r2", "d"} {
+		if branchOf(t, clones[n]) != "main" {
+			t.Errorf("%s: Branch muss main bleiben", n)
+		}
+		if it := v.item(t, n); it.reset || it.resetErr != nil {
+			t.Errorf("%s: reset=%v err=%v", n, it.reset, it.resetErr)
+		}
+	}
+	if out := gitIn(t, clones["r1"], "stash", "list"); strings.Count(out, "\n") != 1 {
+		t.Errorf("Stash von r1 muss liegen bleiben: %q", out)
+	}
+}
+
+func TestCheckoutAbortEscKeeps(t *testing.T) {
+	f := newCheckoutFixture(t)
+	m, clones, _ := abortedWithWork(t, f)
+	if m, _ = send(t, m, keyEsc); inSubview(m) {
+		t.Error("Esc soll zurückführen")
+	}
+	if branchOf(t, clones["r1"]) != "main" {
+		t.Error("Esc setzt nicht zurück")
+	}
+}
+
+func TestCheckoutAbortReset(t *testing.T) {
+	f := newCheckoutFixture(t)
+	m, clones, head := abortedWithWork(t, f)
+
+	m, _ = send(t, m, runes("2"))
+	v := cv(m)
+	if v.resetAsk || v.resetting || !v.resetDone {
+		t.Fatalf("resetAsk=%v resetting=%v resetDone=%v", v.resetAsk, v.resetting, v.resetDone)
+	}
+	for _, n := range []string{"r1", "r2"} {
+		c := clones[n]
+		if branchOf(t, c) != "feature" || readTestFile(t, c, "a.txt") != "lokal\n" {
+			t.Errorf("%s: erwartet feature mit lokaler Änderung, Branch %q", n, branchOf(t, c))
+		}
+		if out := gitIn(t, c, "stash", "list"); out != "" {
+			t.Errorf("%s: kein Stash erwartet: %q", n, out)
+		}
+		// Das Update auf main bleibt erhalten.
+		if main := gitIn(t, c, "show", "main:b.txt"); main != "b\n" {
+			t.Errorf("%s: main muss aktualisiert bleiben: %q", n, main)
+		}
+		if it := v.item(t, n); !it.reset || it.resetErr != nil || !strings.HasSuffix(it.status(), "· zurückgesetzt") {
+			t.Errorf("%s: reset=%v err=%v status=%q", n, it.reset, it.resetErr, it.status())
+		}
+	}
+	// Detached HEAD: zurück auf den ursprünglichen Commit.
+	d := clones["d"]
+	if branchOf(t, d) != "" || strings.TrimSpace(gitIn(t, d, "rev-parse", "HEAD")) != head || readTestFile(t, d, "a.txt") != "lokal\n" {
+		t.Errorf("d: erwartet detached auf %s mit lokaler Änderung", head)
+	}
+	// r3 wurde nicht bearbeitet.
+	if it := v.item(t, "r3"); it.reset || it.resetErr != nil || branchOf(t, clones["r3"]) != "feature" {
+		t.Errorf("r3: reset=%v err=%v", it.reset, it.resetErr)
+	}
+	if !strings.Contains(m.View(), "Abgebrochen und zurückgesetzt: 3 Repos zurückgesetzt · 0 Fehler beim Zurücksetzen") {
+		t.Errorf("Zusammenfassung erwartet:\n%s", m.View())
+	}
+}
+
+func TestCheckoutAbortResetErrorsPerRepo(t *testing.T) {
+	f := newCheckoutFixture(t)
+	m, clones, _ := abortedWithWork(t, f)
+	// Der ursprüngliche Branch von r1 ist weg: Zurücksetzen scheitert dort.
+	gitIn(t, clones["r1"], "branch", "-D", "feature")
+
+	m, _ = send(t, m, runes("2"))
+	v := cv(m)
+	it := v.item(t, "r1")
+	if it.reset || it.resetErr == nil || !strings.HasSuffix(it.status(), "· Zurücksetzen fehlgeschlagen") {
+		t.Fatalf("r1: reset=%v err=%v status=%q", it.reset, it.resetErr, it.status())
+	}
+	var ee *git.ExitError
+	if !errors.As(it.resetErr, &ee) || !strings.Contains(it.resetErr.Error(), "Zurücksetzen") {
+		t.Errorf("Fehler = %v", it.resetErr)
+	}
+	// Der Stash geht nicht verloren.
+	if out := gitIn(t, clones["r1"], "stash", "list"); strings.Count(out, "\n") != 1 {
+		t.Errorf("Stash von r1 muss erhalten bleiben: %q", out)
+	}
+	// Die übrigen Repos werden trotzdem zurückgesetzt.
+	for _, n := range []string{"r2", "d"} {
+		if it := v.item(t, n); !it.reset || it.resetErr != nil {
+			t.Errorf("%s: reset=%v err=%v", n, it.reset, it.resetErr)
+		}
+	}
+	if !strings.Contains(m.View(), "Abgebrochen und zurückgesetzt: 2 Repos zurückgesetzt · 1 Fehler beim Zurücksetzen") {
+		t.Errorf("Zusammenfassung erwartet:\n%s", m.View())
+	}
+	// Die Meldung steht unter der Liste, der git-Text auf Wunsch in den Details.
+	v.cursor = 0
+	if view := m.View(); !strings.Contains(view, "! Zurücksetzen (Wechsel zurück auf „feature“)") {
+		t.Errorf("Fehlermeldung erwartet:\n%s", view)
+	}
+	m, _ = send(t, m, runes("d"))
+	if !cv(m).details {
+		t.Error("d soll die Details öffnen")
+	}
+}
+
+// Die Frage kommt erst, wenn kein Eintrag mehr läuft.
+func TestCheckoutAbortWaitsForRunning(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.dirty(t, "r00")
+	for i := 1; i < maxParallel+2; i++ {
+		f.list(t, f.entry(fmt.Sprintf("r%02d", i)))
+	}
+	m := f.open(t)
+	m, _ = send(t, m, runes("w"))
+	m, cmd := m.Update(keyEnter)
+	v := cv(m)
+	t.Cleanup(v.Close)
+	batch := cmd().(tea.BatchMsg)
+	m, cmd = m.Update(batch[0]())
+	pending := append(batch[1:], cmd) // r01 bis r07 und r08
+	m, _ = m.Update(runes("5"))
+	if v.resetAsk {
+		t.Fatal("andere Einträge laufen noch: keine Frage")
+	}
+	// Die laufenden Einträge enden (hier: Fehler, da es keine Remotes gibt).
+	for _, c := range pending {
+		m, _ = m.Update(c())
+	}
+	if !v.resetAsk {
+		t.Error("nach dem Ende aller laufenden Einträge soll die Frage kommen")
 	}
 }

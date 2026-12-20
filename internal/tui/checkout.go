@@ -110,10 +110,33 @@ type checkoutItem struct {
 
 	actions []action // durchgeführte Aktionen in zeitlicher Reihenfolge
 	ask     *askInfo // nur im Zustand stateAsking
+
+	reset    bool  // nach dem Abbrechen zurückgesetzt
+	resetErr error // Zurücksetzen ist gescheitert
+}
+
+// shownErr ist der Fehler, den die Ansicht zum Eintrag zeigt: zuerst der vom
+// Zurücksetzen, sonst der der Bearbeitung.
+func (it checkoutItem) shownErr() error {
+	if it.resetErr != nil {
+		return it.resetErr
+	}
+	return it.err
 }
 
 // status ist der Text der Statusspalte während und nach der Ausführung.
 func (it checkoutItem) status() string {
+	s := it.baseStatus()
+	switch {
+	case it.resetErr != nil:
+		s += " · Zurücksetzen fehlgeschlagen"
+	case it.reset:
+		s += " · zurückgesetzt"
+	}
+	return s
+}
+
+func (it checkoutItem) baseStatus() string {
 	switch it.state {
 	case stateWaiting:
 		return "wartet"
@@ -160,6 +183,10 @@ type syncDoneMsg struct {
 	syncResult
 }
 
+// resetDoneMsg meldet das Ende des Zurücksetzens. errs enthält die Fehler je
+// Eintrag; Einträge ohne Aktionen und ohne Fehler sind nicht dabei.
+type resetDoneMsg struct{ errs map[int]error }
+
 // checkoutView ist die Ansicht „Auschecken / Aktualisieren“.
 type checkoutView struct {
 	id  viewID
@@ -174,6 +201,9 @@ type checkoutView struct {
 	started   bool  // Enter wurde gedrückt
 	toDefault bool  // Schalter: vor dem Aktualisieren auf den Default-Branch wechseln
 	aborted   bool  // Nutzer hat den Vorgang abgebrochen
+	resetAsk  bool  // nach dem Abbrechen: Frage Belassen / Zurücksetzen ist offen
+	resetting bool  // Zurücksetzen läuft
+	resetDone bool  // Zurücksetzen ist beendet
 	queue     []int // Einträge, die auf eine Antwort warten (der erste wird gefragt)
 	items     []checkoutItem
 	next      int  // nächster Eintrag, der gestartet wird
@@ -256,11 +286,82 @@ func (v *checkoutView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		default:
 			v.finish(msg.idx, msg.out, msg.err)
 		}
+		v.askReset()
 		return v, wrapCmd(v.id, tea.Batch(v.launch()...))
+	case resetDoneMsg:
+		v.resetting, v.resetDone = false, true
+		for i := range v.items {
+			if len(v.items[i].actions) == 0 {
+				continue
+			}
+			if err := msg.errs[i]; err != nil {
+				v.items[i].resetErr = err
+			} else {
+				v.items[i].reset = true
+			}
+		}
 	case tea.KeyMsg:
 		return v.key(msg.String())
 	}
 	return v, nil
+}
+
+// askReset stellt nach einem Abbruch die Frage Belassen / Zurücksetzen, sobald
+// kein Eintrag mehr läuft: Erst dann steht fest, was zurückzusetzen ist.
+func (v *checkoutView) askReset() {
+	if v.aborted && v.running == 0 && !v.resetDone && !v.resetting {
+		v.resetAsk = true
+	}
+}
+
+// resetAll macht bei allen Einträgen die Branch-Wechsel und Stashes rückgängig.
+func (v *checkoutView) resetAll() tea.Cmd {
+	v.resetAsk, v.resetting = false, true
+	type job struct {
+		idx     int
+		path    string
+		actions []action
+	}
+	var jobs []job
+	for i, it := range v.items {
+		if len(it.actions) > 0 {
+			jobs = append(jobs, job{i, filepath.Join(v.cfg.WorkDir, it.entry.Dir), it.actions})
+		}
+	}
+	ctx, g := v.ctx, v.git
+	return wrapCmd(v.id, func() tea.Msg {
+		errs := map[int]error{}
+		for _, j := range jobs {
+			if err := resetEntry(ctx, g, j.path, j.actions); err != nil {
+				errs[j.idx] = err
+			}
+		}
+		return resetDoneMsg{errs}
+	})
+}
+
+// resetEntry macht die Aktionen eines Repos in umgekehrter Reihenfolge
+// rückgängig. Beim ersten Fehler bricht es für dieses Repo ab.
+func resetEntry(ctx context.Context, g *git.Runner, path string, actions []action) error {
+	for i := len(actions) - 1; i >= 0; i-- {
+		a := actions[i]
+		switch a.kind {
+		case actStashPopped:
+			// Die zurückgeholten Änderungen wieder in den Stash legen.
+			if err := g.Stash(ctx, path); err != nil {
+				return fmt.Errorf("Zurücksetzen (Änderungen wieder stashen): %w", err)
+			}
+		case actSwitched:
+			if err := g.Checkout(ctx, path, a.from); err != nil {
+				return fmt.Errorf("Zurücksetzen (Wechsel zurück auf „%s“): %w", a.from, err)
+			}
+		case actStashed:
+			if err := g.StashPop(ctx, path); err != nil {
+				return fmt.Errorf("Zurücksetzen (Stash zurückholen): %w", err)
+			}
+		}
+	}
+	return nil
 }
 
 // finish beendet Eintrag idx mit dem Ergebnis out bzw. dem Fehler err.
@@ -293,6 +394,7 @@ func (v *checkoutView) answer(dec decision) (tea.Model, tea.Cmd) {
 				v.finish(i, outAborted, nil)
 			}
 		}
+		v.askReset()
 		return v, nil
 	}
 	it := &v.items[idx]
@@ -314,6 +416,17 @@ func (v *checkoutView) key(s string) (tea.Model, tea.Cmd) {
 	if v.details {
 		if s == "esc" || s == "d" {
 			v.details = false
+		}
+		return v, nil
+	}
+	if v.resetAsk {
+		switch s {
+		case "esc":
+			return v.leave()
+		case "1":
+			v.resetAsk = false
+		case "2":
+			return v, v.resetAll()
 		}
 		return v, nil
 	}
@@ -346,7 +459,7 @@ func (v *checkoutView) key(s string) (tea.Model, tea.Cmd) {
 			v.cursor++
 		}
 	case "d":
-		if v.cursor < len(v.items) && v.items[v.cursor].err != nil {
+		if v.cursor < len(v.items) && v.items[v.cursor].shownErr() != nil {
 			v.details = true
 		}
 	case "w":
@@ -596,8 +709,17 @@ func (v *checkoutView) summary() string {
 	if v.finished < len(v.items) {
 		return fmt.Sprintf("%d von %d fertig", v.finished, len(v.items))
 	}
-	var cloned, updated, unchanged, skipped, aborted, failed int
+	if v.resetting {
+		return "Zurücksetzen läuft…"
+	}
+	var cloned, updated, unchanged, skipped, aborted, failed, reset, resetFailed int
 	for _, it := range v.items {
+		if it.reset {
+			reset++
+		}
+		if it.resetErr != nil {
+			resetFailed++
+		}
 		switch {
 		case it.state == stateFailed:
 			failed++
@@ -613,6 +735,10 @@ func (v *checkoutView) summary() string {
 			unchanged++
 		}
 	}
+	if v.resetDone {
+		// Die Ergebnisse der Bearbeitung stehen weiter in den Zeilen.
+		return fmt.Sprintf("Abgebrochen und zurückgesetzt: %d Repos zurückgesetzt · %d Fehler beim Zurücksetzen", reset, resetFailed)
+	}
 	head := "Fertig"
 	if v.aborted {
 		head = "Abgebrochen"
@@ -624,7 +750,8 @@ func (v *checkoutView) summary() string {
 	if aborted > 0 {
 		s += fmt.Sprintf(" · %d nicht bearbeitet", aborted)
 	}
-	return s + fmt.Sprintf(" · %d Fehler/Konflikt", failed)
+	s += fmt.Sprintf(" · %d Fehler/Konflikt", failed)
+	return s
 }
 
 // errText ist die kurze Fehlermeldung eines Eintrags (ohne Text von git).
@@ -679,7 +806,7 @@ func (v *checkoutView) View() string {
 	for pos := v.offset; pos < end; pos++ {
 		it := v.items[pos]
 		status := it.status()
-		if it.state == stateFailed && pos != v.cursor {
+		if (it.state == stateFailed || it.resetErr != nil) && pos != v.cursor {
 			status = errStyle.Render(status)
 		}
 		row := safeText(it.label) + "  " + safeText(it.entry.Path) + "  " + status
@@ -692,6 +819,12 @@ func (v *checkoutView) View() string {
 	}
 	for ; rows < lh; rows++ {
 		b.WriteString("\n")
+	}
+	if v.resetAsk {
+		line("? Vorgang abgebrochen. Was soll mit den bereits bearbeiteten Repos geschehen?")
+		line("1 Belassen (Zusammenfassung anzeigen) · 2 Zurücksetzen (Branch-Wechsel und Stashes rückgängig)")
+		line(hintStyle.Render("Klone und Updates bleiben in beiden Fällen erhalten · Esc: belassen und zurück"))
+		return b.String()
 	}
 	if len(v.queue) > 0 {
 		it := v.items[v.queue[0]]
@@ -706,8 +839,8 @@ func (v *checkoutView) View() string {
 		return b.String()
 	}
 	b.WriteString("\n")
-	if it := v.items[v.cursor]; it.err != nil {
-		line(errStyle.Render("! " + errText(it.err)))
+	if it := v.items[v.cursor]; it.shownErr() != nil {
+		line(errStyle.Render("! " + errText(it.shownErr())))
 	} else {
 		line("")
 	}
@@ -730,9 +863,9 @@ func (v *checkoutView) detailsView() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("Auschecken / Aktualisieren") + "\n\n")
 	b.WriteString(safeText(it.label) + "  " + safeText(it.entry.Path) + "\n")
-	b.WriteString(errStyle.Render("! "+errText(it.err)) + "\n\n")
+	b.WriteString(errStyle.Render("! "+errText(it.shownErr())) + "\n\n")
 	var ee *git.ExitError
-	if errors.As(it.err, &ee) && strings.TrimSpace(ee.Details()) != "" {
+	if errors.As(it.shownErr(), &ee) && strings.TrimSpace(ee.Details()) != "" {
 		// Ohne Kürzen: Das Terminal bricht lange Zeilen um.
 		for _, l := range strings.Split(strings.TrimSpace(ee.Details()), "\n") {
 			b.WriteString("  " + safeText(l) + "\n")
