@@ -2,7 +2,7 @@
 
 Terminal-Tool zum Auschecken und Aktualisieren lokaler Git-Repositories von GitHub und GitLab.
 
-> Status: in Entwicklung. Bisher umgesetzt sind das Grundgerüst, das Laden der Konfiguration und das Hauptmenü. „Repo-Liste pflegen“, „Auschecken / Aktualisieren“ und „Branches pflegen“ (erste Version: Branches löschen) sind umgesetzt. Die Repos liegen im Ordner, in dem das Tool gestartet wird (Startordner).
+> Status: in Entwicklung. Bisher umgesetzt sind das Grundgerüst, das Laden der Konfiguration und das Hauptmenü. „Repo-Liste pflegen“, „Auschecken / Aktualisieren“ und „Branches pflegen“ (erste Version: Branches löschen) und „Repository entfernen“ sind umgesetzt. Die Repos liegen im Ordner, in dem das Tool gestartet wird (Startordner).
 
 ## Voraussetzungen
 
@@ -29,13 +29,14 @@ Nach dem Start zeigt das Tool das Hauptmenü (mit dem Startordner in der Kopfzei
 1. Repo-Liste pflegen
 2. Auschecken / Aktualisieren
 3. Branches pflegen
-4. Beenden
+4. Repository entfernen
+5. Beenden
 
 | Taste | Wirkung |
 |---|---|
 | `↑` / `↓`, `k` / `j` | Auswahl bewegen |
 | `Enter` | Ausgewählten Eintrag öffnen |
-| `1` – `4` | Eintrag direkt wählen |
+| `1` – `5` | Eintrag direkt wählen |
 | `q`, `Esc` | Im Hauptmenü: beenden |
 | `Esc` | In einer Ansicht: zurück ins Hauptmenü |
 | `Ctrl+C` | Überall: beenden |
@@ -104,6 +105,22 @@ Erste Version: gemergte lokale Branches **eines** Repos mit einer Aktion lösche
 | `Leertaste` | Branch an- bzw. abhaken (gesperrte Branches nicht) |
 | `1` / `2` | In der Nachfrage: löschen / abbrechen |
 | `Esc` | Einen Schritt zurück: Ergebnis oder Branch-Liste → Repo-Auswahl → Hauptmenü |
+
+### Repository entfernen
+
+Entfernt **ein** Repo pro Durchgang: Der Ordner `<startordner>/<dir>` wird gelöscht und der Eintrag aus `repos:` genommen.
+
+1. **Repo wählen:** Die Ansicht listet alle Einträge der Repo-Liste; Einträge, deren Ordner fehlt, tragen `(nicht ausgecheckt)`. Ist die Repo-Liste leer oder ungültig, zeigt die Ansicht einen Hinweis bzw. die Fehler, und nur `Esc` wirkt.
+2. **Prüfen:** Nach `Enter` ermittelt das Tool die ungesicherte Arbeit (ohne Netzwerkzugriff, nach dem lokalen Stand der Remote-Branches): uncommittete Änderungen (auch untracked Files) und lokale Branches mit ungepushten Commits (kein Upstream und Commits, die in keinem Remote-Branch stehen, oder Commits vor dem Upstream). Stashes zählen nicht. `Esc` bricht die Prüfung ab. Lässt sie sich nicht durchführen (z. B. Ordner ohne eigenes Git-Repo), meldet die Ansicht den Grund und entfernt nichts.
+3. **Bestätigen:** Das Tool fragt immer nach: `1` entfernt, `2` oder `Esc` bricht ab. Gibt es ungesicherte Arbeit, steht darüber eine Warnung mit der Auflistung (Änderungen, Branches mit Anzahl der Commits). Fehlt der Ordner, wird nur der Listeneintrag entfernt.
+4. **Ergebnis:** Zuerst wird der Ordner gelöscht, danach der Eintrag aus `.checkout-cli/config.yaml` genommen. Scheitert das Löschen, bleibt der Eintrag erhalten und die Ansicht meldet den Fehler.
+
+| Taste | Wirkung |
+|---|---|
+| `↑` / `↓`, `k` / `j` | Cursor bewegen (die Liste scrollt) |
+| `Enter` | Repo wählen |
+| `1` / `2` | In der Nachfrage: entfernen / abbrechen |
+| `Esc` | Einen Schritt zurück: Nachfrage oder Ergebnis → Repo-Auswahl → Hauptmenü |
 
 ## Konfiguration
 

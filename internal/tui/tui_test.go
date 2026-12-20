@@ -64,7 +64,7 @@ func inSubview(m tea.Model) bool { return m.(model).active != nil }
 
 func TestMenuView(t *testing.T) {
 	v := newTestModel().View()
-	for _, want := range []string{"checkout-cli", "Startordner: /tmp/start", "1. Repo-Liste pflegen", "2. Auschecken / Aktualisieren", "3. Branches pflegen", "4. Beenden"} {
+	for _, want := range []string{"checkout-cli", "Startordner: /tmp/start", "1. Repo-Liste pflegen", "2. Auschecken / Aktualisieren", "3. Branches pflegen", "4. Repository entfernen", "5. Beenden"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("View enthält %q nicht:\n%s", want, v)
 		}
@@ -92,7 +92,7 @@ func TestNavigation(t *testing.T) {
 		{"j", []tea.KeyMsg{runes("j"), runes("j")}, 2},
 		{"hoch am Anfang bleibt", []tea.KeyMsg{keyUp}, 0},
 		{"k", []tea.KeyMsg{keyDown, keyDown, runes("k")}, 1},
-		{"runter am Ende bleibt", []tea.KeyMsg{keyDown, keyDown, keyDown, keyDown, keyDown}, last},
+		{"runter am Ende bleibt", []tea.KeyMsg{keyDown, keyDown, keyDown, keyDown, keyDown, keyDown}, last},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -115,7 +115,7 @@ func TestNavigation(t *testing.T) {
 }
 
 func TestEnterOpensSubview(t *testing.T) {
-	for i, title := range []string{"Repo-Liste pflegen", "Auschecken / Aktualisieren", "Branches pflegen"} {
+	for i, title := range []string{"Repo-Liste pflegen", "Auschecken / Aktualisieren", "Branches pflegen", "Repository entfernen"} {
 		m := newTestModel()
 		for range i {
 			m, _ = send(t, m, keyDown)
@@ -135,6 +135,9 @@ func TestEnterOpensSubview(t *testing.T) {
 		if i == 2 { // echte Ansicht, siehe branches_test.go
 			wants = []string{title, "Kein Repo der Repo-Liste ist ausgecheckt", "Esc: zurück"}
 		}
+		if i == 3 { // echte Ansicht, siehe remove_test.go
+			wants = []string{title, "Die Repo-Liste ist leer", "Esc: zurück"}
+		}
 		for _, want := range wants {
 			if !strings.Contains(v, want) {
 				t.Errorf("%s: View enthält %q nicht:\n%s", title, want, v)
@@ -145,7 +148,7 @@ func TestEnterOpensSubview(t *testing.T) {
 
 func TestEnterOnBeendenQuits(t *testing.T) {
 	m := newTestModel()
-	for range 3 {
+	for range 4 {
 		m, _ = send(t, m, keyDown)
 	}
 	if _, quit := send(t, m, keyEnter); !quit {
@@ -154,7 +157,7 @@ func TestEnterOnBeendenQuits(t *testing.T) {
 }
 
 func TestDirectSelection(t *testing.T) {
-	for i, title := range []string{"Repo-Liste pflegen", "Auschecken / Aktualisieren", "Branches pflegen"} {
+	for i, title := range []string{"Repo-Liste pflegen", "Auschecken / Aktualisieren", "Branches pflegen", "Repository entfernen"} {
 		m, quit := send(t, newTestModel(), runes(string(rune('1'+i))))
 		if quit || !inSubview(m) {
 			t.Fatalf("Ziffer %d: Unteransicht erwartet", i+1)
@@ -163,10 +166,10 @@ func TestDirectSelection(t *testing.T) {
 			t.Errorf("Ziffer %d: View soll %q zeigen:\n%s", i+1, title, m.View())
 		}
 	}
-	if _, quit := send(t, newTestModel(), runes("4")); !quit {
-		t.Error("Ziffer 4 soll beenden")
+	if _, quit := send(t, newTestModel(), runes("5")); !quit {
+		t.Error("Ziffer 5 soll beenden")
 	}
-	for _, d := range []string{"0", "5", "9"} {
+	for _, d := range []string{"0", "6", "9"} {
 		m, quit := send(t, newTestModel(), runes(d))
 		if quit || inSubview(m) || cursorOf(t, m) != 0 {
 			t.Errorf("Ziffer %s ohne Eintrag soll ignoriert werden", d)

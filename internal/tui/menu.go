@@ -134,6 +134,12 @@ var menuItems = []menuItem{
 		}
 		return newBranchesView(cfg, id)
 	}},
+	{"Repository entfernen", func(cfg *config.Config, id viewID) tea.Model {
+		if cfg == nil {
+			cfg = &config.Config{}
+		}
+		return newRemoveView(cfg, id)
+	}},
 	{"Beenden", nil},
 }
 
