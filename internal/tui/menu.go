@@ -5,16 +5,9 @@ import (
 	"strconv"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"checkout-cli/internal/config"
 	"checkout-cli/internal/provider"
-)
-
-var (
-	titleStyle    = lipgloss.NewStyle().Bold(true)
-	selectedStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("6"))
-	hintStyle     = lipgloss.NewStyle().Faint(true)
 )
 
 // Vertrag für Unteransichten:

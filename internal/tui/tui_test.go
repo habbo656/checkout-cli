@@ -160,7 +160,7 @@ func TestEnterOpensSubview(t *testing.T) {
 			wants = []string{title, "Kein Repo der Repo-Liste ist ausgecheckt", "Esc zurück"}
 		}
 		if i == 3 { // echte Ansicht, siehe remove_test.go
-			wants = []string{title, "Die Repo-Liste ist leer", "Esc: zurück"}
+			wants = []string{title, "Die Repo-Liste ist leer", "Esc zurück"}
 		}
 		for _, want := range wants {
 			if !strings.Contains(v, want) {

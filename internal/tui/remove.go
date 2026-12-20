@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"checkout-cli/internal/config"
 	"checkout-cli/internal/git"
@@ -113,10 +112,16 @@ func (v *removeView) path() string {
 }
 
 func (v *removeView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m, cmd := v.update(msg)
+	// Der Statusbereich ändert seine Höhe mit dem Schritt.
+	v.scroll()
+	return m, cmd
+}
+
+func (v *removeView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		v.width, v.height = msg.Width, msg.Height
-		v.scroll()
 	case removeCheckedMsg:
 		// Ergebnis eines Repos, das der Nutzer inzwischen verlassen hat.
 		if v.phase != remChecking || msg.idx != v.repo {
@@ -252,13 +257,12 @@ func removeEntry(workDir string, entry config.Repo) error {
 	return config.SaveRepos(workDir, kept)
 }
 
-// listHeight ist die Zahl der Listenzeilen, die auf den Bildschirm passen.
+// listHeight ist die Zahl der Tabellenzeilen, die auf den Bildschirm passen.
+// Der Statusbereich unter der Tabelle ist je Schritt verschieden hoch.
 func (v *removeView) listHeight() int {
-	h := v.height - 7
-	if h < 3 {
-		h = 3
-	}
-	return h
+	l := newLayout(v.width, v.height)
+	footer, _ := v.footer(l)
+	return l.tableRows(len(footer))
 }
 
 func (v *removeView) scroll() {
@@ -281,136 +285,121 @@ func commits(n int) string {
 	return fmt.Sprintf("%d Commits", n)
 }
 
+// Tastenleisten der Ansicht.
+var (
+	keysRemBack   = []keyHint{{"Esc", "zurück"}}
+	keysRemRepos  = []keyHint{keysMove, {"Enter", "Repo entfernen"}, {"Esc", "zurück"}}
+	keysRemCheck  = []keyHint{{"Esc", "abbrechen und zurück"}}
+	keysRemAsk    = []keyHint{{"1", "Entfernen"}, {"2", "Abbrechen"}, {"Esc", "Abbrechen"}}
+	keysRemResult = []keyHint{{"Esc", "zurück zur Repo-Auswahl"}}
+)
+
 func (v *removeView) View() string {
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("Repository entfernen") + "\n")
-	line := func(s string) { b.WriteString(lipgloss.NewStyle().MaxWidth(v.width).Render(s) + "\n") }
+	const title = "Repository entfernen"
+	l := newLayout(v.width, v.height)
 
 	if v.blocked != nil {
-		b.WriteString("\n")
-		b.WriteString(errStyle.Render("Die Repo-Liste lässt sich nicht lesen:") + "\n")
-		for _, l := range strings.Split(v.blocked.Error(), "\n") {
-			b.WriteString("  " + safeText(l) + "\n")
+		body := []string{"", l.text(mcErr, "Die Repo-Liste lässt sich nicht lesen:")}
+		for _, s := range strings.Split(v.blocked.Error(), "\n") {
+			body = append(body, l.textLines(mcBase, "  "+safeText(s))...)
 		}
-		b.WriteString("\n" + hintStyle.Render("Config-Datei korrigieren und neu öffnen. Esc: zurück") + "\n")
-		return b.String()
+		body = append(body, "", l.text(mcDim, "Config-Datei korrigieren und neu öffnen."))
+		return l.render(title, body, keysRemBack)
+	}
+	if len(v.repos) == 0 {
+		return l.render(title, []string{"", l.text(mcBase, "Die Repo-Liste ist leer.")}, keysRemBack)
 	}
 
+	// Die Auswahl bleibt in allen Schritten sichtbar, der Cursor steht auf dem
+	// gewählten Repo.
+	rows := make([]tableRow, len(v.repos))
+	for i, r := range v.repos {
+		status := "ausgecheckt"
+		if r.missing {
+			status = "nicht ausgecheckt"
+		}
+		rows[i] = tableRow{cells: []string{safeText(r.entry.Path), safeText(r.label), status}}
+	}
+	footer, keys := v.footer(l)
+	return l.renderTable(title, tableSpec{[]string{"Repo", "Provider", "Status"}, rows, v.cursor, v.offset}, footer, keys)
+}
+
+// footer liefert den Statusbereich unter der Tabelle und die Tastenleiste des
+// aktuellen Schritts.
+func (v *removeView) footer(l layout) ([]string, []keyHint) {
 	if v.phase == remRepos {
-		if len(v.repos) == 0 {
-			b.WriteString("\n")
-			line("Die Repo-Liste ist leer.")
-			b.WriteString("\n")
-			line(hintStyle.Render("Esc: zurück"))
-			return b.String()
-		}
-		line(hintStyle.Render(fmt.Sprintf("Repo wählen (%d in der Repo-Liste)", len(v.repos))))
-		lh := v.listHeight()
-		end := v.offset + lh
-		if end > len(v.repos) {
-			end = len(v.repos)
-		}
-		rows := 0
-		for pos := v.offset; pos < end; pos++ {
-			r := v.repos[pos]
-			text := safeText(r.label) + "  " + safeText(r.entry.Path)
-			if r.missing {
-				text += "  (nicht ausgecheckt)"
-			}
-			if pos == v.cursor {
-				line(selectedStyle.Render("> " + text))
-			} else {
-				line("  " + text)
-			}
-			rows++
-		}
-		for ; rows < lh; rows++ {
-			b.WriteString("\n")
-		}
-		b.WriteString("\n\n")
-		line(hintStyle.Render("↑/↓ j/k: bewegen · Enter: Repo entfernen · Esc: zurück"))
-		return b.String()
+		return []string{l.text(mcDim, fmt.Sprintf("Repo wählen (%d in der Repo-Liste)", len(v.repos)))}, keysRemRepos
 	}
-
 	r := v.repos[v.repo]
-	line(hintStyle.Render(safeText(r.label) + " " + safeText(r.entry.Path)))
-	b.WriteString("\n")
+	footer := []string{l.text(mcDim, safeText(r.label)+" "+safeText(r.entry.Path))}
 	switch v.phase {
 	case remChecking:
-		line("Ungesicherte Arbeit wird geprüft…")
-		b.WriteString("\n")
-		line(hintStyle.Render("Esc: abbrechen und zurück"))
+		return append(footer, l.text(mcBase, "Ungesicherte Arbeit wird geprüft…")), keysRemCheck
 	case remConfirm:
-		v.confirmView(&b, line, r)
+		return v.confirmFooter(l, footer, r)
 	case remRemoving:
-		line("Entfernen läuft…")
-	case remResult:
-		v.resultView(&b, line, r)
+		return append(footer, l.text(mcBase, "Entfernen läuft…")), nil
 	}
-	return b.String()
+	return v.resultFooter(l, footer, r)
 }
 
-// confirmView zeigt die Nachfrage, bei ungesicherter Arbeit mit Auflistung und
-// Warnung.
-func (v *removeView) confirmView(b *strings.Builder, line func(string), r removeRepo) {
+// confirmFooter ergänzt die Nachfrage, bei ungesicherter Arbeit mit rot
+// hinterlegter Warnung und Auflistung. Passen nicht alle Branches in den
+// Statusbereich, werden sie gekürzt; die Nachfrage bleibt sichtbar.
+func (v *removeView) confirmFooter(l layout, footer []string, r removeRepo) ([]string, []keyHint) {
 	if v.checkErr != nil {
-		line(errStyle.Render("! Ungesicherte Arbeit lässt sich nicht prüfen: " + errText(v.checkErr)))
-		line("Das Repo wird nicht entfernt.")
-		b.WriteString("\n")
-		line(hintStyle.Render("Esc: zurück"))
-		return
+		footer = append(footer, l.textLines(mcErr, "! Ungesicherte Arbeit lässt sich nicht prüfen: "+errText(v.checkErr))...)
+		return append(footer, l.text(mcBase, "Das Repo wird nicht entfernt.")), keysRemBack
 	}
 	if r.missing {
-		line("Der Ordner " + safeText(r.entry.Dir) + " ist nicht vorhanden.")
+		footer = append(footer, l.text(mcBase, "Der Ordner "+safeText(r.entry.Dir)+" ist nicht vorhanden."))
 	}
+	question := "? Ordner " + safeText(r.entry.Dir) + " löschen und " + safeText(r.entry.Path) + " aus der Repo-Liste entfernen?"
+	if r.missing {
+		question = "? Eintrag " + safeText(r.entry.Path) + " aus der Repo-Liste entfernen?"
+	}
+	ask := l.textLines(mcWarn, question)
+
 	if v.unsecured.Any() {
-		line(errStyle.Render("! Warnung: Ungesicherte Arbeit geht beim Entfernen verloren!"))
+		footer = append(footer, l.text(mcErr, "! Warnung: Ungesicherte Arbeit geht beim Entfernen verloren!"))
 		if v.unsecured.Changes {
-			line("  - uncommittete Änderungen (auch neue, nicht versionierte Dateien)")
+			footer = append(footer, l.text(mcErr, "  - uncommittete Änderungen (auch neue, nicht versionierte Dateien)"))
 		}
-		limit := v.height - 12
-		if limit < 3 {
-			limit = 3
+		brs := v.unsecured.Branches
+		shown := len(brs)
+		if avail := l.maxFooter() - len(footer) - len(ask); shown > avail {
+			shown = max(avail-1, 0)
 		}
-		for i, br := range v.unsecured.Branches {
-			if i == limit {
-				line(fmt.Sprintf("  - … und %d weitere Branches mit ungepushten Commits", len(v.unsecured.Branches)-limit))
-				break
-			}
+		for _, br := range brs[:shown] {
 			if br.NoUpstream {
-				line("  - Branch " + safeText(br.Name) + ": " + commits(br.Ahead) + " in keinem Remote-Branch (kein Upstream)")
+				footer = append(footer, l.text(mcErr, "  - Branch "+safeText(br.Name)+": "+commits(br.Ahead)+" in keinem Remote-Branch (kein Upstream)"))
 			} else {
-				line("  - Branch " + safeText(br.Name) + ": " + commits(br.Ahead) + " vor dem Upstream")
+				footer = append(footer, l.text(mcErr, "  - Branch "+safeText(br.Name)+": "+commits(br.Ahead)+" vor dem Upstream"))
 			}
 		}
-		b.WriteString("\n")
+		if shown < len(brs) {
+			footer = append(footer, l.text(mcErr, fmt.Sprintf("  - … und %d weitere Branches mit ungepushten Commits", len(brs)-shown)))
+		}
 	}
-	if r.missing {
-		line("? Eintrag " + safeText(r.entry.Path) + " aus der Repo-Liste entfernen?")
-	} else {
-		line("? Ordner " + safeText(r.entry.Dir) + " löschen und " + safeText(r.entry.Path) + " aus der Repo-Liste entfernen?")
-	}
-	line("1 Entfernen · 2 Abbrechen")
-	line(hintStyle.Render("Esc: abbrechen"))
+	return append(footer, ask...), keysRemAsk
 }
 
-// resultView zeigt das Ergebnis des Entfernens.
-func (v *removeView) resultView(b *strings.Builder, line func(string), r removeRepo) {
+// resultFooter ergänzt das Ergebnis des Entfernens.
+func (v *removeView) resultFooter(l layout, footer []string, r removeRepo) ([]string, []keyHint) {
 	res := v.removed
 	switch {
 	case res.delErr != nil:
-		line(errStyle.Render("! Der Ordner ließ sich nicht löschen: " + errText(res.delErr)))
-		line("Der Eintrag bleibt in der Repo-Liste erhalten.")
+		footer = append(footer, l.textLines(mcErr, "! Der Ordner ließ sich nicht löschen: "+errText(res.delErr))...)
+		footer = append(footer, l.text(mcBase, "Der Eintrag bleibt in der Repo-Liste erhalten."))
 	case res.saveErr != nil:
 		if !r.missing {
-			line("Der Ordner wurde gelöscht.")
+			footer = append(footer, l.text(mcBase, "Der Ordner wurde gelöscht."))
 		}
-		line(errStyle.Render("! Der Eintrag ließ sich nicht aus der Repo-Liste entfernen: " + errText(res.saveErr)))
+		footer = append(footer, l.textLines(mcErr, "! Der Eintrag ließ sich nicht aus der Repo-Liste entfernen: "+errText(res.saveErr))...)
 	case r.missing:
-		line("Eintrag entfernt (der Ordner war nicht vorhanden).")
+		footer = append(footer, l.text(mcBase, "Eintrag entfernt (der Ordner war nicht vorhanden)."))
 	default:
-		line("Ordner gelöscht und Eintrag entfernt.")
+		footer = append(footer, l.text(mcBase, "Ordner gelöscht und Eintrag entfernt."))
 	}
-	b.WriteString("\n")
-	line(hintStyle.Render("Esc: zurück zur Repo-Auswahl"))
+	return footer, keysRemResult
 }

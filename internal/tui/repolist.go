@@ -11,14 +11,11 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"checkout-cli/internal/config"
 	"checkout-cli/internal/git"
 	"checkout-cli/internal/provider"
 )
-
-var errStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 
 // repoItem ist eine Zeile der Liste: ein Repo der Provider und/oder ein
 // gespeicherter Eintrag.

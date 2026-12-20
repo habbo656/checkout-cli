@@ -116,9 +116,9 @@ Erste Version: gemergte lokale Branches **eines** Repos mit einer Aktion lösche
 
 Entfernt **ein** Repo pro Durchgang: Der Ordner `<startordner>/<dir>` wird gelöscht und der Eintrag aus `repos:` genommen.
 
-1. **Repo wählen:** Die Ansicht listet alle Einträge der Repo-Liste; Einträge, deren Ordner fehlt, tragen `(nicht ausgecheckt)`. Ist die Repo-Liste leer oder ungültig, zeigt die Ansicht einen Hinweis bzw. die Fehler, und nur `Esc` wirkt.
+1. **Repo wählen:** Die Ansicht listet alle Einträge der Repo-Liste; Einträge, deren Ordner fehlt, tragen den Status `nicht ausgecheckt`. Ist die Repo-Liste leer oder ungültig, zeigt die Ansicht einen Hinweis bzw. die Fehler, und nur `Esc` wirkt.
 2. **Prüfen:** Nach `Enter` ermittelt das Tool die ungesicherte Arbeit (ohne Netzwerkzugriff, nach dem lokalen Stand der Remote-Branches): uncommittete Änderungen (auch untracked Files) und lokale Branches mit ungepushten Commits (kein Upstream und Commits, die in keinem Remote-Branch stehen, oder Commits vor dem Upstream). Stashes zählen nicht. `Esc` bricht die Prüfung ab. Lässt sie sich nicht durchführen (z. B. Ordner ohne eigenes Git-Repo), meldet die Ansicht den Grund und entfernt nichts.
-3. **Bestätigen:** Das Tool fragt immer nach: `1` entfernt, `2` oder `Esc` bricht ab. Gibt es ungesicherte Arbeit, steht darüber eine Warnung mit der Auflistung (Änderungen, Branches mit Anzahl der Commits). Fehlt der Ordner, wird nur der Listeneintrag entfernt.
+3. **Bestätigen:** Das Tool fragt immer nach: `1` entfernt, `2` oder `Esc` bricht ab. Gibt es ungesicherte Arbeit, steht darüber im Statusbereich eine rot hinterlegte Warnung mit der Auflistung (Änderungen, Branches mit Anzahl der Commits); sind es mehr Branches, als der Statusbereich fasst, wird die Liste gekürzt („… und N weitere Branches“), die Nachfrage bleibt sichtbar. Fehlt der Ordner, wird nur der Listeneintrag entfernt.
 4. **Ergebnis:** Zuerst wird der Ordner gelöscht, danach der Eintrag aus `.checkout-cli/config.yaml` genommen. Scheitert das Löschen, bleibt der Eintrag erhalten und die Ansicht meldet den Fehler.
 
 | Taste | Wirkung |
@@ -127,6 +127,8 @@ Entfernt **ein** Repo pro Durchgang: Der Ordner `<startordner>/<dir>` wird gelö
 | `Enter` | Repo wählen |
 | `1` / `2` | In der Nachfrage: entfernen / abbrechen |
 | `Esc` | Einen Schritt zurück: Nachfrage oder Ergebnis → Repo-Auswahl → Hauptmenü |
+
+**Layout:** Die Ansicht nutzt das Midnight-Commander-Layout (siehe Hauptmenü): Tabelle mit den Spalten *Repo*, *Provider* und *Status* (`ausgecheckt` / `nicht ausgecheckt`), die Zeile unter dem Cursor ist ein farbiger Balken. Die Tabelle bleibt in allen Schritten sichtbar, der Cursor steht auf dem gewählten Repo. Unter der Tabelle steht der Statusbereich: Repo-Auswahl-Hinweis, Prüfung, Warnung und Nachfrage bzw. Ergebnis. Die Tastenleiste unten zeigt die gerade gültigen Tasten (Auswahl: `↑↓/jk bewegen`, `Enter Repo entfernen`, `Esc zurück`; Nachfrage: `1 Entfernen`, `2 Abbrechen`, `Esc Abbrechen`). Die Bedienung ist unverändert.
 
 ## Konfiguration
 

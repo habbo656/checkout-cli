@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -8,6 +9,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 
 	"checkout-cli/internal/config"
 )
@@ -60,11 +63,11 @@ func TestRemoveCleanRepo(t *testing.T) {
 	f.clone(t, "b")
 
 	m := f.openRemove(t)
-	if !strings.Contains(m.View(), "Repo wählen (2 in der Repo-Liste)") || !strings.Contains(m.View(), "grp/a") {
+	if !strings.Contains(flat(m.View()), "Repo wählen (2 in der Repo-Liste)") || !strings.Contains(m.View(), "grp/a") {
 		t.Fatalf("Repo-Auswahl erwartet:\n%s", m.View())
 	}
 	m, _ = send(t, m, keyEnter)
-	view := m.View()
+	view := flat(m.View())
 	if remv(m).phase != remConfirm || !strings.Contains(view, "? Ordner a löschen und grp/a aus der Repo-Liste entfernen?") || strings.Contains(view, "Warnung") {
 		t.Fatalf("Nachfrage ohne Warnung erwartet:\n%s", view)
 	}
@@ -81,7 +84,7 @@ func TestRemoveCleanRepo(t *testing.T) {
 	if got := listDirs(t, f.cfg.WorkDir); got != "b" {
 		t.Errorf("Repo-Liste = %q, erwartet \"b\"", got)
 	}
-	if !strings.Contains(m.View(), "Ordner gelöscht und Eintrag entfernt.") {
+	if !strings.Contains(flat(m.View()), "Ordner gelöscht und Eintrag entfernt.") {
 		t.Errorf("Ergebnis erwartet:\n%s", m.View())
 	}
 	// Zurück zur Auswahl: der Eintrag ist weg.
@@ -106,13 +109,13 @@ func TestRemoveWarnsAboutUnsecuredWork(t *testing.T) {
 	writeTestFile(t, clone, "neu.txt", "neu\n")
 
 	m, _ := send(t, f.openRemove(t), keyEnter)
-	view := m.View()
+	view := flat(m.View())
 	for _, want := range []string{
 		"! Warnung: Ungesicherte Arbeit geht beim Entfernen verloren!",
 		"uncommittete Änderungen",
 		"Branch feature/x: 1 Commit in keinem Remote-Branch (kein Upstream)",
 		"Branch main: 1 Commit vor dem Upstream",
-		"1 Entfernen · 2 Abbrechen",
+		"1 Entfernen 2 Abbrechen",
 	} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Nachfrage enthält %q nicht:\n%s", want, view)
@@ -145,14 +148,14 @@ func TestRemoveMissingFolderRemovesOnlyEntry(t *testing.T) {
 	f.clone(t, "da")
 
 	m := f.openRemove(t)
-	if !strings.Contains(m.View(), "grp/da") || !strings.Contains(m.View(), "grp/fehlt  (nicht ausgecheckt)") {
+	if !strings.Contains(m.View(), "grp/da") || !strings.Contains(flat(m.View()), "grp/fehlt p nicht ausgecheckt") {
 		t.Fatalf("Markierung erwartet:\n%s", m.View())
 	}
 	m, _ = send(t, m, keyEnter) // der erste Eintrag ist „fehlt“
 	if remv(m).repos[remv(m).repo].entry.Dir != "fehlt" {
 		t.Fatalf("erster Eintrag sollte fehlt sein: %+v", remv(m).repos)
 	}
-	view := m.View()
+	view := flat(m.View())
 	if remv(m).phase != remConfirm || !strings.Contains(view, "ist nicht vorhanden") || !strings.Contains(view, "? Eintrag grp/fehlt aus der Repo-Liste entfernen?") {
 		t.Fatalf("Nachfrage für fehlenden Ordner erwartet:\n%s", view)
 	}
@@ -163,7 +166,7 @@ func TestRemoveMissingFolderRemovesOnlyEntry(t *testing.T) {
 	if !exists(filepath.Join(f.cfg.WorkDir, "da")) {
 		t.Error("anderer Ordner darf nicht berührt werden")
 	}
-	if !strings.Contains(m.View(), "Eintrag entfernt (der Ordner war nicht vorhanden).") {
+	if !strings.Contains(flat(m.View()), "Eintrag entfernt (der Ordner war nicht vorhanden).") {
 		t.Errorf("Ergebnis erwartet:\n%s", m.View())
 	}
 }
@@ -187,7 +190,7 @@ func TestRemoveDeleteErrorKeepsEntry(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(clone, 0o755) })
 	m, _ = send(t, m, runes("1"))
 
-	if !strings.Contains(m.View(), "! Der Ordner ließ sich nicht löschen:") || !strings.Contains(m.View(), "Der Eintrag bleibt in der Repo-Liste erhalten.") {
+	if !strings.Contains(flat(m.View()), "! Der Ordner ließ sich nicht löschen:") || !strings.Contains(flat(m.View()), "Der Eintrag bleibt in der Repo-Liste erhalten.") {
 		t.Errorf("Fehlermeldung erwartet:\n%s", m.View())
 	}
 	if got := listDirs(t, f.cfg.WorkDir); got != "r" {
@@ -210,7 +213,7 @@ func TestRemoveFolderWithoutGitIsNotDeleted(t *testing.T) {
 	writeTestFile(t, dir, "wichtig.txt", "daten\n")
 
 	m, _ := send(t, f.openRemove(t), keyEnter)
-	view := m.View()
+	view := flat(m.View())
 	for _, want := range []string{"! Ungesicherte Arbeit lässt sich nicht prüfen: der Ordner ist kein Git-Repo", "Das Repo wird nicht entfernt."} {
 		if !strings.Contains(view, want) {
 			t.Errorf("View enthält %q nicht:\n%s", want, view)
@@ -250,7 +253,7 @@ func TestRemoveEscWhileCheckingIgnoresLateResult(t *testing.T) {
 func TestRemoveEmptyAndInvalidList(t *testing.T) {
 	f := newCheckoutFixture(t)
 	m := f.openRemove(t)
-	if !strings.Contains(m.View(), "Die Repo-Liste ist leer.") {
+	if !strings.Contains(flat(m.View()), "Die Repo-Liste ist leer.") {
 		t.Errorf("Hinweis erwartet:\n%s", m.View())
 	}
 	if m, _ = send(t, m, keyEnter); !inSubview(m) || remv(m).phase != remRepos {
@@ -269,7 +272,7 @@ func TestRemoveEmptyAndInvalidList(t *testing.T) {
 		t.Fatal(err)
 	}
 	m = f.openRemove(t)
-	if !strings.Contains(m.View(), "Die Repo-Liste lässt sich nicht lesen") {
+	if !strings.Contains(flat(m.View()), "Die Repo-Liste lässt sich nicht lesen") {
 		t.Errorf("Fehler erwartet:\n%s", m.View())
 	}
 	if m, _ = send(t, m, keyEnter); !inSubview(m) {
@@ -277,5 +280,162 @@ func TestRemoveEmptyAndInvalidList(t *testing.T) {
 	}
 	if m, _ = send(t, m, keyEsc); inSubview(m) {
 		t.Error("Esc soll zurückführen")
+	}
+}
+
+// unsecuredClone legt einen Klon mit uncommitteten Änderungen und n Branches
+// ohne Upstream (je ein Commit) an.
+func (f *checkoutFixture) unsecuredClone(t *testing.T, name string, n int) {
+	t.Helper()
+	clone := f.clone(t, name)
+	for i := 0; i < n; i++ {
+		gitIn(t, clone, "checkout", "--no-track", "-b", fmt.Sprintf("feature/f%02d", i), "origin/main")
+		writeTestFile(t, clone, "x.txt", fmt.Sprintf("%d\n", i))
+		gitIn(t, clone, "add", ".")
+		gitIn(t, clone, "commit", "-m", "x")
+	}
+	writeTestFile(t, clone, "neu.txt", "neu\n")
+}
+
+// Jeder Schritt der Ansicht füllt das Terminal genau (Breite × Höhe).
+func TestRemoveLayoutFillsTerminal(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "sauber")
+	f.remote(t, "ungesichert")
+	f.remote(t, "fehlt")
+	f.clone(t, "sauber")
+	f.unsecuredClone(t, "ungesichert", 3)
+
+	for _, size := range [][2]int{{80, 24}, {120, 40}, {200, 60}} {
+		w, h := size[0], size[1]
+		m := f.openRemove(t)
+		m, _ = send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
+		checkSize(t, m.View(), w, h) // Auswahl
+		for i := 0; i < 3; i++ {     // sauber, ungesichert, fehlt
+			if i > 0 {
+				m, _ = send(t, m, keyDown)
+			}
+			var cmd tea.Cmd
+			m, cmd = m.Update(keyEnter)
+			if remv(m).phase == remChecking {
+				checkSize(t, m.View(), w, h) // Prüfung läuft
+				m, _ = send(t, m, cmd())
+			}
+			if remv(m).phase != remConfirm {
+				t.Fatalf("Nachfrage erwartet:\n%s", m.View())
+			}
+			checkSize(t, m.View(), w, h)
+			m, _ = send(t, m, keyEsc)
+		}
+	}
+
+	// Ergebnis, leere Liste, Fehleransicht.
+	m := f.openRemove(t)
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	m, _ = send(t, m, keyEnter)
+	m, _ = send(t, m, runes("1"))
+	checkSize(t, m.View(), 80, 24)
+	m, _ = send(t, m, keyEsc)
+	checkSize(t, m.View(), 80, 24)
+
+	e := newCheckoutFixture(t)
+	m = e.openRemove(t)
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	checkSize(t, m.View(), 80, 24)
+}
+
+// Auch bei vielen Branches bleiben Warnung, Nachfrage und Tastenleiste
+// sichtbar; die Branch-Liste wird gekürzt.
+func TestRemoveWarningStaysVisibleWithManyBranches(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	f.unsecuredClone(t, "r", 20)
+
+	for _, size := range [][2]int{{80, 24}, {80, 14}, {120, 40}} {
+		w, h := size[0], size[1]
+		m := f.openRemove(t)
+		m, _ = send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
+		m, _ = send(t, m, keyEnter)
+		view := m.View()
+		checkSize(t, view, w, h)
+		flatView := flat(view)
+		for _, want := range []string{
+			"! Warnung: Ungesicherte Arbeit geht beim Entfernen verloren!",
+			"uncommittete Änderungen",
+			"? Ordner r löschen und grp/r aus der Repo-Liste entfernen?",
+			"1 Entfernen 2 Abbrechen",
+		} {
+			if !strings.Contains(flatView, want) {
+				t.Errorf("%dx%d: %q fehlt:\n%s", w, h, want, view)
+			}
+		}
+		shown := strings.Count(flatView, "- Branch feature/")
+		if h <= 24 && (shown >= 20 || !strings.Contains(flatView, fmt.Sprintf("… und %d weitere Branches", 20-shown))) {
+			t.Errorf("%dx%d: gekürzte Liste mit Rest erwartet (%d gezeigt):\n%s", w, h, shown, view)
+		}
+		if h == 40 && shown != 20 {
+			t.Errorf("%dx%d: alle 20 Branches erwartet, %d gezeigt", w, h, shown)
+		}
+	}
+}
+
+// Die Warnung ist rot hinterlegt, die Nachfrage gelb.
+func TestRemoveWarningIsRed(t *testing.T) {
+	orig := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI)
+	defer lipgloss.SetColorProfile(orig)
+
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	f.unsecuredClone(t, "r", 1)
+	m, _ := send(t, f.openRemove(t), keyEnter)
+	for _, want := range []string{"Warnung", "uncommittete Änderungen", "Branch feature/f00"} {
+		var line string
+		for _, l := range strings.Split(m.View(), "\n") {
+			if strings.Contains(l, want) {
+				line = l
+			}
+		}
+		if !strings.Contains(line, ";41m") {
+			t.Errorf("Zeile mit %q sollte rot hinterlegt sein: %q", want, line)
+		}
+	}
+}
+
+// Die Tastenleisten der Ansicht passen bei 80 Spalten vollständig.
+func TestRemoveKeyBarsFitIn80Columns(t *testing.T) {
+	l := newLayout(80, 24)
+	for name, keys := range map[string][]keyHint{
+		"Auswahl": keysRemRepos, "Prüfung": keysRemCheck, "Nachfrage": keysRemAsk, "Ergebnis": keysRemResult, "Zurück": keysRemBack,
+	} {
+		bar := l.keyBar(keys)
+		for _, k := range keys {
+			if !strings.Contains(bar, k.key+" "+k.label) {
+				t.Errorf("%s: %q fehlt in %q", name, k.key+" "+k.label, bar)
+			}
+		}
+	}
+}
+
+// Der Cursor bleibt in allen Schritten sichtbar, auch wenn der Statusbereich
+// wächst (Nachfrage mit Warnung).
+func TestRemoveCursorStaysVisible(t *testing.T) {
+	f := newCheckoutFixture(t)
+	for i := 0; i < 30; i++ {
+		f.list(t, f.entry(fmt.Sprintf("r%02d", i)))
+	}
+	m := f.openRemove(t)
+	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	for range 29 {
+		m, _ = send(t, m, keyDown)
+	}
+	m, _ = send(t, m, keyEnter) // Ordner fehlt: gleich zur Nachfrage
+	if remv(m).phase != remConfirm {
+		t.Fatalf("Nachfrage erwartet:\n%s", m.View())
+	}
+	lines := strings.Split(m.View(), "\n")
+	lh := remv(m).listHeight()
+	if table := strings.Join(lines[3:3+lh], "\n"); !strings.Contains(table, "grp/r29") {
+		t.Errorf("Cursorzeile nicht in der Tabelle:\n%s", m.View())
 	}
 }
