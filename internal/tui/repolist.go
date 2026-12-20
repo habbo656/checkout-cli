@@ -259,23 +259,23 @@ func (v *repoListView) current() int {
 	return -1
 }
 
-// errBlock liefert die Fehlerzeilen der Provider, auf die Breite umbrochen.
-func (v *repoListView) errBlock() []string {
+// Zeilen des Statusbereichs unter der Tabelle ohne Provider-Fehler: Zähler,
+// Suche/Filter bzw. Namensrückfrage, Meldung bzw. Nachfrage.
+const repoStatusLines = 3
+
+// errLines liefert die Fehlerzeilen der Provider, auf die Breite umbrochen.
+func (v *repoListView) errLines(l layout) []string {
 	var out []string
 	for _, e := range v.provErrs {
-		text := "! " + safeText(strings.ReplaceAll(e.Error(), "\n", " "))
-		out = append(out, strings.Split(errStyle.Width(v.width).Render(text), "\n")...)
+		out = append(out, l.textLines(mcErr, "! "+safeText(strings.ReplaceAll(e.Error(), "\n", " ")))...)
 	}
 	return out
 }
 
-// listHeight ist die Zahl der Listenzeilen, die auf den Bildschirm passen.
+// listHeight ist die Zahl der Tabellenzeilen, die auf den Bildschirm passen.
 func (v *repoListView) listHeight() int {
-	h := v.height - 8 - len(v.errBlock())
-	if h < 3 {
-		h = 3
-	}
-	return h
+	l := newLayout(v.width, v.height)
+	return l.tableRows(repoStatusLines + len(v.errLines(l)))
 }
 
 func (v *repoListView) scroll() {
@@ -530,27 +530,55 @@ func (v *repoListView) save() bool {
 	return true
 }
 
+// Tastenleisten der Ansicht. Die Liste braucht mehr Tasten, als bei 80 Spalten
+// Platz haben; A und F stehen deshalb im Statusbereich.
+var (
+	keysRepoBack   = []keyHint{{"Esc", "zurück"}}
+	keysRepoLoad   = []keyHint{{"Esc", "abbrechen und zurück"}}
+	keysRepoList   = []keyHint{{"↑↓", "bewegen"}, {"Leertaste", "an/ab"}, {"a/n", "alle an/ab"}, {"/", "Suche"}, {"s", "speichern"}, {"Esc", "zurück"}}
+	keysRepoSearch = []keyHint{{"Enter", "Filter übernehmen"}, {"Esc", "Suche leeren und schließen"}}
+	keysRepoRename = []keyHint{{"Enter", "Name übernehmen und anhaken"}, {"Esc", "abbrechen, Repo wird nicht angehakt"}}
+	keysRepoLeave  = []keyHint{{"s", "speichern"}, {"v", "verwerfen"}, {"Esc", "abbrechen"}}
+)
+
 func (v *repoListView) View() string {
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("Repo-Liste pflegen") + "\n")
-	line := func(s string) { b.WriteString(lipgloss.NewStyle().MaxWidth(v.width).Render(s) + "\n") }
+	const title = "Repo-Liste pflegen"
+	l := newLayout(v.width, v.height)
 
 	if v.blocked != nil {
-		b.WriteString("\n")
-		// Ohne Kürzen: Das Terminal bricht lange Zeilen um.
-		b.WriteString(errStyle.Render("Die Repo-Liste lässt sich nicht lesen:") + "\n")
-		for _, l := range strings.Split(v.blocked.Error(), "\n") {
-			b.WriteString("  " + safeText(l) + "\n")
+		body := []string{"", l.text(mcErr, "Die Repo-Liste lässt sich nicht lesen:")}
+		for _, s := range strings.Split(v.blocked.Error(), "\n") {
+			body = append(body, l.textLines(mcBase, "  "+safeText(s))...)
 		}
-		b.WriteString("\n" + hintStyle.Render("Config-Datei korrigieren und neu öffnen. Esc: zurück") + "\n")
-		return b.String()
+		body = append(body, "", l.text(mcDim, "Config-Datei korrigieren und neu öffnen."))
+		return l.render(title, body, keysRepoBack)
 	}
 	if v.loading {
-		b.WriteString("\n")
-		line("Provider-Abfrage lädt…")
-		b.WriteString("\n")
-		line(hintStyle.Render("Esc: abbrechen und zurück"))
-		return b.String()
+		return l.render(title, []string{"", l.text(mcBase, "Provider-Abfrage lädt…")}, keysRepoLoad)
+	}
+
+	rows := make([]tableRow, len(v.vis))
+	for pos, i := range v.vis {
+		it := v.items[i]
+		box := "[ ]"
+		if it.checked {
+			box = "[x]"
+		}
+		var notes []string
+		for _, m := range []struct {
+			on   bool
+			text string
+		}{{it.archived, "archiviert"}, {it.fork, "Fork"}, {it.empty, "leer"}, {it.missing, "nicht gefunden"}} {
+			if m.on {
+				notes = append(notes, m.text)
+			}
+		}
+		rows[pos] = tableRow{cells: []string{box, safeText(it.entry.Path), safeText(it.label), strings.Join(notes, ", ")}}
+	}
+	cursor := v.cursor
+	if len(rows) == 0 {
+		rows = []tableRow{{cells: []string{"", "(keine Treffer)"}, dim: true}}
+		cursor = -1
 	}
 
 	checked := 0
@@ -563,85 +591,41 @@ func (v *repoListView) View() string {
 	if v.dirty() {
 		status += " · ungespeicherte Änderungen"
 	}
-	line(hintStyle.Render(status))
-	for _, l := range v.errBlock() {
-		b.WriteString(l + "\n")
-	}
-	b.WriteString("\n")
-
-	lh := v.listHeight()
-	end := v.offset + lh
-	if end > len(v.vis) {
-		end = len(v.vis)
-	}
-	rows := 0
-	for pos := v.offset; pos < end; pos++ {
-		it := v.items[v.vis[pos]]
-		box := "[ ]"
-		if it.checked {
-			box = "[x]"
-		}
-		row := box + " " + safeText(it.label) + "  " + safeText(it.entry.Path)
-		for _, m := range []struct {
-			on   bool
-			text string
-		}{{it.archived, "[archiviert]"}, {it.fork, "[Fork]"}, {it.empty, "[leer]"}, {it.missing, "[nicht gefunden]"}} {
-			if m.on {
-				row += " " + m.text
-			}
-		}
-		if pos == v.cursor {
-			line(selectedStyle.Render("> " + row))
-		} else {
-			line("  " + row)
-		}
-		rows++
-	}
-	if len(v.vis) == 0 {
-		line(hintStyle.Render("  (keine Treffer)"))
-		rows++
-	}
-	for ; rows < lh; rows++ {
-		b.WriteString("\n")
-	}
-	b.WriteString("\n")
-
 	onOff := func(on bool) string {
 		if on {
 			return "an"
 		}
 		return "aus"
 	}
+	toggles := fmt.Sprintf("Archivierte (A): %s · Forks (F): %s", onOff(v.showArch), onOff(v.showFork))
+
+	footer := []string{l.text(mcDim, status), "", ""}
+	keys := keysRepoList
 	switch {
 	case v.rename != nil:
-		line("Anderer Verzeichnisname für " + safeText(v.items[v.rename.idx].entry.Path) + ": " + safeText(v.rename.input) + "█")
+		footer[1] = l.text(mcBase, "Anderer Verzeichnisname für "+safeText(v.items[v.rename.idx].entry.Path)+": "+safeText(v.rename.input)+"█")
+		footer[2] = l.text(mcErr, safeText(v.rename.reason))
+		keys = keysRepoRename
 	case v.searching:
-		line("Suche: " + safeText(v.filter) + "█")
+		footer[1] = l.text(mcBase, "Suche: "+safeText(v.filter)+"█")
+		keys = keysRepoSearch
 	case v.filter != "":
-		line(hintStyle.Render(fmt.Sprintf("Filter: „%s“ · archivierte: %s · Forks: %s", safeText(v.filter), onOff(v.showArch), onOff(v.showFork))))
+		footer[1] = l.text(mcDim, fmt.Sprintf("Filter: „%s“ · %s", safeText(v.filter), toggles))
 	default:
-		line(hintStyle.Render(fmt.Sprintf("Archivierte: %s · Forks: %s", onOff(v.showArch), onOff(v.showFork))))
+		footer[1] = l.text(mcDim, toggles)
 	}
 	switch {
 	case v.confirm:
-		line(selectedStyle.Render("Ungespeicherte Änderungen: s speichern · v verwerfen · Esc abbrechen"))
-		line("")
-	case v.rename != nil:
-		line(errStyle.Render(v.rename.reason))
+		footer[2] = l.text(mcWarn, "? Ungespeicherte Änderungen: speichern oder verwerfen?")
+		keys = keysRepoLeave
+	case v.rename != nil: // die Zeile zeigt schon den Ablehnungsgrund
 	case v.msg != "" && v.msgErr:
-		line(errStyle.Render(v.msg))
+		footer[2] = l.text(mcErr, v.msg)
 	case v.msg != "":
-		line(v.msg)
-	default:
-		line("")
+		footer[2] = l.text(mcBase, v.msg)
 	}
-	if v.rename != nil {
-		line(hintStyle.Render("Enter: Name übernehmen und anhaken · Esc: abbrechen, Repo wird nicht angehakt"))
-	} else if v.searching {
-		line(hintStyle.Render("Enter: Filter übernehmen · Esc: Suche leeren und schließen"))
-	} else if !v.confirm {
-		line(hintStyle.Render("↑/↓ j/k: bewegen · Leertaste: an/ab · a/n: alle sichtbaren an/ab"))
-		line(hintStyle.Render("/: Suche · A: Archivierte · F: Forks · s: speichern · Esc: zurück"))
-	}
-	return b.String()
+	footer = append(footer, v.errLines(l)...)
+
+	cols := []string{"Auswahl", "Repo", "Provider", "Hinweis"}
+	return l.renderTable(title, tableSpec{cols, rows, cursor, v.offset}, footer, keys)
 }

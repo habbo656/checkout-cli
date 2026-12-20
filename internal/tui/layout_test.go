@@ -218,3 +218,19 @@ func TestBranchesKeyBarsFitIn80Columns(t *testing.T) {
 		}
 	}
 }
+
+func TestLayoutTextLinesWraps(t *testing.T) {
+	l := newLayout(40, 24)
+	lines := l.textLines(mcBase, "! "+strings.Repeat("lang ", 20))
+	if len(lines) < 3 {
+		t.Fatalf("Umbruch erwartet: %q", lines)
+	}
+	for _, s := range lines {
+		if got := lipgloss.Width(s); got != l.inner() {
+			t.Errorf("Zeile %q ist %d Zellen breit, erwartet %d", s, got, l.inner())
+		}
+	}
+	if got := l.textLines(mcBase, ""); len(got) != 1 {
+		t.Errorf("leerer Text: eine Zeile erwartet, %d", len(got))
+	}
+}

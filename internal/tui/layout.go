@@ -80,6 +80,16 @@ func (l layout) text(st lipgloss.Style, s string) string {
 	return st.Render(fitPlain(" "+s, l.inner()))
 }
 
+// textLines bricht s auf die Breite des Rahmens um und liefert eine Textzeile
+// (wie text) pro Umbruch.
+func (l layout) textLines(st lipgloss.Style, s string) []string {
+	var out []string
+	for _, line := range strings.Split(ansi.Wrap(s, l.inner()-1, ""), "\n") {
+		out = append(out, l.text(st, line))
+	}
+	return out
+}
+
 // tableSpec beschreibt eine Tabelle: Spaltenköpfe, alle Zeilen, die Zeile unter
 // dem Cursor (Auswahlbalken) und die erste sichtbare Zeile.
 type tableSpec struct {
