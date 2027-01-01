@@ -54,7 +54,7 @@ expect() { # expect <merged|pr|held> <name> <command that changes the repo...>
     ISSUE=1 BRANCH=factory/issue-1 CHECKS=success VERIFIED_MAIN="$(git rev-parse main)" \
     IN="$tmp/in" RUN_URL=https://github.com/owner/repo/actions/runs/42 "$here/land.sh" >"$tmp/land.log" 2>&1; then
     got="an error"
-  elif grep -q '^pr merge ' "$tmp/gh.log"; then
+  elif grep -q '^pr merge .*--admin' "$tmp/gh.log"; then
     got=merged
   elif ! grep -q -- '--add-label ready-for-human' "$tmp/gh.log"; then
     got="no label"
