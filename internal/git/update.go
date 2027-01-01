@@ -23,6 +23,14 @@ var ErrNoDefaultBranch = errors.New("default branch unknown (origin/HEAD is miss
 // default branch and nothing to pull.
 var ErrEmptyRemote = errors.New("the remote has no branches")
 
+// ErrNoUpstream reports that the current branch has no upstream: there is
+// nothing to pull.
+var ErrNoUpstream = errors.New("branch has no upstream")
+
+// ErrUpstreamGone reports that the remote does not have the upstream branch of
+// the current branch (any more): there is nothing to pull.
+var ErrUpstreamGone = errors.New("upstream branch is gone")
+
 // ErrConflict reports a conflict during `pull --rebase` or `stash pop`. The
 // conflict state stays in the repo; the error also wraps git's *ExitError (if
 // git failed), whose Details return the text from git.
@@ -254,11 +262,20 @@ func (r *Runner) DiscardConflict(ctx context.Context, dir string) error {
 // ErrConflict and the conflict state stays in the repo; the tool does not abort
 // the rebase.
 //
+// If the current branch has no upstream, the error is ErrNoUpstream and git
+// pull is not called. If the remote does not have the upstream branch, git
+// changes nothing in the branch and the working directory, and the error is
+// ErrUpstreamGone.
+//
 // If ctx ends while git is running and git leaves something behind, the error
 // is ErrPullStopped (with unresolved files also ErrConflict) instead of the
 // context error; nothing is repaired.
 func (r *Runner) Pull(ctx context.Context, dir string, tr Transport, cred Credential) error {
 	global, env, err := cred.httpsAuth(tr)
+	if err != nil {
+		return err
+	}
+	up, err := r.upstream(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -281,7 +298,77 @@ func (r *Runner) Pull(ctx context.Context, dir string, tr Transport, cred Creden
 		}
 		return r.stoppedPull(context.WithoutCancel(ctx), dir, before, err)
 	}
-	return r.asConflict(ctx, dir, err)
+	err = r.asConflict(ctx, dir, err)
+	var ee *ExitError
+	if !errors.As(err, &ee) || errors.Is(err, ErrConflict) || up.remote == "" || up.remote == "." {
+		return err
+	}
+	// Only now, so that a pull that works does not need another connection.
+	res, lsErr := r.Run(ctx, Command{
+		Dir:        dir,
+		GlobalArgs: global,
+		Subcommand: "ls-remote",
+		Args:       append([]string{"--", up.remote}, up.merge...),
+		Transport:  tr,
+		Env:        env,
+	})
+	switch {
+	case ctx.Err() != nil && lsErr != nil:
+		return lsErr
+	case lsErr == nil && !up.in(res.Stdout):
+		return ErrUpstreamGone
+	}
+	return err
+}
+
+// upstream is what the current branch follows. The zero value stands for a
+// detached HEAD.
+type upstream struct {
+	remote string   // name or URL; "." for a local branch
+	merge  []string // refs in the remote, usually one (refs/heads/<branch>)
+}
+
+// upstream reads the upstream of the current branch from the config, without
+// network access. Like git pull, it needs both the remote and the ref; if one
+// is missing, the error is ErrNoUpstream.
+func (r *Runner) upstream(ctx context.Context, dir string) (upstream, error) {
+	branch, err := r.CurrentBranch(ctx, dir)
+	if errors.Is(err, ErrDetachedHEAD) {
+		return upstream{}, nil
+	}
+	if err != nil {
+		return upstream{}, err
+	}
+	var values [2][]string
+	for i, name := range []string{"remote", "merge"} {
+		res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "config", Args: []string{"--get-all", "branch." + branch + "." + name}})
+		var ee *ExitError
+		if errors.As(err, &ee) && ee.ExitCode == 1 {
+			return upstream{}, ErrNoUpstream
+		}
+		if err != nil {
+			return upstream{}, err
+		}
+		// A remote can be a path with spaces.
+		values[i] = strings.Split(strings.TrimSpace(res.Stdout), "\n")
+	}
+	// As in git, the last remote wins.
+	return upstream{remote: values[0][len(values[0])-1], merge: values[1]}, nil
+}
+
+// in reports whether refs, the output of ls-remote, contains one of the refs
+// the branch follows. ls-remote also lists refs that only end with the name.
+func (u upstream) in(refs string) bool {
+	for line := range strings.Lines(refs) {
+		_, ref, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		for _, m := range u.merge {
+			// git also accepts short names in the config.
+			if ref == m || ref == "refs/"+m || ref == "refs/heads/"+m || ref == "refs/tags/"+m {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // pullState is what an unfinished pull can leave behind in a repo.
