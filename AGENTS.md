@@ -3,7 +3,7 @@
 ## Working agreements
 
 - Don't make assumptions. Ask the user when something is unclear.
-- Write all documentation and issues in English.
+- Write all documentation, code comments, test names and issues in English.
 - All user-facing text in the TUI is English, no German.
 - Run `scripts/check.sh` before you commit. CI and the factory run the same script.
 
