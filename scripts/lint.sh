@@ -27,7 +27,7 @@ install_shellcheck() {
 }
 install_shellcheck || exit 1
 
-lint_scripts() { git ls-files -z '*.sh' | xargs -0 "$tmp/shellcheck"; }
+lint_scripts() { git ls-files -z --cached --others --exclude-standard '*.sh' | xargs -0 "$tmp/shellcheck"; }
 
 failed=0
 run() { # run <name> <command...>

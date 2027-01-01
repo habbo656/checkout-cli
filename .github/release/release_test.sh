@@ -50,6 +50,7 @@ export GIT_CONFIG_GLOBAL="$tmp/gitconfig" GIT_CONFIG_NOSYSTEM=1 TITLES="$tmp/tit
 git config --global user.name test
 git config --global user.email test@example.com
 mkdir "$tmp/bin" "$tmp/repo"
+# shellcheck disable=SC2016 # for the stub to expand
 printf '#!/usr/bin/env bash\ncat "$TITLES"\n' >"$tmp/bin/gh"
 chmod +x "$tmp/bin/gh"
 cd "$tmp/repo"
