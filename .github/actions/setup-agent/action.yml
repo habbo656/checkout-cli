@@ -6,6 +6,7 @@ runs:
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.mod
+        cache: false # a job that runs an agent must not write a cache that other runs use
     - shell: bash
       env:
         CLAUDE_VERSION: 2.1.358
@@ -23,13 +24,8 @@ runs:
         mkdir -p "$RUNNER_TEMP/out"
         echo "FACTORY_OUT=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
 
-        # The agent runs as this user, see .github/factory/sandbox.sh. It starts with a copy of Go's
-        # caches, so that nothing it writes ends up in the cache that other runs use.
+        # The agent runs as this user, see .github/factory/sandbox.sh.
         sudo useradd --create-home agent
-        sudo mkdir -p /home/agent/go/pkg /home/agent/.cache
-        modules=$(go env GOMODCACHE) builds=$(go env GOCACHE)
-        [ ! -d "$modules" ] || sudo cp -r "$modules" /home/agent/go/pkg/mod
-        [ ! -d "$builds" ] || sudo cp -r "$builds" /home/agent/.cache/go-build
         sudo git config --file /home/agent/.gitconfig user.name "claude[bot]"
         sudo git config --file /home/agent/.gitconfig user.email "209825114+claude[bot]@users.noreply.github.com"
         sudo chown -R agent:agent /home/agent
