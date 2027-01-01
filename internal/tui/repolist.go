@@ -24,8 +24,9 @@ type repoItem struct {
 	entry config.Repo
 	// The repo's flags at the provider.
 	archived, fork, empty bool
-	// missing: a missing entry, that is, a saved entry that its provider no
-	// longer offers.
+	// missing: a saved entry that was not found (or no longer found) at its
+	// provider. Also set if the provider is not in the config, but not if
+	// loading the provider failed.
 	missing bool
 	checked bool
 	// label is the display label of the provider (Info.Label).
@@ -64,7 +65,7 @@ type repoListView struct {
 	loading   bool
 	provErrs  []error // loading errors per provider
 	items     []repoItem
-	baseline  map[string]bool // saved selection, for "unsaved changes"
+	baseline  map[string]bool // keys of the saved entries, for "unsaved changes"
 	vis       []int           // indices of the visible items
 	cursor    int             // position in vis
 	offset    int             // first position shown in vis
