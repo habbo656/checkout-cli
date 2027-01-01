@@ -54,6 +54,7 @@ Issues run one at a time, in the order they were labelled, so that each builds o
 2. Allow workflows to open pull requests (Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests").
 
 3. Install the [Claude GitHub App](https://github.com/apps/claude) for this repo, so that `claude[bot]` is the author of the pull requests.
+4. If a ruleset for `main` requires approvals, add the Claude app to its bypass list (Settings > Rules > Rulesets). `land` merges with `--admin`. Without the bypass, or when it falls back to the workflow token, the pull request stays open for you.
 
 Runs use the Actions minutes of the account, because the repo is private.
 
