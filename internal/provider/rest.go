@@ -12,22 +12,22 @@ import (
 	"time"
 )
 
-// Gemeinsame Hilfen der REST-Provider (GitHub, GitLab).
+// Shared helpers of the REST providers (GitHub, GitLab).
 
-// httpTimeout begrenzt jede einzelne Anfrage des Standard-HTTP-Clients.
+// httpTimeout limits each single request of the default HTTP client.
 const httpTimeout = 30 * time.Second
 
-// restClient ist der HTTP-Zugang eines Providers zu seiner API.
+// restClient is a provider's HTTP access to its API.
 type restClient struct {
 	Settings
 	client *http.Client
-	// setHeaders setzt Authentifizierung und Standardheader einer Anfrage.
+	// setHeaders sets the authentication and default headers of a request.
 	setHeaders func(http.Header, string)
 }
 
-// newRESTClient baut den Client. Redirects werden nie verfolgt (auch nicht
-// beim übergebenen Client, von dem eine Kopie verwendet wird): Ein 3xx ist ein
-// Fehler, und der Token geht nirgendwohin außer an die API-URL.
+// newRESTClient builds the client. Redirects are never followed (not even with
+// the client passed in, of which a copy is used): a 3xx is an error, and the
+// token goes nowhere but to the API URL.
 func newRESTClient(s Settings, setHeaders func(h http.Header, token string)) *restClient {
 	c := &http.Client{Timeout: httpTimeout}
 	if s.HTTPClient != nil {
@@ -38,7 +38,7 @@ func newRESTClient(s Settings, setHeaders func(h http.Header, token string)) *re
 	return &restClient{Settings: s, client: c, setHeaders: setHeaders}
 }
 
-// get führt eine Anfrage aus. Bei Status != 200 wird der Body nicht gelesen.
+// get sends a request. If the status is != 200, the body is not read.
 func (c *restClient) get(ctx context.Context, u string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -57,8 +57,8 @@ func (c *restClient) get(ctx context.Context, u string) (*http.Response, error) 
 	return resp, nil
 }
 
-// listPages lädt alle Seiten ab first (Pagination über den Link-Header) und
-// wandelt jedes Element mit conv in ein Repo.
+// listPages loads all pages starting at first (pagination through the Link
+// header) and converts each element into a Repo with conv.
 func listPages[T any](ctx context.Context, c *restClient, first string, conv func(T) Repo) ([]Repo, error) {
 	api, err := url.Parse(c.APIURL)
 	if err != nil {
@@ -73,7 +73,7 @@ func listPages[T any](ctx context.Context, c *restClient, first string, conv fun
 		body, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if err != nil {
-			// Lesefehler (auch Abbruch) wie Transportfehler behandeln.
+			// Treat read errors (including an abort) like transport errors.
 			return nil, NewNetworkError(c.Label, err)
 		}
 		var page []T
@@ -91,10 +91,9 @@ func listPages[T any](ctx context.Context, c *restClient, first string, conv fun
 	return out, nil
 }
 
-// collect lädt der Reihe nach alle Start-URLs und entfernt doppelte Repos
-// (gleiches Owner/Name, ohne Beachtung der Groß-/Kleinschreibung). labels[i]
-// steht bei einem Fehler vor der Meldung ("" für keinen Zusatz); bei einem
-// Fehler gibt es keine Teilergebnisse.
+// collect loads all start URLs one after the other and removes duplicate repos
+// (same owner/name, ignoring case). On an error, labels[i] comes before the
+// message ("" for no addition); on an error there are no partial results.
 func collect(firsts, labels []string, list func(first string) ([]Repo, error)) ([]Repo, error) {
 	var repos []Repo
 	seen := map[string]bool{}
@@ -122,10 +121,10 @@ var (
 	relRe  = regexp.MustCompile(`(?i)\brel\s*=\s*(?:"([^"]*)"|([^\s;,]+))`)
 )
 
-// nextLink liefert die URL des Link-Eintrags, dessen rel-Wert "next" enthält
-// ("" wenn es keinen gibt). Alle Link-Headerfelder zählen. Die URL muss zu
-// Schema und Host der API-URL passen, sonst ist es ein Fehler: Der Token darf
-// nicht an fremde Hosts gehen.
+// nextLink returns the URL of the link entry whose rel value contains "next"
+// ("" if there is none). All Link header fields count. The URL must match the
+// scheme and host of the API URL, otherwise it is an error: the token must not
+// go to other hosts.
 func nextLink(headers []string, cur, api *url.URL) (string, error) {
 	for _, m := range linkRe.FindAllStringSubmatch(strings.Join(headers, ", "), -1) {
 		rel := relRe.FindStringSubmatch(m[2])
@@ -141,8 +140,8 @@ func nextLink(headers []string, cur, api *url.URL) (string, error) {
 	return "", nil
 }
 
-// hasWord prüft, ob die durch Leerraum getrennte Liste s das Wort w enthält
-// (ohne Beachtung der Groß-/Kleinschreibung).
+// hasWord checks whether the whitespace-separated list s contains the word w
+// (ignoring case).
 func hasWord(s, w string) bool {
 	for _, f := range strings.Fields(s) {
 		if strings.EqualFold(f, w) {

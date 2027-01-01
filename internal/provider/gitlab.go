@@ -7,11 +7,11 @@ import (
 	"net/url"
 )
 
-// gitlab lädt Projekte über die GitLab-REST-API (gitlab.com und eigene Server,
-// auch unter einem Unterpfad).
+// gitlab loads projects through the GitLab REST API (gitlab.com and self-hosted
+// servers, including those under a subpath).
 type gitlab struct{ *restClient }
 
-// newGitLab erzeugt den GitLab-Provider.
+// newGitLab creates the GitLab provider.
 func newGitLab(s Settings) Provider {
 	return gitlab{newRESTClient(s, func(h http.Header, token string) {
 		h.Set("PRIVATE-TOKEN", token)
@@ -21,7 +21,7 @@ func newGitLab(s Settings) Provider {
 
 func (g gitlab) Info() Info { return g.Settings.Info }
 
-// glProject sind die benutzten Felder der API-Antwort.
+// glProject are the fields of the API response that are used.
 type glProject struct {
 	Path      string `json:"path"`
 	Namespace struct {
@@ -36,31 +36,31 @@ type glProject struct {
 		ID int `json:"id"`
 	} `json:"forked_from_project"`
 	EmptyRepo bool `json:"empty_repo"`
-	// MRDefaultTargetSelf ist nur bei Forks vorhanden (auch mit Wert false);
-	// so erkennt man einen Fork, dessen Upstream nicht einsehbar ist und bei
-	// dem forked_from_project deshalb fehlt.
+	// MRDefaultTargetSelf is only present for forks (even with the value
+	// false); this identifies a fork whose upstream is not visible and which
+	// therefore lacks forked_from_project.
 	MRDefaultTargetSelf *bool `json:"mr_default_target_self"`
 }
 
 func (p glProject) repo() Repo {
 	return Repo{
 		Name:          p.Path,
-		Owner:         p.Namespace.FullPath, // ggf. verschachtelt: gruppe/untergruppe
+		Owner:         p.Namespace.FullPath, // possibly nested: group/subgroup
 		SSHURL:        p.SSHURL,
 		HTTPSURL:      p.HTTPURL,
 		WebURL:        p.WebURL,
-		DefaultBranch: p.DefaultBranch, // bei leeren Projekten leer/null
+		DefaultBranch: p.DefaultBranch, // empty/null for empty projects
 		Archived:      p.Archived,
 		Fork:          p.ForkedFromProject != nil || p.MRDefaultTargetSelf != nil,
 		Empty:         p.EmptyRepo,
 	}
 }
 
-// ListRepos lädt die Projekte, bei denen der User Mitglied ist, bzw., wenn
-// Groups gesetzt ist, die Projekte dieser Gruppen samt Untergruppen (ohne mit der
-// Gruppe geteilte Projekte, `with_shared=false`). Doppelte
-// Projekte werden entfernt. Die Pagination folgt dem Link-Header (rel="next"),
-// den GitLab bei jeder Seitenliste sendet; X-Next-Page wird nicht gebraucht.
+// ListRepos loads the projects the user is a member of or, if Groups is set,
+// the projects of these groups including subgroups (without projects shared
+// with the group, `with_shared=false`). Duplicate projects are removed. The
+// pagination follows the Link header (rel="next"), which GitLab sends with
+// every page of a list; X-Next-Page is not needed.
 func (g gitlab) ListRepos(ctx context.Context) ([]Repo, error) {
 	var firsts, labels []string
 	if len(g.Groups) == 0 {
@@ -68,9 +68,10 @@ func (g gitlab) ListRepos(ctx context.Context) ([]Repo, error) {
 		labels = []string{""}
 	}
 	for i, group := range g.Groups {
-		// Verschachtelte Pfade ("a/b") müssen als %2F kodiert werden.
+		// Nested paths ("a/b") must be encoded as %2F.
 		firsts = append(firsts, g.APIURL+"/groups/"+url.PathEscape(group)+"/projects?include_subgroups=true&with_shared=false&per_page=100")
-		// Die Position statt des Namens, Config-Werte stehen nicht in Meldungen.
+		// The position instead of the name; config values do not appear in
+		// messages.
 		labels = append(labels, fmt.Sprintf("Group #%d in groups: ", i+1))
 	}
 	return collect(firsts, labels, func(first string) ([]Repo, error) {

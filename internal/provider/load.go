@@ -5,25 +5,24 @@ import (
 	"fmt"
 )
 
-// Result ist das Ladeergebnis eines Providers: entweder Repos oder ein Fehler.
+// Result is the result of loading one provider: either repos or an error.
 type Result struct {
 	Info  Info
 	Repos []Repo
-	// Err ist der Ladefehler; dann ist Repos nil.
+	// Err is the loading error; Repos is nil then.
 	Err error
 }
 
-// LoadAll lädt alle Provider parallel. Ein Fehler eines Providers blockiert
-// die anderen nicht. Das Ergebnis hat die Reihenfolge von providers; Repo.Provider
-// ist auf Info.Name gesetzt. Bei einem Fehler enthält Result keine
-// Teilergebnisse.
+// LoadAll loads all providers in parallel. An error in one provider does not
+// block the others. The result has the order of providers; Repo.Provider is set
+// to Info.Name. On an error, Result contains no partial results.
 //
-// Wird ctx abgebrochen, kehrt LoadAll sofort zurück: Bereits fertige Provider
-// behalten ihr Ergebnis, alle übrigen erhalten einen Fehler, der ctx.Err()
-// umhüllt (errors.Is(err, context.Canceled)). Provider sollen ctx beachten;
-// einer, der es ignoriert, läuft im Hintergrund zu Ende, sein Ergebnis wird
-// verworfen. Ein Panic in einem Provider wird als Fehler gemeldet (ohne den
-// Panic-Wert, der Geheimnisse enthalten könnte).
+// If ctx is cancelled, LoadAll returns immediately: providers that have
+// finished keep their result, all others get an error that wraps ctx.Err()
+// (errors.Is(err, context.Canceled)). Providers should respect ctx; one that
+// ignores it runs to its end in the background, and its result is dropped. A
+// panic in a provider is reported as an error (without the panic value, which
+// could contain secrets).
 func LoadAll(ctx context.Context, providers []Provider) []Result {
 	results := make([]Result, len(providers))
 	infos := make([]Info, len(providers))
@@ -35,8 +34,8 @@ func LoadAll(ctx context.Context, providers []Provider) []Result {
 	ch := make(chan indexed, len(providers))
 	remaining := 0
 	for i, p := range providers {
-		// Info() einmal vorab erfassen (mit Panic-Schutz); der Abbruchpfad
-		// ruft es nicht erneut auf.
+		// Get Info() once up front (protected against panics); the abort path
+		// does not call it again.
 		info, ok := safeInfo(p, i+1)
 		infos[i] = info
 		if !ok {
@@ -54,7 +53,7 @@ func LoadAll(ctx context.Context, providers []Provider) []Result {
 		case d := <-ch:
 			take(d)
 		case <-ctx.Done():
-			// Schon fertige Ergebnisse behalten.
+			// Keep results that are already there.
 			for drained := false; !drained; {
 				select {
 				case d := <-ch:
@@ -74,8 +73,8 @@ func LoadAll(ctx context.Context, providers []Provider) []Result {
 	return results
 }
 
-// safeInfo ruft p.Info() auf; bei einem Panic ist ok false und Info nur die
-// Position als Bezeichnung.
+// safeInfo calls p.Info(); on a panic, ok is false and Info has only the
+// position as its label.
 func safeInfo(p Provider, pos int) (info Info, ok bool) {
 	defer func() {
 		if recover() != nil {

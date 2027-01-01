@@ -11,10 +11,10 @@ import (
 	"checkout-cli/internal/git"
 )
 
-// recordingGit ist ein "git", das Argumente und Umgebung jedes Aufrufs an eine
-// Datei anhängt. `config --get core.sshCommand` meldet "nicht gesetzt";
-// `ls-remote --get-url` liefert die Umgebungsvariable TEST_ORIGIN, und HEAD ist
-// detached. Beides wird nicht aufgezeichnet, weil es kein Remote anspricht.
+// recordingGit is a "git" that appends the arguments and environment of every
+// call to a file. `config --get core.sshCommand` reports "not set"; `ls-remote
+// --get-url` returns the environment variable TEST_ORIGIN, and HEAD is
+// detached. Neither is recorded, because they do not contact a remote.
 func recordingGit(t *testing.T) (r *git.Runner, record string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -47,11 +47,11 @@ func TestCloneRepoTransportFromProtocol(t *testing.T) {
 		got := readRecord(t, record)
 		for _, want := range []string{"clone\n--\ngit@example.com:grp/foo.git\nfoo\n", "GIT_SSH_COMMAND=ssh -o BatchMode=yes"} {
 			if !strings.Contains(got, want) {
-				t.Errorf("%q fehlt in:\n%s", want, got)
+				t.Errorf("%q is missing in:\n%s", want, got)
 			}
 		}
 		if strings.Contains(got, "GIT_ALLOW_PROTOCOL") || strings.Contains(got, "CHECKOUT_CLI_TOKEN") {
-			t.Errorf("bei ssh weder https-Beschränkung noch Token erwartet:\n%s", got)
+			t.Errorf("for ssh, expected neither an https restriction nor a token:\n%s", got)
 		}
 	})
 
@@ -70,14 +70,14 @@ func TestCloneRepoTransportFromProtocol(t *testing.T) {
 			"CHECKOUT_CLI_TOKEN=synth",
 		} {
 			if !strings.Contains(got, want) {
-				t.Errorf("%q fehlt in:\n%s", want, got)
+				t.Errorf("%q is missing in:\n%s", want, got)
 			}
 		}
 		if strings.Contains(got, "GIT_SSH_COMMAND") {
-			t.Errorf("bei https keine ssh-Absicherung erwartet:\n%s", got)
+			t.Errorf("for https, expected ssh not to be secured:\n%s", got)
 		}
 		if strings.Count(got, "synth") != 1 {
-			t.Errorf("Token darf nur in der Umgebung stehen:\n%s", got)
+			t.Errorf("the token may only be in the environment:\n%s", got)
 		}
 	})
 }
@@ -86,14 +86,14 @@ func TestCloneRepoInvalidProtocolOrURL(t *testing.T) {
 	g, record := recordingGit(t)
 	repo := config.Repo{Provider: "p", Path: "a/b", Dir: "b", SSHURL: "git@example.com:a/b.git", HTTPSURL: "http://example.com/a/b.git"}
 
-	for _, protocol := range []string{"ftp", "https"} { // https-Repo-URL ist hier http
+	for _, protocol := range []string{"ftp", "https"} { // the https repo URL is http here
 		p := config.Provider{Name: "p", BaseURL: "https://example.com", Protocol: protocol}
 		if err := CloneRepo(context.Background(), g, t.TempDir(), p, repo); err == nil {
-			t.Errorf("Protokoll %q: Fehler erwartet", protocol)
+			t.Errorf("protocol %q: expected an error", protocol)
 		}
 	}
 	if _, err := os.Stat(record); err == nil {
-		t.Error("git darf nicht gestartet werden")
+		t.Error("git must not be started")
 	}
 }
 
@@ -117,7 +117,7 @@ func TestFetchPullRepoTransportFromOrigin(t *testing.T) {
 		"pull":  PullRepo,
 	}
 
-	// Das protocol des Providers ist jeweils das andere als das von origin.
+	// The provider's protocol is always the other one than that of origin.
 	for name, op := range ops {
 		t.Run(name+" ssh", func(t *testing.T) {
 			t.Setenv("TEST_ORIGIN", repo.SSHURL)
@@ -133,10 +133,10 @@ func TestFetchPullRepoTransportFromOrigin(t *testing.T) {
 			}
 			got := readRecord(t, record)
 			if !strings.Contains(got, "GIT_SSH_COMMAND=ssh -o BatchMode=yes") {
-				t.Errorf("BatchMode fehlt:\n%s", got)
+				t.Errorf("BatchMode is missing:\n%s", got)
 			}
 			if strings.Contains(got, "GIT_ALLOW_PROTOCOL") || strings.Contains(got, "CHECKOUT_CLI_TOKEN") {
-				t.Errorf("bei ssh weder https-Beschränkung noch Token erwartet:\n%s", got)
+				t.Errorf("for ssh, expected neither an https restriction nor a token:\n%s", got)
 			}
 		})
 
@@ -159,21 +159,21 @@ func TestFetchPullRepoTransportFromOrigin(t *testing.T) {
 				"CHECKOUT_CLI_TOKEN=synth",
 			} {
 				if !strings.Contains(got, want) {
-					t.Errorf("%q fehlt in:\n%s", want, got)
+					t.Errorf("%q is missing in:\n%s", want, got)
 				}
 			}
 			if strings.Contains(got, "GIT_SSH_COMMAND") {
-				t.Errorf("bei https keine ssh-Absicherung erwartet:\n%s", got)
+				t.Errorf("for https, expected ssh not to be secured:\n%s", got)
 			}
 			if strings.Count(got, "synth") != strings.Count(got, "CHECKOUT_CLI_TOKEN=synth") {
-				t.Errorf("Token darf nur in der Umgebung stehen:\n%s", got)
+				t.Errorf("the token may only be in the environment:\n%s", got)
 			}
 		})
 	}
 }
 
-// Klartext-http bleibt mit `protocol: https` verboten (ADR-0003), und mit ssh
-// bekommt ein http-origin nie den Token.
+// Plain-text http stays forbidden with `protocol: https` (ADR-0003), and with
+// ssh an http origin never gets the token.
 func TestFetchRepoHTTPOriginFollowsProtocol(t *testing.T) {
 	t.Setenv("TEST_ORIGIN", "http://example.com/grp/foo.git")
 	t.Setenv("TEST_CLONE_TOKEN", "synth")
@@ -189,7 +189,7 @@ func TestFetchRepoHTTPOriginFollowsProtocol(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := readRecord(t, record); !strings.Contains(got, want.has) || strings.Contains(got, want.hasNot) {
-			t.Errorf("%s: erwartet mit %q, ohne %q:\n%s", protocol, want.has, want.hasNot, got)
+			t.Errorf("%s: want it with %q, without %q:\n%s", protocol, want.has, want.hasNot, got)
 		}
 	}
 }
@@ -200,12 +200,12 @@ func TestFetchPullRepoInvalidProtocol(t *testing.T) {
 	p := config.Provider{Name: "p", BaseURL: "https://example.com", Protocol: "ftp"}
 
 	if err := FetchRepo(context.Background(), g, t.TempDir(), p, repo); err == nil {
-		t.Error("FetchRepo: Fehler erwartet")
+		t.Error("FetchRepo: expected an error")
 	}
 	if err := PullRepo(context.Background(), g, t.TempDir(), p, repo); err == nil {
-		t.Error("PullRepo: Fehler erwartet")
+		t.Error("PullRepo: expected an error")
 	}
 	if _, err := os.Stat(record); err == nil {
-		t.Error("git darf nicht gestartet werden")
+		t.Error("git must not be started")
 	}
 }

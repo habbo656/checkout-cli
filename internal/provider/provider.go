@@ -9,42 +9,44 @@ import (
 	"checkout-cli/internal/config"
 )
 
-// Info beschreibt einen konfigurierten Provider.
+// Info describes a configured provider.
 type Info struct {
-	// Name ist der Name aus der Config; er steht in Repo.Provider.
+	// Name is the name from the config; it is used in Repo.Provider.
 	Name string
-	// Label ist die Bezeichnung für Meldungen: der Name, wenn er harmlos ist,
-	// sonst die Position ("#N"), siehe config.Provider.Label.
+	// Label is what messages call the provider: the name if it is harmless,
+	// otherwise the position ("#N"), see config.Provider.Label.
 	Label string
-	// Protocol ist das konfigurierte Klon-Protokoll ("ssh" oder "https").
+	// Protocol is the configured clone protocol ("ssh" or "https").
 	Protocol string
 }
 
-// Provider liefert die Repositories eines Dienstes.
+// Provider returns the repositories of a configured account.
 type Provider interface {
 	Info() Info
-	// ListRepos lädt alle Repos (vollständige Pagination). Bei einem Fehler
-	// gibt es keine Teilergebnisse. ctx bricht die Anfragen ab.
+	// ListRepos loads all repos (full pagination). On an error there are no
+	// partial results. ctx cancels the requests.
 	ListRepos(ctx context.Context) ([]Repo, error)
 }
 
-// Settings sind die Angaben, aus denen eine Implementierung entsteht.
+// Settings are the details an implementation is created from.
 type Settings struct {
 	Info
-	// Type ist "github" oder "gitlab".
+	// Type is "github" or "gitlab".
 	Type string
-	// APIURL ist die aus base_url abgeleitete API-Adresse ohne "/" am Ende.
+	// APIURL is the API address derived from base_url, without a "/" at the
+	// end.
 	APIURL string
-	// Token ist der Personal Access Token aus der Umgebung. Nur für den
-	// Authorization-Header verwenden, nie ausgeben.
+	// Token is the personal access token from the environment. Use it only for
+	// the authentication header (Authorization for GitHub, PRIVATE-TOKEN for
+	// GitLab), never print it.
 	Token string
-	// Orgs (GitHub) bzw. Groups (GitLab) schränken optional ein.
+	// Orgs (GitHub) and Groups (GitLab) optionally limit the repos.
 	Orgs, Groups []string
-	// HTTPClient ist optional (Tests); nil bedeutet ein Standard-Client.
+	// HTTPClient is optional (tests); nil means a default client.
 	HTTPClient *http.Client
 }
 
-// String, GoString und LogValue geben den Token nie aus.
+// String, GoString and LogValue never print the token.
 func (s Settings) String() string {
 	return fmt.Sprintf("Settings{%s %s api=%s token=%s}", s.Label, s.Type, s.APIURL, redacted(s.Token))
 }
@@ -67,8 +69,8 @@ func redacted(token string) string {
 	return "***"
 }
 
-// FromConfig erzeugt zu jedem Provider der Config einen Provider (gleiche
-// Reihenfolge).
+// FromConfig creates a Provider for each provider in the config (in the same
+// order).
 func FromConfig(cfg *config.Config) []Provider {
 	out := make([]Provider, len(cfg.Providers))
 	for i, p := range cfg.Providers {
@@ -77,12 +79,12 @@ func FromConfig(cfg *config.Config) []Provider {
 	return out
 }
 
-// New erzeugt den Provider zu einem Config-Eintrag; pos ist seine Position
-// (1-basiert) für die Bezeichnung in Meldungen. Es wird nie nil geliefert: Kann
-// der Provider nicht aufgebaut werden (fehlender Token, unbrauchbare
-// base_url), liefert sein ListRepos diesen Fehler, damit er wie jeder andere
-// Ladefehler je Provider gemeldet wird. Die Meldungen nennen weder Werte aus
-// der Config noch den Namen der Token-Variable.
+// New creates the provider for a config entry; pos is its position (1-based)
+// for the label in messages. It never returns nil: if the provider cannot be
+// set up (missing token, unusable base_url), its ListRepos returns that error,
+// so that it is reported per provider like any other loading error. The
+// messages contain neither values from the config nor the name of the token
+// variable.
 func New(p config.Provider, pos int) Provider {
 	info := Info{Name: p.Name, Label: p.Label(pos), Protocol: p.Protocol}
 
@@ -111,7 +113,7 @@ func New(p config.Provider, pos int) Provider {
 	return newGitLab(s)
 }
 
-// failed ist ein Provider, der nicht aufgebaut werden konnte.
+// failed is a provider that could not be set up.
 type failed struct {
 	info Info
 	err  error
