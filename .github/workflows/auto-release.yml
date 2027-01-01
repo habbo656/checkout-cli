@@ -19,7 +19,7 @@ jobs:
     name: Choose version
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
@@ -38,18 +38,33 @@ jobs:
           version=$(.github/release/next-version.sh)
           echo "version=$version" >>"$GITHUB_OUTPUT"
           echo "${version:-No release}" >>"$GITHUB_STEP_SUMMARY"
-      # Before the release exists, so that a broken main is never published.
-      - if: steps.version.outputs.version != ''
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+
+  # Before the release exists, so that a broken main is never published.
+  check:
+    name: Check
+    needs: version
+    if: needs.version.outputs.version != ''
+    strategy:
+      fail-fast: false # show the result of both systems
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false # the checks must not use results that another run stored
-      - if: steps.version.outputs.version != ''
-        run: scripts/check.sh
+      - run: scripts/check.sh
 
   publish:
     name: Publish release
-    needs: version
+    needs: [version, check]
     if: needs.version.outputs.version != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5

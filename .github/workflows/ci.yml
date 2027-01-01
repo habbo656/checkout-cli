@@ -16,7 +16,11 @@ jobs:
   check:
     # The factory has already run these checks on its own pull requests.
     if: github.actor != 'claude[bot]' || !startsWith(github.head_ref, 'factory/')
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # show the result of both systems
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
