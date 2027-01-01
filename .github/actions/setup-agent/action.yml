@@ -1,0 +1,27 @@
+name: Set up agent
+description: Install Go, Claude Code and Matt Pocock's skills at pinned versions
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+    - shell: bash
+      env:
+        CLAUDE_VERSION: 2.1.358
+        SKILLS_COMMIT: 24fe0ef7737efae15c87225755e9f6f5965e4888 # mattpocock/skills v1.3.1
+      run: |
+        curl -fsSL https://claude.ai/install.sh | bash -s -- "$CLAUDE_VERSION"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+        skills="$RUNNER_TEMP/skills"
+        git init -q "$skills"
+        git -C "$skills" fetch -q --depth 1 https://github.com/mattpocock/skills "$SKILLS_COMMIT"
+        git -C "$skills" checkout -q FETCH_HEAD
+        echo "SKILLS_DIR=$skills" >> "$GITHUB_ENV"
+
+        mkdir -p "$RUNNER_TEMP/out"
+        echo "FACTORY_OUT=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+
+        git config --global user.name "checkout-cli factory"
+        git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
