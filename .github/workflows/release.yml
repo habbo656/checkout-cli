@@ -1,0 +1,72 @@
+name: Release
+
+# Builds the binaries of a release the maintainer published and updates the Homebrew tap. See docs/agents/release.md.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and attach binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          number='(0|[1-9][0-9]*)'
+          if ! [[ $TAG =~ ^v$number\.$number\.$number$ ]]; then
+            echo "::error::The tag '$TAG' is not a version like v1.2.3. Delete the release and its tag, then publish it again."
+            exit 1
+          fi
+          echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # a release must not contain anything from a cache that other runs can write
+      - run: scripts/check.sh
+      - name: Build
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: .github/release/build.sh "$VERSION"
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/*.tar.gz --clobber
+
+  tap:
+    name: Update Homebrew tap
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Two runs at once could both find the older version.
+    concurrency:
+      group: homebrew-tap
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: .github/release/update-tap.sh "$VERSION"

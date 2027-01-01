@@ -24,3 +24,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 ### Software factory
 
 Labelling an issue `ready-for-agent` starts agents in GitHub Actions that implement, review and merge it without a human. See `docs/agents/factory.md`.
+
+### Releases
+
+Publishing a GitHub release builds the binaries and updates the Homebrew tap. See `docs/agents/release.md`.
