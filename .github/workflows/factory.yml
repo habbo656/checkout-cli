@@ -60,6 +60,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
+    environment: factory # holds the Claude token, only for main
     timeout-minutes: 90
     permissions:
       contents: read
@@ -101,6 +102,7 @@ jobs:
     needs: implement
     if: needs.implement.outputs.outcome == 'done'
     runs-on: ubuntu-latest
+    environment: factory # holds the Claude token, only for main
     timeout-minutes: 60
     permissions:
       contents: read

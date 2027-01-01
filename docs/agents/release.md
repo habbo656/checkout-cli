@@ -59,7 +59,7 @@ Pull requests from forks, and those the factory opens without the Claude app, ar
 - **This repo must be public**, because Homebrew downloads the archives without a token. While it is private, the job *Update Homebrew tap* only warns. Finish #9 before making it public, then re-run that job for the latest release.
 - **By hand**: `GH_REPO=habbo656/checkout-cli TAP_TOKEN=$(gh auth token) .github/release/update-tap.sh X.Y.Z`. With `--print X.Y.Z` it only shows the formula.
 
-Set up once: create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for `habbo656/homebrew-tap` only, with *Contents: Read and write*, and store it with `gh secret set TAP_TOKEN`. When it has expired, the tap job fails; the binaries are attached all the same.
+Set up once: create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for `habbo656/homebrew-tap` only, with *Contents: Read and write*, and store it with `gh secret set TAP_TOKEN --env release`. The environment `release` must allow only the branch `main` and the tags `v*` (Settings > Environments), so that no workflow on another branch can read the token. When it has expired, the tap job fails; the binaries are attached all the same.
 
 ## Third-party licenses
 
