@@ -7,21 +7,21 @@ import (
 	"strings"
 )
 
-// CheckHTTPSURL, CheckHTTPURL und CheckSSHURL prüfen Klon-URLs (Repo-Liste und
-// provider.Repo.CloneSpec nutzen dieselben Regeln). Sie liefern "" oder den
-// Grund der Ablehnung; die URL selbst steht nie im Grund, weil sie
-// Zugangsdaten enthalten könnte.
+// CheckHTTPSURL, CheckHTTPURL and CheckSSHURL check clone URLs (the repo list
+// and provider.Repo.CloneSpec use the same rules). They return "" or the reason
+// for the rejection; the URL itself is never part of the reason, because it
+// could contain credentials.
 //
-// Abgelehnt werden leere URLs, ein führendes "-" (Optionsinjektion), Leer- und
-// Steuerzeichen sowie Query und Fragment. https-URLs brauchen Schema https,
-// einen Host und dürfen keine Userinfo (`user@`, `user:pass@`) enthalten.
-// ssh-URLs sind `ssh://` (ohne Passwort) oder die Form `[user@]host:pfad`.
+// Rejected are empty URLs, a leading "-" (option injection), whitespace and
+// control characters as well as a query and a fragment. https URLs need the
+// scheme https and a host, and must not contain userinfo (`user@`,
+// `user:pass@`). ssh URLs are `ssh://` (without a password) or the form
+// `[user@]host:path`.
 func CheckHTTPSURL(raw string) string { return checkWebURL(raw, "https") }
 
-// CheckHTTPURL ist wie CheckHTTPSURL, erlaubt aber auch das Schema http. Die
-// Repo-Liste nutzt sie für `https_url`, weil ein selbst gehosteter GitLab
-// http anbieten kann; für den tatsächlichen Klon verlangt
-// provider.Repo.CloneSpec("https") weiterhin https.
+// CheckHTTPURL is like CheckHTTPSURL, but also allows the scheme http. The repo
+// list uses it for `https_url`, because a self-hosted GitLab can offer http;
+// for the actual clone, provider.Repo.CloneSpec("https") still requires https.
 func CheckHTTPURL(raw string) string { return checkWebURL(raw, "https", "http") }
 
 func checkWebURL(raw string, schemes ...string) string {
@@ -63,14 +63,14 @@ func CheckSSHURL(raw string) string {
 		}
 		return ""
 	}
-	// "::" ist die Helper-Syntax von git (`ext::...`), keine SCP-Form.
+	// "::" is git's helper syntax (`ext::...`), not an SCP form.
 	if strings.Contains(raw, "::") || !scpLikeRe.MatchString(raw) {
 		return "invalid"
 	}
 	return ""
 }
 
-// scpLikeRe erkennt die scp-ähnliche Form `[user@]host:pfad`.
+// scpLikeRe matches the scp-like form `[user@]host:path`.
 var scpLikeRe = regexp.MustCompile(`^([^@/\s:]+@)?[^@/\s:]+:[^\s]+$`)
 
 func commonURLCheck(raw string) string {

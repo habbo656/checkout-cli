@@ -1,4 +1,4 @@
-// Package config lädt und validiert die Konfiguration von checkout-cli.
+// Package config loads and validates the configuration of checkout-cli.
 package config
 
 import (
@@ -15,19 +15,19 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// LocalFile ist der Pfad der lokalen Config relativ zum Startordner.
+// LocalFile is the path of the local config relative to the start directory.
 const LocalFile = ".checkout-cli/config.yaml"
 
-// ErrExampleCreated wird zurückgegeben, wenn keine Config existierte und
-// eine Beispiel-Config angelegt wurde.
+// ErrExampleCreated is returned when no config existed and an example config
+// was created.
 var ErrExampleCreated = errors.New("example config created")
 
 type Config struct {
 	Providers []Provider
 
-	// WorkDir ist der Startordner. Dort liegen die Repos
-	// (<WorkDir>/<verzeichnis>) und die lokale Config. Gesetzt wird er vom
-	// Aufrufer (main), nicht aus einer Datei; Load füllt ihn nicht.
+	// WorkDir is the start directory. It holds the repos
+	// (<WorkDir>/<directory>) and the local config. It is set by the caller
+	// (main), not from a file; Load does not fill it in.
 	WorkDir string
 }
 
@@ -40,34 +40,34 @@ type Provider struct {
 	Orgs     []string
 	Groups   []string
 
-	// orgsSet und groupsSet unterscheiden ein explizit (auch leer) gesetztes
-	// Feld von einem fehlenden.
+	// orgsSet and groupsSet tell a field that is set explicitly (even if empty)
+	// from a missing one.
 	orgsSet, groupsSet bool
-	// badFields enthält Felder, die beim Einlesen schon als fehlerhaft
-	// (falscher Typ) gemeldet wurden; Validate meldet sie nicht erneut.
+	// badFields holds fields that were already reported as faulty (wrong type)
+	// while reading; Validate does not report them again.
 	badFields map[string]bool
-	// dupReported: doppelter Name wurde schon beim Einlesen gemeldet.
+	// dupReported: the duplicate name was already reported while reading.
 	dupReported bool
 }
 
-// Label ist die Bezeichnung des Providers in Meldungen: sein Name, wenn er
-// harmlos ist (siehe providerLabel), sonst seine Position pos (1-basiert) als "#N".
+// Label is what messages call the provider: its name if that is harmless (see
+// providerLabel), otherwise its position pos (1-based) as "#N".
 func (p Provider) Label(pos int) string { return providerLabel(p.Name, pos) }
 
-// Token liefert den Token aus der konfigurierten Umgebungsvariable.
+// Token returns the token from the configured environment variable.
 func (p Provider) Token() string { return os.Getenv(p.TokenEnv) }
 
 type Options struct {
-	// ExplicitPath (Flag --config) ersetzt lokale und Root-Config.
+	// ExplicitPath (flag --config) replaces the local and the root config.
 	ExplicitPath string
-	// WorkDir ist der Startordner, in dem die lokale Config gesucht wird.
+	// WorkDir is the start directory in which the local config is looked up.
 	WorkDir string
-	// RootPath ist der Pfad der Root-Config.
+	// RootPath is the path of the root config.
 	RootPath string
 }
 
-// DefaultRootPath liefert $XDG_CONFIG_HOME/checkout-cli/config.yaml,
-// ersatzweise ~/.config/checkout-cli/config.yaml.
+// DefaultRootPath returns $XDG_CONFIG_HOME/checkout-cli/config.yaml, or else
+// ~/.config/checkout-cli/config.yaml.
 func DefaultRootPath() (string, error) {
 	base := os.Getenv("XDG_CONFIG_HOME")
 	if base == "" {
@@ -80,8 +80,8 @@ func DefaultRootPath() (string, error) {
 	return filepath.Join(base, "checkout-cli", "config.yaml"), nil
 }
 
-// Load lädt, führt zusammen und validiert die Config. Fehler aus Dateien und
-// Validierung werden, soweit möglich, gemeinsam gemeldet.
+// Load loads, merges and validates the config. Errors from files and from
+// validation are reported together where possible.
 func Load(opts Options) (*Config, error) {
 	var errs []error
 	fatal := false
@@ -131,7 +131,8 @@ func Load(opts Options) (*Config, error) {
 	return cfg, nil
 }
 
-// readOptional liest eine Datei, die fehlen darf. Fehlt sie, ist das Ergebnis (nil, nil).
+// readOptional reads a file that may be missing. If it is, the result is (nil,
+// nil).
 func readOptional(path string, allowRepos bool) (*Config, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -139,14 +140,14 @@ func readOptional(path string, allowRepos bool) (*Config, error) {
 	return readFile(path, allowRepos)
 }
 
-// readFile liest eine Config-Datei. Ist das Ergebnis nicht nil, ist die Config
-// (teilweise) nutzbar, und ein zusätzlicher Fehler enthält die gesammelten
-// Dateifehler (unbekannte Felder, falsche Typen, doppelte Provider, mehrere
-// Dokumente). Bei nil ist die Datei nicht lesbar oder kein gültiges YAML.
+// readFile reads a config file. If the result is not nil, the config is
+// (partly) usable, and an additional error holds the collected file errors
+// (unknown fields, wrong types, duplicate providers, several documents). If it
+// is nil, the file cannot be read or is not valid YAML.
 //
-// Die Datei wird als yaml.Node gelesen und feldweise ausgewertet. So lassen
-// sich mehrere Fehler pro Provider melden, und es landen keine Werte aus der
-// Datei in Fehlermeldungen.
+// The file is read as a yaml.Node and evaluated field by field. This way
+// several errors per provider can be reported, and no values from the file end
+// up in error messages.
 func readFile(path string, allowRepos bool) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -164,7 +165,7 @@ func readFile(path string, allowRepos bool) (*Config, error) {
 	case err != nil:
 		errs := []error{syntaxError(path, err)}
 		if hasExtraDocuments(data) {
-			// Heuristik: die Datei ließ sich nicht parsen.
+			// Heuristic: the file could not be parsed.
 			errs = append(errs, fmt.Errorf("config %s: possibly multiple YAML documents (---), only one is allowed", path))
 		}
 		return nil, errors.Join(errs...)
@@ -175,8 +176,8 @@ func readFile(path string, allowRepos bool) (*Config, error) {
 		if err := dec.Decode(&extra); err == nil {
 			r.errs = append(r.errs, multiDocErr)
 		} else if !errors.Is(err, io.EOF) {
-			// Das erste Dokument ist nutzbar und wird trotzdem validiert (und
-			// ggf. gemergt); die Fehler werden gemeinsam gemeldet.
+			// The first document is usable and is validated (and merged, if
+			// applicable) anyway; the errors are reported together.
 			r.errs = append(r.errs, multiDocErr, syntaxError(path, err))
 		}
 	}
@@ -188,8 +189,8 @@ var (
 	docMarkRe  = regexp.MustCompile(`^---([ \t].*)?$`)
 )
 
-// syntaxError meldet einen YAML-Syntaxfehler, ohne Inhalte der Datei
-// auszugeben (der Decoder-Text kann Werte enthalten).
+// syntaxError reports a YAML syntax error without printing contents of the file
+// (the decoder's text can contain values).
 func syntaxError(path string, err error) error {
 	if m := yamlLineRe.FindStringSubmatch(err.Error()); m != nil {
 		return fmt.Errorf("config %s is not valid YAML (line %s)", path, m[1])
@@ -197,8 +198,8 @@ func syntaxError(path string, err error) error {
 	return fmt.Errorf("config %s is not valid YAML", path)
 }
 
-// hasExtraDocuments erkennt zeilenweise einen zweiten Dokumentstart (---),
-// auch wenn die Datei sich wegen eines Syntaxfehlers nicht parsen lässt.
+// hasExtraDocuments detects a second document start (---) line by line, even if
+// the file cannot be parsed because of a syntax error.
 func hasExtraDocuments(data []byte) bool {
 	started := false
 	for _, line := range strings.Split(string(data), "\n") {
@@ -217,14 +218,14 @@ func hasExtraDocuments(data []byte) bool {
 	return false
 }
 
-// docReader wertet einen YAML-Knotenbaum aus und sammelt Fehler. Meldungen
-// enthalten nur feste Feldnamen, Zeilennummern und den Providernamen (falls
-// harmlos), nie Werte aus der Datei.
+// docReader evaluates a YAML node tree and collects errors. Messages contain
+// only fixed field names, line numbers and the provider name (if harmless),
+// never values from the file.
 type docReader struct {
 	path string
 	errs []error
-	// allowRepos: Der Abschnitt repos ist erlaubt (nur in der lokalen Config).
-	// Seinen Inhalt prüft LoadRepos, Load ignoriert ihn.
+	// allowRepos: the repos section is allowed (only in the local config). Its
+	// contents are checked by LoadRepos; Load ignores them.
 	allowRepos bool
 }
 
@@ -232,10 +233,9 @@ func (r *docReader) add(line int, prefix, format string, a ...any) {
 	r.errs = append(r.errs, fmt.Errorf("config %s: line %d: %s%s", r.path, line, prefix, fmt.Sprintf(format, a...)))
 }
 
-// checkDuplicates meldet doppelte Providernamen innerhalb der Datei. Der
-// zweite Eintrag bleibt erhalten und wird später voll validiert; sein Flag
-// verhindert nur die doppelte Meldung in Validate. Außerdem wird base_url
-// um einen abschließenden "/" bereinigt.
+// checkDuplicates reports duplicate provider names within the file. The second
+// entry is kept and fully validated later; its flag only prevents the duplicate
+// message in Validate. It also strips a trailing "/" from base_url.
 func (r *docReader) checkDuplicates(cfg *Config) {
 	seen := map[string]bool{}
 	for i := range cfg.Providers {
@@ -258,12 +258,12 @@ func deref(n *yaml.Node) *yaml.Node {
 
 func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.ShortTag() == "!!null" }
 
-// isText prüft, ob n ein Textwert ist (Tag !!str, also auch in Anführungszeichen).
-// Zahlen, Booleans, !!binary und andere Tags sind kein Text.
+// isText checks whether n is a text value (tag !!str, so also in quotes).
+// Numbers, booleans, !!binary and other tags are not text.
 func isText(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.ShortTag() == "!!str" }
 
 var (
-	configFields   = []string{"target_dir", "providers", "repos"} // target_dir nur, um es gezielt abzulehnen
+	configFields   = []string{"target_dir", "providers", "repos"} // target_dir only to reject it specifically
 	providerFields = []string{"name", "type", "base_url", "token_env", "protocol", "orgs", "groups"}
 )
 
@@ -310,8 +310,8 @@ func (r *docReader) config(doc *yaml.Node) *Config {
 	return cfg
 }
 
-// fields liefert die Felder eines Mappings. Unbekannte und mehrfach
-// angegebene Schlüssel werden gemeldet; unbekannte Schlüssel nie mit Namen.
+// fields returns the fields of a mapping. Unknown keys and keys given more than
+// once are reported; unknown keys never by name.
 func (r *docReader) fields(n *yaml.Node, known []string, prefix string) map[string]*yaml.Node {
 	out := map[string]*yaml.Node{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
@@ -342,7 +342,7 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// str liest ein Textfeld. Ein leeres/null-Feld ergibt "" (gesetzt, aber leer).
+// str reads a text field. An empty/null field yields "" (set, but empty).
 func (r *docReader) str(n *yaml.Node, prefix, field string) (string, bool) {
 	n = deref(n)
 	if isNull(n) {
@@ -355,7 +355,7 @@ func (r *docReader) str(n *yaml.Node, prefix, field string) (string, bool) {
 	return n.Value, true
 }
 
-// list liest eine Liste von Texten.
+// list reads a list of texts.
 func (r *docReader) list(n *yaml.Node, prefix, field string) ([]string, bool) {
 	n = deref(n)
 	if isNull(n) {
@@ -381,7 +381,7 @@ func (r *docReader) list(n *yaml.Node, prefix, field string) ([]string, bool) {
 
 func (r *docReader) provider(n *yaml.Node, idx int) Provider {
 	p := Provider{badFields: map[string]bool{}}
-	// Name vorab lesen, damit alle Meldungen den Provider benennen können.
+	// Read the name first, so that all messages can name the provider.
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		if k, v := n.Content[i], deref(n.Content[i+1]); k.Kind == yaml.ScalarNode && k.Value == "name" && isText(v) {
 			p.Name = v.Value
@@ -413,7 +413,8 @@ func (r *docReader) provider(n *yaml.Node, idx int) Provider {
 	return p
 }
 
-// merge: Provider mit gleichem Namen werden vollständig ersetzt, neue ergänzt.
+// merge: providers with the same name are replaced completely, new ones are
+// added.
 func merge(root, local *Config) *Config {
 	if root == nil {
 		return local
@@ -429,8 +430,8 @@ func merge(root, local *Config) *Config {
 	}
 	replaced := map[int]bool{}
 	for _, p := range local.Providers {
-		// Ein zweiter lokaler Eintrag mit gleichem Namen ersetzt den ersten
-		// nicht, damit er ebenfalls validiert wird.
+		// A second local entry with the same name does not replace the first
+		// one, so that it is validated as well.
 		if i, ok := idx[p.Name]; ok && p.Name != "" && !replaced[i] {
 			out.Providers[i] = p
 			replaced[i] = true
@@ -441,9 +442,9 @@ func merge(root, local *Config) *Config {
 	return out
 }
 
-// Validate prüft alle Felder und meldet sämtliche Fehler gemeinsam. Meldungen
-// geben keine Config-Werte aus (außer einem harmlosen Providernamen), damit
-// versehentlich eingetragene Tokens nirgends auftauchen.
+// Validate checks all fields and reports all errors together. Messages print no
+// config values (except a harmless provider name), so that tokens entered by
+// mistake do not show up anywhere.
 func (c *Config) Validate() error {
 	var errs []error
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
@@ -461,8 +462,9 @@ func (c *Config) Validate() error {
 				add("provider %s: name missing", label)
 			}
 		} else if label != p.Name {
-			// Nicht harmloser Name (zu lang, Sonderzeichen, Token-Präfix): kann
-			// sonst in Meldungen und in die Repo-Liste gelangen.
+			// A name that is not harmless (too long, special characters, token
+			// prefix): it could otherwise get into messages and into the repo
+			// list.
 			add("provider #%d: name must be 1–40 characters: letters, digits, - and _", i+1)
 		} else if seen[p.Name] && !p.dupReported {
 			add("provider %s: duplicate name", label)
@@ -518,8 +520,8 @@ const maxLabelLen = 40
 var (
 	envNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	labelRe   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	// tokenPrefixes sind bekannte Token-Präfixe; so beginnende Werte gelten
-	// weder als Variablenname noch als harmloser Providername.
+	// tokenPrefixes are known token prefixes; values that start with one count
+	// neither as a variable name nor as a harmless provider name.
 	tokenPrefixes = []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat"}
 )
 
@@ -533,15 +535,15 @@ func hasTokenPrefix(s string) bool {
 	return false
 }
 
-// looksLikeEnvName prüft, ob s wie der Name einer Umgebungsvariable aussieht
-// und nicht wie ein Token.
+// looksLikeEnvName checks whether s looks like the name of an environment
+// variable and not like a token.
 func looksLikeEnvName(s string) bool {
 	return envNameRe.MatchString(s) && !hasTokenPrefix(s)
 }
 
-// providerLabel ist die Bezeichnung des Providers in Meldungen: sein Name,
-// wenn er harmlos ist (höchstens 40 Zeichen, nur A-Z a-z 0-9 _ -, kein
-// bekanntes Token-Präfix), sonst die Position "#N" (1-basiert).
+// providerLabel is what messages call the provider: its name if that is
+// harmless (at most 40 characters, only A-Z a-z 0-9 _ -, no known token
+// prefix), otherwise the position "#N" (1-based).
 func providerLabel(name string, pos int) string {
 	if name != "" && len(name) <= maxLabelLen && labelRe.MatchString(name) && !hasTokenPrefix(name) {
 		return name
@@ -549,9 +551,9 @@ func providerLabel(name string, pos int) string {
 	return fmt.Sprintf("#%d", pos)
 }
 
-// checkBaseURL prüft, dass base_url eine Server-Adresse ohne API-Pfad ist.
-// Ein abschließender "/" ist erlaubt. Gibt bei Fehlern die Meldung zurück.
-// Die URL selbst wird nie ausgegeben, da sie Zugangsdaten enthalten könnte.
+// checkBaseURL checks that base_url is a server address without an API path. A
+// trailing "/" is allowed. Returns the message if there is an error. The URL
+// itself is never printed, because it could contain credentials.
 func checkBaseURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
