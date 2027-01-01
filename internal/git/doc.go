@@ -46,9 +46,10 @@
 //     (ErrProtectedEnv). Ein geerbter Wert bleibt bei TransportUnknown,
 //     TransportSSH und Unterkommandos ohne Remote unverändert. Bei TransportUnknown (Standard) und
 //     TransportSSH gilt die SSH-Absicherung samt "SSH: fail-closed". Beim
-//     Klonen und Aktualisieren (provider.CloneRepo, FetchRepo, PullRepo)
-//     kommt der Transport aus dem konfigurierten `protocol` des Providers
-//     (`https` oder `ssh`).
+//     Klonen (provider.CloneRepo) kommt der Transport aus dem konfigurierten
+//     `protocol` des Providers (`https` oder `ssh`), beim Aktualisieren
+//     (FetchRepo, PullRepo) aus der URL, die git für das Remote benutzt:
+//     `origin` beim Fetch, das Remote des aktuellen Branches beim Pull.
 //   - Prozess: git läuft in einer eigenen Sitzung ohne Kontrollterminal. Beim
 //     Abbruch bekommt die Prozessgruppe SIGTERM und nach einer kurzen Frist
 //     SIGKILL; nach dem Ende von git werden übrige Hilfsprozesse beendet. Die

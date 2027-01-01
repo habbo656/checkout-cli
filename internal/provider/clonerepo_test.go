@@ -12,13 +12,16 @@ import (
 )
 
 // recordingGit ist ein "git", das Argumente und Umgebung jedes Aufrufs an eine
-// Datei anhängt. `config --get core.sshCommand` meldet "nicht gesetzt".
+// Datei anhängt. `config --get core.sshCommand` meldet "nicht gesetzt";
+// `ls-remote --get-url` liefert die Umgebungsvariable TEST_ORIGIN, und HEAD ist
+// detached. Beides wird nicht aufgezeichnet, weil es kein Remote anspricht.
 func recordingGit(t *testing.T) (r *git.Runner, record string) {
 	t.Helper()
 	dir := t.TempDir()
 	record = filepath.Join(dir, "record")
 	script := "#!/bin/sh\n" +
 		`[ "$1" = config ] && exit 1` + "\n" +
+		`case "$*" in *" ls-remote --get-url -- origin") echo "$TEST_ORIGIN"; exit 0;; *" symbolic-ref "*) exit 1;; esac` + "\n" +
 		`printf '%s\n' "$@" >> '` + record + "'\n" +
 		`env | grep -E '^(GIT_ALLOW_PROTOCOL|GIT_SSH_COMMAND|CHECKOUT_CLI_TOKEN)=' >> '` + record + "'\n"
 	p := filepath.Join(dir, "git")
@@ -103,7 +106,7 @@ func readRecord(t *testing.T, path string) string {
 	return string(b)
 }
 
-func TestFetchPullRepoTransportFromProtocol(t *testing.T) {
+func TestFetchPullRepoTransportFromOrigin(t *testing.T) {
 	repo := config.Repo{
 		Provider: "p", Path: "grp/foo", Dir: "foo",
 		SSHURL:   "git@example.com:grp/foo.git",
@@ -114,14 +117,17 @@ func TestFetchPullRepoTransportFromProtocol(t *testing.T) {
 		"pull":  PullRepo,
 	}
 
+	// Das protocol des Providers ist jeweils das andere als das von origin.
 	for name, op := range ops {
 		t.Run(name+" ssh", func(t *testing.T) {
+			t.Setenv("TEST_ORIGIN", repo.SSHURL)
+			t.Setenv("TEST_CLONE_TOKEN", "synth")
 			start := t.TempDir()
 			if err := os.Mkdir(filepath.Join(start, "foo"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			g, record := recordingGit(t)
-			p := config.Provider{Name: "p", BaseURL: "https://example.com", Protocol: "ssh"}
+			p := config.Provider{Name: "p", BaseURL: "https://example.com", TokenEnv: "TEST_CLONE_TOKEN", Protocol: "https"}
 			if err := op(context.Background(), g, start, p, repo); err != nil {
 				t.Fatal(err)
 			}
@@ -135,13 +141,14 @@ func TestFetchPullRepoTransportFromProtocol(t *testing.T) {
 		})
 
 		t.Run(name+" https", func(t *testing.T) {
+			t.Setenv("TEST_ORIGIN", repo.HTTPSURL)
 			t.Setenv("TEST_CLONE_TOKEN", "synth")
 			start := t.TempDir()
 			if err := os.Mkdir(filepath.Join(start, "foo"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			g, record := recordingGit(t)
-			p := config.Provider{Name: "p", BaseURL: "https://example.com", TokenEnv: "TEST_CLONE_TOKEN", Protocol: "https"}
+			p := config.Provider{Name: "p", BaseURL: "https://example.com", TokenEnv: "TEST_CLONE_TOKEN", Protocol: "ssh"}
 			if err := op(context.Background(), g, start, p, repo); err != nil {
 				t.Fatal(err)
 			}
@@ -162,6 +169,28 @@ func TestFetchPullRepoTransportFromProtocol(t *testing.T) {
 				t.Errorf("Token darf nur in der Umgebung stehen:\n%s", got)
 			}
 		})
+	}
+}
+
+// Klartext-http bleibt mit `protocol: https` verboten (ADR-0003), und mit ssh
+// bekommt ein http-origin nie den Token.
+func TestFetchRepoHTTPOriginFollowsProtocol(t *testing.T) {
+	t.Setenv("TEST_ORIGIN", "http://example.com/grp/foo.git")
+	t.Setenv("TEST_CLONE_TOKEN", "synth")
+	repo := config.Repo{Provider: "p", Path: "grp/foo", Dir: "."}
+
+	for protocol, want := range map[string]struct{ has, hasNot string }{
+		"https": {"GIT_ALLOW_PROTOCOL=https", "GIT_SSH_COMMAND"},
+		"ssh":   {"GIT_SSH_COMMAND", "CHECKOUT_CLI_TOKEN"},
+	} {
+		g, record := recordingGit(t)
+		p := config.Provider{Name: "p", BaseURL: "http://example.com", TokenEnv: "TEST_CLONE_TOKEN", Protocol: protocol}
+		if err := FetchRepo(context.Background(), g, t.TempDir(), p, repo); err != nil {
+			t.Fatal(err)
+		}
+		if got := readRecord(t, record); !strings.Contains(got, want.has) || strings.Contains(got, want.hasNot) {
+			t.Errorf("%s: erwartet mit %q, ohne %q:\n%s", protocol, want.has, want.hasNot, got)
+		}
 	}
 }
 

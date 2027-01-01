@@ -78,7 +78,7 @@ The view always processes the whole repo list (`repos:`, see below). Before that
 For each entry:
 
 - **Directory missing:** `git clone` (clone URL and transport according to the provider's `protocol`).
-- **Directory exists:** `git fetch origin` (including `git remote set-head origin --auto`), then `git pull --rebase --autostash`. Local changes are preserved (`--autostash`) without asking; the repo stays on its branch. If the option is on, a repo that is on another branch or detached first switches to the default branch (read locally from `origin/HEAD`, refreshed after the fetch); this counts as "updated". If the default branch cannot be determined, that is an error.
+- **Directory exists:** `git fetch origin` (including `git remote set-head origin --auto`), then `git pull --rebase --autostash`. Both use the protocol of the existing `origin` (the pull: of the remote the current branch follows), even if the provider's `protocol` has changed since the clone; `origin` is not rewritten. Local changes are preserved (`--autostash`) without asking; the repo stays on its branch. If the option is on, a repo that is on another branch or detached first switches to the default branch (read locally from `origin/HEAD`, refreshed after the fetch); this counts as "updated". If the default branch cannot be determined, that is an error.
 - **Option on, the repo has to switch and has uncommitted changes** (tracked files only): The tool asks for each repo (the questions come one after the other, the other repos keep running; answer with the keys `1`–`5`, `Esc` leaves the view):
   1. **Skip:** The repo stays unchanged and is not updated (the fetch has already run). Result: "skipped".
   2. **Stash:** `git stash`, switch to the default branch, update. The stash stays in place.
@@ -176,7 +176,7 @@ providers:
 | `providers[].type` | yes | `github` or `gitlab`. |
 | `providers[].base_url` | yes | Address of the server (web URL), without an API path for both providers: GitHub `https://github.com`, or for GitHub Enterprise Server e.g. `https://github.example.com`; GitLab `https://gitlab.com` or your own server. A trailing `/` is removed. |
 | `providers[].token_env` | yes | Name of the environment variable that holds the personal access token. |
-| `providers[].protocol` | yes | Clone protocol: `ssh` or `https`. |
+| `providers[].protocol` | yes | Protocol for new clones: `ssh` or `https`. Existing clones keep the protocol of their `origin`. |
 | `providers[].orgs` | no | GitHub only: only repos of these organisations are loaded. |
 | `providers[].groups` | no | GitLab only: only projects of these groups are loaded. |
 
@@ -256,15 +256,15 @@ With `--config` only the given file is used. The root config and the local confi
 The tool calls the local `git` CLI and turns off its interactive prompts. There should be no password, passphrase or host key prompts; if something required is missing, the command usually ends with an error. This is not a guarantee, because the behaviour also depends on `git`, `ssh` and your configuration. For every call:
 
 - No askpass programs are used (`GIT_ASKPASS`, `core.askPass` and `SSH_ASKPASS` are turned off, `DISPLAY` and `WAYLAND_DISPLAY` are not passed on) and `GIT_TERMINAL_PROMPT=0` is set. If you already set these variables in your environment, the tool overrides them for `git`.
-- **Credential helpers of the system are not used.** The tool clears the helper list (`credential.helper`) from the system, user and repo config, e.g. the macOS keychain (`osxkeychain`) or the Git Credential Manager. With `protocol: https` the token comes only from the environment variable named in `token_env`. For cloning, `fetch` and `pull` the tool passes it through its own credential helper, only for the host from `base_url`, and does not store it in `.git/config`.
+- **Credential helpers of the system are not used.** The tool clears the helper list (`credential.helper`) from the system, user and repo config, e.g. the macOS keychain (`osxkeychain`) or the Git Credential Manager. With https the token comes only from the environment variable named in `token_env`. For cloning, `fetch` and `pull` the tool passes it through its own credential helper, only for the host from `base_url`, and does not store it in `.git/config`.
 - For commands that contact a remote, the tool sets `GIT_SSH_COMMAND` so that `-o BatchMode=yes` comes directly after the `ssh` program and before your own options. OpenSSH uses the first value of an option, so a `-o BatchMode=no` of yours has no effect. Your `~/.ssh/config` stays in effect. The basis is your `GIT_SSH_COMMAND`, otherwise `core.sshCommand`, otherwise `ssh`.
-- With `protocol: https` the tool starts `git` with https as the only allowed protocol. For this it sets `GIT_ALLOW_PROTOCOL=https` (according to the git documentation it takes precedence over all `protocol.*.allow` settings, including `protocol.ssh.allow=always` in your config, and it overrides a value you set yourself) as well as `protocol.allow=never` and `protocol.https.allow=always`. With `ssh`, a `GIT_ALLOW_PROTOCOL` you set stays unchanged. With https the SSH checks below do not apply, and a `GIT_SSH` that is set does no harm either. In return, a `url.<new>.insteadOf` rewrite in your git config, for example, cannot start ssh, and plain-text `http` is ruled out. (For cloning and for `fetch`/`pull` the transport is derived from the provider's `protocol`.)
+- With https the tool starts `git` with https as the only allowed protocol. For this it sets `GIT_ALLOW_PROTOCOL=https` (according to the git documentation it takes precedence over all `protocol.*.allow` settings, including `protocol.ssh.allow=always` in your config, and it overrides a value you set yourself) as well as `protocol.allow=never` and `protocol.https.allow=always`. With `ssh`, a `GIT_ALLOW_PROTOCOL` you set stays unchanged. With https the SSH checks below do not apply, and a `GIT_SSH` that is set does no harm either. In return, a `url.<new>.insteadOf` rewrite in your git config, for example, cannot start ssh unnoticed while cloning, and plain-text `http` is ruled out. (For cloning the transport is derived from the provider's `protocol`. For `fetch` it is derived from the URL git uses for `origin`, for `pull` from that of the remote the current branch follows, including `insteadOf` rewrites; if that is neither https nor ssh, from `protocol`.)
 - **With SSH (or an unknown protocol) the tool stops instead of starting without BatchMode** if it cannot safely adapt the `ssh` call (error "the ssh call cannot be secured with BatchMode"):
   - Only `GIT_SSH` is set. This is not supported; use `GIT_SSH_COMMAND` (e.g. `GIT_SSH_COMMAND="/path/to/ssh -i ~/.ssh/key"`).
   - `core.sshCommand` cannot be read (e.g. a broken git config).
   - `GIT_SSH_COMMAND` or `core.sshCommand` cannot be parsed unambiguously. Allowed is one program (in quotes or with `~/` if needed), followed by options. Not allowed are, for example, variable assignments (`FOO=bar ssh`), wrappers (`env`, `exec`, `sudo`), expansions in the program name (`$VAR`, backticks) and shell operators (`;`, `|`, `&&`, `>`). The program must understand `-o` options like OpenSSH.
 
-### SSH requirements (`protocol: ssh`)
+### SSH requirements (`protocol: ssh` or existing SSH clones)
 
 1. **Key loaded:** Your key must be loaded in the `ssh-agent`, or on macOS in the keychain, because the tool cannot ask for a passphrase. Example for macOS: `ssh-add --apple-use-keychain ~/.ssh/id_ed25519`; in `~/.ssh/config`, `AddKeysToAgent yes` and `UseKeychain yes` help. On Linux: `ssh-add ~/.ssh/id_ed25519`.
 2. **Confirm the host key beforehand:** Connect once outside the tool, e.g. `ssh -T git@github.com`, and confirm the host key. Compare the fingerprint shown with a trusted source, such as the fingerprints published by the provider or, for your own servers, the information from your server administrator. Do **not** turn off host key checking (`StrictHostKeyChecking no`), otherwise the connection is not protected against man-in-the-middle attacks.
@@ -293,7 +293,7 @@ For every provider whose variable is not set, the tool reports an error on start
 
 ### Required permissions
 
-The tool reads the list of available repos through the API. With `protocol: https` it also uses the token for cloning and updating. With `protocol: ssh`, cloning and updating use your SSH key, and the token is only needed for the API.
+The tool reads the list of available repos through the API. With `protocol: https` it also uses the token for cloning, with `protocol: ssh` your SSH key. Updating uses the token for clones with an HTTPS `origin` and your SSH key for clones with an SSH `origin`. If you only use SSH, the token is only needed for the API.
 
 #### GitHub
 
@@ -304,7 +304,7 @@ The tool reads the list of available repos through the API. With `protocol: http
 | Resource owner | Your account or the organisation whose repos should be loaded. Each organisation needs its own token, and the organisation must allow fine-grained tokens. |
 | Repository access | "All repositories" or the repos you want |
 | Repository permissions → Metadata | Read-only (set automatically) |
-| Repository permissions → Contents | Read-only, **only with `protocol: https`** |
+| Repository permissions → Contents | Read-only, **only with `protocol: https` or existing HTTPS clones** |
 
 **Classic personal access token**:
 
@@ -324,7 +324,7 @@ Personal access token (the same for gitlab.com and your own servers):
 | Scope | When |
 |---|---|
 | `read_api` | Always, for the list of projects and groups |
-| `read_repository` | Only with `protocol: https`, for cloning and updating |
+| `read_repository` | Only with `protocol: https` or existing HTTPS clones, for cloning and updating |
 
 Write permissions (`api`, `write_repository`) are not needed.
 
