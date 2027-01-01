@@ -16,6 +16,10 @@ var ErrDetachedHEAD = errors.New("no branch checked out (detached HEAD)")
 // die Referenz an.
 var ErrNoDefaultBranch = errors.New("default branch unknown (origin/HEAD is missing)")
 
+// ErrEmptyRemote meldet, dass origin keine Branches hat (leeres Repo): Es gibt
+// keinen Default-Branch und nichts zu pullen.
+var ErrEmptyRemote = errors.New("the remote has no branches")
+
 // ErrConflict meldet einen Konflikt bei `pull --rebase` oder `stash pop`. Der
 // Konfliktzustand bleibt im Repo bestehen; der Fehler umhüllt zusätzlich den
 // *ExitError von git (soweit git fehlschlug), dessen Details den git-Text
@@ -89,19 +93,66 @@ func (r *Runner) HasChanges(ctx context.Context, dir string) (bool, error) {
 // anderen Remote folgt, und frischt danach mit `remote set-head
 // origin --auto` die Referenz `origin/HEAD` (Default-Branch) auf. tr und cred
 // wie bei Clone: Bei TransportHTTPS geht der Token nur für diesen Aufruf an
-// den Host des Providers und wird nicht gespeichert.
+// den Host des Providers und wird nicht gespeichert. Hat origin keine Branches,
+// ist der Fehler ErrEmptyRemote.
 func (r *Runner) Fetch(ctx context.Context, dir string, tr Transport, cred Credential) error {
 	global, env, err := cred.httpsAuth(tr)
 	if err != nil {
 		return err
 	}
-	for _, args := range [][]string{{"fetch", "origin"}, {"remote", "set-head", "origin", "--auto"}} {
-		c := Command{Dir: dir, GlobalArgs: global, Subcommand: args[0], Args: args[1:], Transport: tr, Env: env}
-		if _, err := r.Run(ctx, c); err != nil {
-			return err
-		}
+	run := func(sub string, args ...string) (Result, error) {
+		return r.Run(ctx, Command{Dir: dir, GlobalArgs: global, Subcommand: sub, Args: args, Transport: tr, Env: env})
 	}
-	return nil
+	if _, err := run("fetch", "origin"); err != nil {
+		return err
+	}
+	_, err = run("remote", "set-head", "origin", "--auto")
+	if err == nil {
+		return nil
+	}
+	// Der Text von git taugt nicht zur Unterscheidung: Er ist derselbe, wenn
+	// HEAD im Remote auf einen fehlenden Branch zeigt.
+	if res, lsErr := run("ls-remote", "--heads", "origin"); lsErr == nil && strings.TrimSpace(res.Stdout) == "" {
+		return ErrEmptyRemote
+	}
+	return err
+}
+
+// CheckoutFirstBranch wechselt in einem Klon, der noch leer ist (kein Commit,
+// kein lokaler Branch), auf den Default-Branch, wenn es den aktuellen Branch
+// bei origin nicht gibt. Das kommt vor, wenn der erste Commit des Remotes auf
+// einem anderen Branch landet als dem, den git beim Klonen annahm; ein Pull
+// würde dann scheitern. Sonst und bei gestagten Änderungen passiert nichts.
+// Würde der Wechsel vorhandene Dateien überschreiben, auch ignorierte, ist das
+// ein Fehler und der Klon bleibt unverändert.
+// Nach einem Fetch aufrufen.
+func (r *Runner) CheckoutFirstBranch(ctx context.Context, dir string) error {
+	if head, err := r.Head(ctx, dir); err != nil || head != "" {
+		return err
+	}
+	if branches, err := r.Branches(ctx, dir); err != nil || len(branches) > 0 {
+		return err
+	}
+	if changes, err := r.HasChanges(ctx, dir); err != nil || changes {
+		return err
+	}
+	cur, err := r.CurrentBranch(ctx, dir)
+	if err != nil {
+		return err
+	}
+	_, err = r.Run(ctx, Command{Dir: dir, Subcommand: "rev-parse", Args: []string{"--verify", "--quiet", "refs/remotes/origin/" + cur}})
+	var ee *ExitError
+	if !errors.As(err, &ee) || ee.ExitCode != 1 {
+		return err
+	}
+	def, err := r.DefaultBranch(ctx, dir)
+	if err != nil {
+		return err
+	}
+	// Ohne --no-overwrite-ignore überschriebe git ignorierte Dateien (z. B. .env)
+	// des Nutzers ohne Meldung; der Pull tut das hier auch nicht.
+	_, err = r.Run(ctx, Command{Dir: dir, Subcommand: "checkout", Args: []string{"--no-overwrite-ignore", def, "--"}})
+	return err
 }
 
 // Checkout wechselt in dir auf den Branch branch. Gibt es ihn lokal nicht, aber
