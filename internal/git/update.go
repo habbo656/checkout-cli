@@ -100,10 +100,12 @@ func (r *Runner) HasChanges(ctx context.Context, dir string) (bool, error) {
 }
 
 // Fetch always fetches the remote `origin`, even if the current branch follows
-// another remote, and then refreshes the reference `origin/HEAD` (default
-// branch) with `remote set-head origin --auto`. tr and cred as for Clone: with
-// TransportHTTPS the token goes to the provider's host for this call only and
-// is not stored. If origin has no branches, the error is ErrEmptyRemote.
+// another remote, removes outdated remote branches (`--prune`: they would count
+// as a place where commits are secured), and then refreshes the reference
+// `origin/HEAD` (default branch) with `remote set-head origin --auto`. tr and
+// cred as for Clone: with TransportHTTPS the token goes to the provider's host
+// for this call only and is not stored. If origin has no branches, the error is
+// ErrEmptyRemote.
 func (r *Runner) Fetch(ctx context.Context, dir string, tr Transport, cred Credential) error {
 	global, env, err := cred.httpsAuth(tr)
 	if err != nil {
@@ -112,7 +114,9 @@ func (r *Runner) Fetch(ctx context.Context, dir string, tr Transport, cred Crede
 	run := func(sub string, args ...string) (Result, error) {
 		return r.Run(ctx, Command{Dir: dir, GlobalArgs: global, Subcommand: sub, Args: args, Transport: tr, Env: env})
 	}
-	if _, err := run("fetch", "origin"); err != nil {
+	// --prune alone would also delete tags that exist only locally if the user's
+	// config has fetch.pruneTags.
+	if _, err := run("fetch", "--prune", "--no-prune-tags", "origin"); err != nil {
 		return err
 	}
 	_, err = run("remote", "set-head", "origin", "--auto")

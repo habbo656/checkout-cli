@@ -115,6 +115,8 @@ type Command struct {
 	Subcommand string
 	// Args are the arguments of the subcommand, e.g. {"--prune"}.
 	Args []string
+	// Stdin is the standard input; empty means none.
+	Stdin string
 	// Transport is the protocol for commands with a remote (optional, default
 	// TransportUnknown). Callers that know the command uses https set
 	// TransportHTTPS; when cloning (provider.CloneRepo), the value is derived
@@ -225,16 +227,19 @@ func (r *Runner) Run(ctx context.Context, c Command) (Result, error) {
 	}
 	args = append(args, c.Subcommand)
 	args = append(args, c.Args...)
-	return execute(ctx, resolved, c.Dir, c.Subcommand, args, env)
+	return execute(ctx, resolved, c.Dir, c.Subcommand, c.Stdin, args, env)
 }
 
 // execute starts git with the final arguments and the final environment. sub is
 // the subcommand for error messages.
-func execute(ctx context.Context, path, dir, sub string, args, env []string) (Result, error) {
+func execute(ctx context.Context, path, dir, sub, stdin string, args, env []string) (Result, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(path, args...)
 	cmd.Dir = dir
 	cmd.Env = env
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = waitDelay

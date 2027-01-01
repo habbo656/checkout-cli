@@ -89,10 +89,6 @@ func TestDeleteBranchNotMerged(t *testing.T) {
 	if !errors.Is(err, ErrNotMerged) {
 		t.Fatalf("want ErrNotMerged, got %v", err)
 	}
-	var ee *ExitError
-	if !errors.As(err, &ee) || ee.Subcommand != "branch" {
-		t.Errorf("want a wrapped *ExitError for branch, got %v", err)
-	}
 	got, _ := r.Branches(ctx, clone)
 	if want := []string{"main", "unmerged"}; !slices.Equal(got, want) {
 		t.Errorf("Branches = %v; the branch must be kept, want %v", got, want)

@@ -72,7 +72,7 @@ type branchCountMsg struct {
 type branchesDeletedMsg struct{ results []branchResult }
 
 // branchesView is the view "Manage branches": choose a repo, check merged local
-// branches and delete them with `git branch -d`.
+// branches and delete them.
 type branchesView struct {
 	id  viewID
 	cfg *config.Config
@@ -285,8 +285,8 @@ func (v *branchesView) checked() int {
 	return n
 }
 
-// deleteChecked deletes the checked branches one after the other with `git
-// branch -d`; an error does not stop the others.
+// deleteChecked deletes the checked branches one after the other, if they are
+// merged; an error does not stop the others.
 func (v *branchesView) deleteChecked() tea.Cmd {
 	v.phase = phaseDeleting
 	var names []string
@@ -443,8 +443,8 @@ func (v *branchesView) View() string {
 	keys := keysList
 	switch v.phase {
 	case phaseConfirm:
-		footer[2] = l.text(mcWarn, fmt.Sprintf("? Delete %d branches in %s with `git branch -d`?", v.checked(), safeText(r.entry.Path)))
-		footer[3] = l.text(mcDim, "Only merged branches can be deleted.")
+		footer[2] = l.text(mcWarn, fmt.Sprintf("? Delete %d branches in %s?", v.checked(), safeText(r.entry.Path)))
+		footer[3] = l.text(mcDim, "Only branches whose work is in the default branch on the remote are deleted.")
 		keys = keysAsk
 	case phaseDeleting:
 		footer[2] = l.text(mcBase, "Deleting…")

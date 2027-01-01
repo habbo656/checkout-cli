@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -26,7 +27,8 @@ type Unsecured struct {
 	// Changes is true if there are uncommitted changes, including untracked
 	// files.
 	Changes bool
-	// Branches are the local branches with unpushed commits, sorted by name.
+	// Branches are the local branches with unpushed commits that are not merged,
+	// sorted by name.
 	Branches []UnpushedBranch
 	// Detached is, for a detached HEAD, the number of commits that are in no
 	// local branch and in no remote branch.
@@ -44,7 +46,8 @@ var aheadRe = regexp.MustCompile(`ahead (\d+)`)
 // A branch counts as unsecured if it has commits ahead of its upstream or if,
 // without an upstream (or with a deleted one), it contains commits that are in
 // no remote branch. A branch without an upstream whose commits are all in the
-// remote already is not unsecured.
+// remote already is not unsecured. Neither is a merged branch (see isMerged); if
+// the default branch is unknown, this check is left out.
 func (r *Runner) UnsecuredWork(ctx context.Context, dir string) (Unsecured, error) {
 	var u Unsecured
 
@@ -60,6 +63,10 @@ func (r *Runner) UnsecuredWork(ctx context.Context, dir string) (Unsecured, erro
 		"--format=%(refname:lstrip=2)%09%(upstream)%09%(upstream:track,nobracket)", "refs/heads",
 	}})
 	if err != nil {
+		return Unsecured{}, err
+	}
+	def, err := r.defaultBranchCommit(ctx, dir)
+	if err != nil && !errors.Is(err, ErrNoDefaultBranch) {
 		return Unsecured{}, err
 	}
 	for _, line := range strings.Split(res.Stdout, "\n") {
@@ -81,9 +88,23 @@ func (r *Runner) UnsecuredWork(ctx context.Context, dir string) (Unsecured, erro
 				return Unsecured{}, err
 			}
 		}
-		if b.Ahead > 0 {
-			u.Branches = append(u.Branches, b)
+		if b.Ahead == 0 {
+			continue
 		}
+		if def != "" {
+			tip, err := r.refCommit(ctx, dir, "refs/heads/"+name)
+			if err != nil {
+				return Unsecured{}, err
+			}
+			merged, err := r.isMerged(ctx, dir, tip, def)
+			if err != nil {
+				return Unsecured{}, err
+			}
+			if merged {
+				continue
+			}
+		}
+		u.Branches = append(u.Branches, b)
 	}
 
 	// On a branch the result is always 0. Without a commit (empty repo, aborted
