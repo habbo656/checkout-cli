@@ -827,7 +827,11 @@ func syncEntry(ctx context.Context, g *git.Runner, cfg *config.Config, e config.
 	if reason := cloneProblem(ctx, g, path, e); reason != "" {
 		return syncResult{err: errors.New(reason + "; nothing changed")}
 	}
-	if err := provider.FetchRepo(ctx, g, cfg.WorkDir, p, e); err != nil {
+	err = provider.FetchRepo(ctx, g, cfg.WorkDir, p, e)
+	if errors.Is(err, git.ErrEmptyRemote) {
+		return syncResult{out: outUnchanged}
+	}
+	if err != nil {
 		return syncResult{err: err}
 	}
 	return updateEntry(ctx, g, cfg, p, e, toDefault, decNone)
@@ -849,7 +853,9 @@ func resumeEntry(ctx context.Context, g *git.Runner, cfg *config.Config, e confi
 // dabei uncommittete Änderungen, fragt das Tool (Ergebnis mit ask, solange dec
 // decNone ist), und dec bestimmt das Weitere: Überspringen, Stashen (der Stash
 // bleibt liegen), Stashen + zurückholen oder nur auf dem Branch aktualisieren.
-// Die durchgeführten Aktionen stehen im Ergebnis, auch bei einem Fehler.
+// Die durchgeführten Aktionen stehen im Ergebnis, auch bei einem Fehler. Der
+// Wechsel eines noch leeren Klons (git.Runner.CheckoutFirstBranch) zählt nicht
+// dazu: Es gibt keinen Branch, auf den man zurückwechseln könnte.
 //
 // Ab dem ersten verändernden Schritt wirkt ein Abbruch von ctx nicht mehr
 // (beim Pull erst nach pullGrace), damit gestashte Änderungen nicht liegen
@@ -864,6 +870,12 @@ func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p confi
 	}
 	switched, stash := false, "" // stash: Commit des eigenen Stashes
 	local := context.WithoutCancel(ctx)
+	if before == "" {
+		if err := g.CheckoutFirstBranch(local, path); err != nil {
+			res.err = err
+			return res
+		}
+	}
 	if toDefault {
 		def, err := g.DefaultBranch(ctx, path)
 		if err != nil {

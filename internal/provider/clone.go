@@ -93,7 +93,8 @@ func remoteAccess(ctx context.Context, g *git.Runner, dir, remote string, p conf
 // und frischt `origin/HEAD` auf (git.Runner.Fetch). Der Transport kommt aus dem
 // vorhandenen `origin` (das unverändert bleibt), nicht aus dem `protocol` des
 // Providers. Den Token bekommt git nur bei https und nur für den Host des
-// Providers; er wird nicht gespeichert.
+// Providers; er wird nicht gespeichert. Bei einem leeren Remote ist der Fehler
+// git.ErrEmptyRemote.
 func FetchRepo(ctx context.Context, g *git.Runner, startDir string, p config.Provider, repo config.Repo) error {
 	dir := filepath.Join(startDir, repo.Dir)
 	tr, cred, err := remoteAccess(ctx, g, dir, "origin", p)

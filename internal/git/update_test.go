@@ -599,3 +599,59 @@ func TestHead(t *testing.T) {
 		t.Errorf("Head im leeren Repo = %q, %v; erwartet \"\" ohne Fehler", h, err)
 	}
 }
+
+// newEmptyClone legt ein Remote ohne Commits und einen Klon davon an.
+func newEmptyClone(t *testing.T, r *Runner) (remote, clone string) {
+	t.Helper()
+	remote = t.TempDir()
+	mustRun(t, r, remote, "init", "-b", "main")
+	start := t.TempDir()
+	if err := r.Clone(context.Background(), start, "klon", remote, TransportUnknown, Credential{}); err != nil {
+		t.Fatal(err)
+	}
+	return remote, filepath.Join(start, "klon")
+}
+
+func TestFetchEmptyRemote(t *testing.T) {
+	r := updateRunner()
+	ctx := context.Background()
+	remote, clone := newEmptyClone(t, r)
+
+	if err := r.Fetch(ctx, clone, TransportUnknown, Credential{}); !errors.Is(err, ErrEmptyRemote) {
+		t.Fatalf("Fetch = %v; erwartet ErrEmptyRemote", err)
+	}
+
+	commitFile(t, r, remote, "a.txt", "a\n")
+	if err := r.Fetch(ctx, clone, TransportUnknown, Credential{}); err != nil {
+		t.Fatalf("Fetch nach dem ersten Commit: %v", err)
+	}
+	if b, err := r.DefaultBranch(ctx, clone); err != nil || b != "main" {
+		t.Errorf("DefaultBranch = %q, %v; erwartet main", b, err)
+	}
+}
+
+// Hat das Remote Branches, bleibt ein Fehler von set-head ein Fehler, auch wenn
+// git denselben Text wie beim leeren Remote ausgibt.
+func TestFetchReportsOtherSetHeadErrors(t *testing.T) {
+	r := updateRunner()
+	remote, clone := newClone(t, r)
+	mustRun(t, r, remote, "symbolic-ref", "HEAD", "refs/heads/gibt-es-nicht")
+
+	err := r.Fetch(context.Background(), clone, TransportUnknown, Credential{})
+	var ee *ExitError
+	if errors.Is(err, ErrEmptyRemote) || !errors.As(err, &ee) || ee.Subcommand != "remote" {
+		t.Fatalf("erwartet *ExitError für remote, bekam %v", err)
+	}
+}
+
+// Lässt sich nach einem Fehler von set-head nicht klären, ob das Remote leer
+// ist, wird der Fehler von set-head gemeldet.
+func TestFetchReportsSetHeadErrorWhenRemoteIsUnreachable(t *testing.T) {
+	r := fakeGit(t, `for a in "$@"; do case "$a" in set-head|ls-remote) exit 1;; esac; done`)
+
+	err := r.Fetch(context.Background(), t.TempDir(), TransportHTTPS, Credential{})
+	var ee *ExitError
+	if errors.Is(err, ErrEmptyRemote) || !errors.As(err, &ee) || ee.Subcommand != "remote" {
+		t.Fatalf("erwartet *ExitError für remote, bekam %v", err)
+	}
+}

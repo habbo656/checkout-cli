@@ -74,6 +74,7 @@ A small terminal tool. In a directory of my choice I pick the repositories that 
 - On an abort, git is asked to end and is killed only after a short grace period. The directory of an aborted clone is removed; a directory that existed before the clone is never deleted.
 - The provider's `protocol` decides how new clones are made. Existing clones are updated with the protocol of their `origin`, which is never rewritten.
 - The default branch is read locally from `origin/HEAD` and refreshed on every fetch.
+- A repository whose remote has no branches stays unchanged in a run. Once the remote has its first commit, the next run updates the empty clone; if its branch does not exist on the remote, it moves to the default branch.
 - Branches are deleted within one repository only, never across repositories.
 - All views share the same layout building blocks. Text from external sources is escaped before it is displayed.
 - User-facing text, documentation and issues are English.
