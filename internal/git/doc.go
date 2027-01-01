@@ -14,6 +14,9 @@
 //     Runner.Env oder Command.Env eine geschützte Variable ausdrücklich, ist
 //     das ein Fehler (ErrProtectedEnv, nennt nur den Namen); alle anderen
 //     Namen werden übernommen.
+//   - Repo: Geerbte Variablen, die git auf ein anderes Repo lenken (GIT_DIR,
+//     GIT_WORK_TREE, GIT_INDEX_FILE usw.), werden entfernt. Maßgeblich ist
+//     Command.Dir.
 //   - Credential-Helper: Jedem Aufruf wird `-c credential.helper=` vorangestellt.
 //     Das leert die Liste der Helper aus System-, Nutzer- und Repo-Config
 //     (z. B. osxkeychain, Git Credential Manager). Es werden also keine

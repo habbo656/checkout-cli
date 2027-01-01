@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -193,7 +194,7 @@ func (r *Runner) Run(ctx context.Context, c Command) (Result, error) {
 		return Result{ExitCode: -1}, &NotFoundError{Path: path, Err: err}
 	}
 
-	env := append(mergeEnv(os.Environ(), r.Env, c.Env), forcedEnv...)
+	env := append(mergeEnv(inheritedEnv(), r.Env, c.Env), forcedEnv...)
 	httpsOnly := false
 	if networkCommands[c.Subcommand] {
 		if c.Transport == TransportHTTPS {
@@ -253,6 +254,20 @@ func execute(ctx context.Context, path, dir, sub string, args, env []string) (Re
 		return res, &ExitError{Subcommand: sub, ExitCode: res.ExitCode, stderr: res.Stderr}
 	}
 	return res, fmt.Errorf("%s konnte nicht ausgeführt werden: %w", commandName(sub), err)
+}
+
+// repoEnv sind Variablen, mit denen git ein anderes Repo benutzt als das im
+// Arbeitsverzeichnis (z. B. gesetzt, wenn das Tool aus einem git-Hook startet).
+var repoEnv = map[string]bool{
+	"GIT_DIR": true, "GIT_WORK_TREE": true, "GIT_COMMON_DIR": true,
+	"GIT_INDEX_FILE": true, "GIT_OBJECT_DIRECTORY": true,
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES": true, "GIT_NAMESPACE": true, "GIT_PREFIX": true,
+}
+
+// inheritedEnv ist die Programmumgebung ohne repoEnv: Welches Repo gemeint ist,
+// bestimmt allein Command.Dir.
+func inheritedEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(e string) bool { return repoEnv[envName(e)] })
 }
 
 // mergeEnv setzt die Umgebung zusammen; später genannte Einträge gewinnen

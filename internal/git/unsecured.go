@@ -29,10 +29,13 @@ type Unsecured struct {
 	// Branches sind die lokalen Branches mit ungepushten Commits, nach Namen
 	// sortiert.
 	Branches []UnpushedBranch
+	// Detached ist bei detached HEAD die Zahl der Commits, die in keinem
+	// lokalen Branch und in keinem Remote-Branch stehen.
+	Detached int
 }
 
 // Any meldet, ob etwas Ungesichertes vorliegt.
-func (u Unsecured) Any() bool { return u.Changes || len(u.Branches) > 0 }
+func (u Unsecured) Any() bool { return u.Changes || len(u.Branches) > 0 || u.Detached > 0 }
 
 var aheadRe = regexp.MustCompile(`ahead (\d+)`)
 
@@ -46,7 +49,9 @@ var aheadRe = regexp.MustCompile(`ahead (\d+)`)
 func (r *Runner) UnsecuredWork(ctx context.Context, dir string) (Unsecured, error) {
 	var u Unsecured
 
-	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "status", Args: []string{"--porcelain"}})
+	// Beide Optionen ausdrücklich: Die Config des Nutzers
+	// (status.showUntrackedFiles, *.ignoreSubmodules) darf nichts verstecken.
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "status", Args: []string{"--porcelain", "--untracked-files=normal", "--ignore-submodules=none"}})
 	if err != nil {
 		return Unsecured{}, err
 	}
@@ -72,7 +77,7 @@ func (r *Runner) UnsecuredWork(ctx context.Context, dir string) (Unsecured, erro
 			}
 		} else {
 			b.NoUpstream = true
-			b.Ahead, err = r.unpushedCount(ctx, dir, name)
+			b.Ahead, err = r.countCommits(ctx, dir, "refs/heads/"+name, "--not", "--remotes")
 			if err != nil {
 				return Unsecured{}, err
 			}
@@ -81,13 +86,25 @@ func (r *Runner) UnsecuredWork(ctx context.Context, dir string) (Unsecured, erro
 			u.Branches = append(u.Branches, b)
 		}
 	}
+
+	// Auf einem Branch ist das Ergebnis immer 0. Ohne Commit (leeres Repo,
+	// abgebrochener Klon) gibt es nichts zu zählen.
+	head, err := r.Head(ctx, dir)
+	if err != nil {
+		return Unsecured{}, err
+	}
+	if head != "" {
+		u.Detached, err = r.countCommits(ctx, dir, head, "--not", "--branches", "--remotes")
+		if err != nil {
+			return Unsecured{}, err
+		}
+	}
 	return u, nil
 }
 
-// unpushedCount zählt die Commits von branch, die in keinem Remote-Branch
-// enthalten sind.
-func (r *Runner) unpushedCount(ctx context.Context, dir, branch string) (int, error) {
-	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "rev-list", Args: []string{"--count", "refs/heads/" + branch, "--not", "--remotes"}})
+// countCommits zählt die Commits, die `git rev-list revs...` auswählt.
+func (r *Runner) countCommits(ctx context.Context, dir string, revs ...string) (int, error) {
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "rev-list", Args: append([]string{"--count"}, revs...)})
 	if err != nil {
 		return 0, err
 	}

@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"os"
 	"reflect"
 	"testing"
 )
@@ -151,5 +152,62 @@ func TestUnsecuredWorkNoRepoIsError(t *testing.T) {
 	r := updateRunner()
 	if _, err := r.UnsecuredWork(context.Background(), t.TempDir()); err == nil {
 		t.Fatal("Fehler erwartet")
+	}
+}
+
+func TestUnsecuredWorkDetachedCommits(t *testing.T) {
+	r := updateRunner()
+	_, clone := newClone(t, r)
+	mustRun(t, r, clone, "checkout", "--detach")
+	if u := unsecured(t, r, clone); u.Any() {
+		t.Errorf("UnsecuredWork = %+v; ohne eigene Commits nichts erwartet", u)
+	}
+	commitFile(t, r, clone, "c1.txt", "c1\n")
+	if u := unsecured(t, r, clone); u.Detached != 1 || !u.Any() {
+		t.Errorf("UnsecuredWork = %+v; erwartet Detached 1", u)
+	}
+	mustRun(t, r, clone, "branch", "gesichert")
+	if u := unsecured(t, r, clone); u.Detached != 0 || len(u.Branches) != 1 {
+		t.Errorf("UnsecuredWork = %+v; erwartet nur den Branch", u)
+	}
+}
+
+// Die Config des Nutzers darf untracked Files nicht verstecken.
+func TestUnsecuredWorkIgnoresStatusConfig(t *testing.T) {
+	r := updateRunner()
+	_, clone := newClone(t, r)
+	mustRun(t, r, clone, "config", "status.showUntrackedFiles", "no")
+	writeFile(t, clone, "untracked.txt", "x\n")
+	if u := unsecured(t, r, clone); !u.Changes {
+		t.Errorf("UnsecuredWork = %+v; erwartet Changes", u)
+	}
+}
+
+// Ein geerbtes GIT_DIR darf die Prüfung nicht auf ein anderes Repo lenken.
+func TestUnsecuredWorkIgnoresInheritedGitDir(t *testing.T) {
+	r := updateRunner()
+	_, clone := newClone(t, r)
+	_, other := newClone(t, r)
+	writeFile(t, clone, "untracked.txt", "x\n")
+	t.Setenv("GIT_DIR", other+"/.git")
+	t.Setenv("GIT_WORK_TREE", other)
+	if u := unsecured(t, r, clone); !u.Changes {
+		t.Errorf("UnsecuredWork = %+v; erwartet Changes", u)
+	}
+}
+
+// Ein abgebrochener Klon (HEAD zeigt auf den Platzhalter von git) lässt sich
+// prüfen, sonst könnte das Tool ihn nicht entfernen.
+func TestUnsecuredWorkInterruptedClone(t *testing.T) {
+	r := updateRunner()
+	dir := newRepo(t, r)
+	mustRun(t, r, dir, "update-ref", "-d", "refs/heads/main")
+	mustRun(t, r, dir, "rm", "-r", "-f", "--cached", ".")
+	if err := os.Remove(dir + "/a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir+"/.git", "HEAD", "ref: refs/heads/.invalid\n")
+	if u := unsecured(t, r, dir); u.Any() {
+		t.Errorf("UnsecuredWork = %+v; erwartet nichts Ungesichertes", u)
 	}
 }

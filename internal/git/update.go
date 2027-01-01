@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -20,6 +21,9 @@ var ErrNoDefaultBranch = errors.New("Default-Branch unbekannt (origin/HEAD fehlt
 // *ExitError von git (soweit git fehlschlug), dessen Details den git-Text
 // liefern.
 var ErrConflict = errors.New("Konflikt")
+
+// ErrStashMissing meldet, dass der gesuchte Stash nicht (mehr) existiert.
+var ErrStashMissing = errors.New("der Stash des Tools existiert nicht mehr")
 
 // CurrentBranch liefert den Namen des ausgecheckten Branches in dir. Steht das
 // Repo auf keinem Branch, ist der Fehler ErrDetachedHEAD.
@@ -104,18 +108,63 @@ func (r *Runner) Checkout(ctx context.Context, dir, branch string) error {
 	return err
 }
 
-// Stash legt die uncommitteten Änderungen in dir in einen Stash. Der Aufrufer
-// prüft vorher mit HasChanges; ohne Änderungen legt git nichts an.
-func (r *Runner) Stash(ctx context.Context, dir string) error {
-	_, err := r.Run(ctx, Command{Dir: dir, Subcommand: "stash"})
-	return err
+// Stash legt die uncommitteten Änderungen in dir in einen Stash und liefert
+// dessen Commit (SHA) für StashPop. Legt git nichts an, ist das Ergebnis "" ohne
+// Fehler. Das kommt auch vor, wenn HasChanges Änderungen meldet: Änderungen in
+// Submodulen fasst `git stash` nicht an, endet aber erfolgreich.
+func (r *Runner) Stash(ctx context.Context, dir string) (string, error) {
+	before, err := r.topStash(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	if _, err := r.Run(ctx, Command{Dir: dir, Subcommand: "stash"}); err != nil {
+		return "", err
+	}
+	after, err := r.topStash(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	if after == before {
+		return "", nil
+	}
+	return after, nil
 }
 
-// StashPop holt den obersten Stash zurück. Bei einem Konflikt ist der Fehler
-// ErrConflict (der Stash bleibt dann erhalten, die Konfliktmarkierungen im
-// Arbeitsverzeichnis); siehe DiscardConflict.
-func (r *Runner) StashPop(ctx context.Context, dir string) error {
-	_, err := r.Run(ctx, Command{Dir: dir, Subcommand: "stash", Args: []string{"pop"}})
+// topStash liefert den Commit des obersten Stashes, "" ohne Stash.
+func (r *Runner) topStash(ctx context.Context, dir string) (string, error) {
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "rev-parse", Args: []string{"--verify", "--quiet", "refs/stash"}})
+	var ee *ExitError
+	if errors.As(err, &ee) && ee.ExitCode == 1 {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(res.Stdout), nil
+}
+
+// StashPop holt den Stash mit dem Commit stash (siehe Stash) zurück, auch wenn
+// inzwischen andere Stashes darüber liegen. Gibt es ihn nicht mehr, ist der
+// Fehler ErrStashMissing und kein anderer Stash wird angefasst. Bei einem
+// Konflikt ist der Fehler ErrConflict (der Stash bleibt dann erhalten, die
+// Konfliktmarkierungen im Arbeitsverzeichnis); siehe DiscardConflict.
+func (r *Runner) StashPop(ctx context.Context, dir, stash string) error {
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "stash", Args: []string{"list", "--format=%H"}})
+	if err != nil {
+		return err
+	}
+	idx := slices.Index(strings.Fields(res.Stdout), stash)
+	if idx < 0 {
+		return ErrStashMissing
+	}
+	_, err = r.Run(ctx, Command{Dir: dir, Subcommand: "stash", Args: []string{"pop", fmt.Sprintf("stash@{%d}", idx)}})
+	return r.asConflict(ctx, dir, err)
+}
+
+// StashApply wendet den Stash-Commit stash an, auch wenn er nicht mehr in der
+// Stash-Liste steht (z. B. nach StashPop). Konflikte wie bei StashPop.
+func (r *Runner) StashApply(ctx context.Context, dir, stash string) error {
+	_, err := r.Run(ctx, Command{Dir: dir, Subcommand: "stash", Args: []string{"apply", stash}})
 	return r.asConflict(ctx, dir, err)
 }
 

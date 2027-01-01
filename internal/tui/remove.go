@@ -379,6 +379,9 @@ func (v *removeView) confirmFooter(l layout, footer []string, r removeRepo) ([]s
 		if v.unsecured.Changes {
 			footer = append(footer, l.text(mcErr, "  - uncommittete Änderungen (auch neue, nicht versionierte Dateien)"))
 		}
+		if n := v.unsecured.Detached; n > 0 {
+			footer = append(footer, l.text(mcErr, "  - detached HEAD: "+commits(n)+" in keinem Branch"))
+		}
 		brs := v.unsecured.Branches
 		shown := len(brs)
 		if avail := l.maxFooter() - len(footer) - len(ask); shown > avail {

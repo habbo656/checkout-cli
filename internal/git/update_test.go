@@ -217,8 +217,9 @@ func TestStashAndPop(t *testing.T) {
 	_, clone := newClone(t, r)
 	writeFile(t, clone, "a.txt", "geändert\n")
 
-	if err := r.Stash(ctx, clone); err != nil {
-		t.Fatal(err)
+	stash, err := r.Stash(ctx, clone)
+	if err != nil || stash == "" {
+		t.Fatalf("Stash = %q, %v", stash, err)
 	}
 	if has, _ := r.HasChanges(ctx, clone); has || readFile(t, clone, "a.txt") != "a\n" {
 		t.Error("nach Stash muss das Verzeichnis sauber sein")
@@ -227,7 +228,7 @@ func TestStashAndPop(t *testing.T) {
 		t.Fatalf("Stashes = %d; erwartet 1", n)
 	}
 
-	if err := r.StashPop(ctx, clone); err != nil {
+	if err := r.StashPop(ctx, clone, stash); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, clone, "a.txt"); got != "geändert\n" {
@@ -244,12 +245,13 @@ func TestStashPopConflict(t *testing.T) {
 	_, clone := newClone(t, r)
 
 	writeFile(t, clone, "a.txt", "stash\n")
-	if err := r.Stash(ctx, clone); err != nil {
-		t.Fatal(err)
+	stash, err := r.Stash(ctx, clone)
+	if err != nil || stash == "" {
+		t.Fatalf("Stash = %q, %v", stash, err)
 	}
 	commitFile(t, r, clone, "a.txt", "commit\n")
 
-	err := r.StashPop(ctx, clone)
+	err = r.StashPop(ctx, clone, stash)
 	var ee *ExitError
 	if !errors.Is(err, ErrConflict) || !errors.As(err, &ee) || ee.Subcommand != "stash" {
 		t.Fatalf("erwartet ErrConflict mit *ExitError, bekam %v", err)
@@ -275,14 +277,58 @@ func TestStashPopConflict(t *testing.T) {
 	}
 }
 
-func TestStashPopOtherFailureIsNoConflict(t *testing.T) {
+// Ohne den eigenen Stash wird kein fremder angefasst.
+func TestStashPopMissing(t *testing.T) {
 	r := updateRunner()
+	ctx := context.Background()
 	_, clone := newClone(t, r)
+	writeFile(t, clone, "a.txt", "fremd\n")
+	if _, err := r.Stash(ctx, clone); err != nil {
+		t.Fatal(err)
+	}
 
-	err := r.StashPop(context.Background(), clone) // kein Stash vorhanden
-	var ee *ExitError
-	if err == nil || errors.Is(err, ErrConflict) || !errors.As(err, &ee) {
-		t.Fatalf("*ExitError ohne ErrConflict erwartet, bekam %v", err)
+	err := r.StashPop(ctx, clone, strings.Repeat("0", 40))
+	if !errors.Is(err, ErrStashMissing) || errors.Is(err, ErrConflict) {
+		t.Fatalf("ErrStashMissing erwartet, bekam %v", err)
+	}
+	if n := stashCount(t, r, clone); n != 1 {
+		t.Errorf("Stashes = %d; der fremde Stash muss bleiben", n)
+	}
+}
+
+// StashPop trifft den eigenen Stash, auch wenn ein neuerer darüber liegt.
+func TestStashPopBelowNewer(t *testing.T) {
+	r := updateRunner()
+	ctx := context.Background()
+	_, clone := newClone(t, r)
+	writeFile(t, clone, "a.txt", "eigen\n")
+	stash, err := r.Stash(ctx, clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, clone, "a.txt", "neuer\n")
+	if _, err := r.Stash(ctx, clone); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.StashPop(ctx, clone, stash); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, clone, "a.txt"); got != "eigen\n" {
+		t.Errorf("a.txt = %q; erwartet den eigenen Stash", got)
+	}
+}
+
+// Ohne stashbare Änderungen meldet Stash "" statt eines älteren Stashes.
+func TestStashNothing(t *testing.T) {
+	r := updateRunner()
+	ctx := context.Background()
+	_, clone := newClone(t, r)
+	writeFile(t, clone, "a.txt", "alt\n")
+	if _, err := r.Stash(ctx, clone); err != nil {
+		t.Fatal(err)
+	}
+	if stash, err := r.Stash(ctx, clone); err != nil || stash != "" {
+		t.Errorf("Stash = %q, %v; erwartet leer", stash, err)
 	}
 }
 

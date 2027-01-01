@@ -71,7 +71,9 @@ Die Ansicht arbeitet immer die ganze Repo-Liste (`repos:`, siehe unten) ab. Vorh
 | `Enter` | Alle Einträge auschecken bzw. aktualisieren (nur einmal pro Öffnen) |
 | `↑` / `↓`, `k` / `j` | Cursor bewegen (die Liste scrollt) |
 | `d` | Details zum Eintrag unter dem Cursor: der Text von git (nur bei Fehlern, nur auf Wunsch). `Esc` oder `d` schließt sie |
-| `Esc` | Zurück. Laufende Arbeit wird abgebrochen |
+| `Esc` | Zurück. Wird gerade an Repos gearbeitet, fragt das Tool nach: `1` oder `Esc` arbeitet weiter, `2` bricht ab und verlässt die Ansicht |
+
+**Abbrechen bei laufender Arbeit:** Nach der Bestätigung brechen laufende Klone und Fetches ab, wartende Repos starten nicht mehr. Hat ein Update schon begonnen (Stash, Branch-Wechsel, Pull), wird es noch beendet, ein Pull höchstens 10 Sekunden lang; erst dann schließt sich die Ansicht. Bleibt in einem Repo etwas zurück (Änderungen im Stash, Konflikt), bleibt sie offen und zeigt es. `Ctrl+C` beendet ohne Nachfrage, das Programm wartet danach ebenso auf begonnene Updates und gibt solche Hinweise im Terminal aus.
 
 Pro Eintrag gilt:
 
@@ -85,6 +87,8 @@ Pro Eintrag gilt:
   5. **Vorgang abbrechen:** Es starten keine weiteren Repos, offene Fragen entfallen. Bereits laufende Repos werden noch fertig bearbeitet. Die Zeilen der nicht bearbeiteten Repos zeigen „abgebrochen“. Danach fragt das Tool (sobald nichts mehr läuft):
      - `1` **Belassen:** Die Repos bleiben im aktuellen Zustand, die Zusammenfassung („Abgebrochen: …“) erscheint. `Esc` wirkt wie Belassen und verlässt die Ansicht.
      - `2` **Zurücksetzen:** Bei allen Repos, in denen das Tool etwas getan hat, werden Branch-Wechsel und Stashes rückgängig gemacht: Zurückgeholte Änderungen kommen wieder in den Stash, das Repo wechselt auf den ursprünglichen Branch (bei detached HEAD auf den ursprünglichen Commit), der Stash wird dort zurückgeholt. Bereits durchgeführte Klone und Updates (Pulls) bleiben erhalten. Die Zeile zeigt „zurückgesetzt“; scheitert das Zurücksetzen eines Repos (z. B. weil der ursprüngliche Branch nicht mehr existiert), steht dort „Zurücksetzen fehlgeschlagen“ mit der Fehlermeldung (Text von git per `d`), der Stash bleibt dann erhalten, und die übrigen Repos werden trotzdem zurückgesetzt. Die Zusammenfassung zählt die zurückgesetzten Repos und die Fehler.
+
+  **Fehler nach dem Stashen:** Scheitert der Wechsel, oder bei „Stashen + zurückholen“ der Pull, stellt das Tool Branch und Änderungen wieder her. Geht das nicht (z. B. Konflikt beim Pull) oder war „Stashen“ gewählt, sagt die Fehlermeldung, dass die Änderungen noch im Stash liegen. Das Tool fasst nur seinen eigenen Stash an. Änderungen in Submodulen legt git nicht in den Stash, sie bleiben im Arbeitsverzeichnis.
 
   Das Tool merkt sich pro Repo, was es getan hat (Stash angelegt, Branch gewechselt, Stash zurückgeholt).
 - **Ordner ohne Git-Repo, mit anderem `origin` als dem Eintrag (SSH- oder HTTPS-URL) oder mit unbekanntem Provider:** Fehler, der Ordner bleibt unverändert.
@@ -117,7 +121,7 @@ Erste Version: gemergte lokale Branches **eines** Repos mit einer Aktion lösche
 Entfernt **ein** Repo pro Durchgang: Der Ordner `<startordner>/<dir>` wird gelöscht und der Eintrag aus `repos:` genommen.
 
 1. **Repo wählen:** Die Ansicht listet alle Einträge der Repo-Liste; Einträge, deren Ordner fehlt, tragen den Status `nicht ausgecheckt`. Ist die Repo-Liste leer oder ungültig, zeigt die Ansicht einen Hinweis bzw. die Fehler, und nur `Esc` wirkt.
-2. **Prüfen:** Nach `Enter` ermittelt das Tool die ungesicherte Arbeit (ohne Netzwerkzugriff, nach dem lokalen Stand der Remote-Branches): uncommittete Änderungen (auch untracked Files) und lokale Branches mit ungepushten Commits (kein Upstream und Commits, die in keinem Remote-Branch stehen, oder Commits vor dem Upstream). Stashes zählen nicht. `Esc` bricht die Prüfung ab. Lässt sie sich nicht durchführen (z. B. Ordner ohne eigenes Git-Repo), meldet die Ansicht den Grund und entfernt nichts.
+2. **Prüfen:** Nach `Enter` ermittelt das Tool die ungesicherte Arbeit (ohne Netzwerkzugriff, nach dem lokalen Stand der Remote-Branches): uncommittete Änderungen (auch untracked Files) und lokale Branches mit ungepushten Commits (kein Upstream und Commits, die in keinem Remote-Branch stehen, oder Commits vor dem Upstream), bei detached HEAD auch Commits, die in keinem Branch stehen. Stashes und ignorierte Dateien zählen nicht. `Esc` bricht die Prüfung ab. Lässt sie sich nicht durchführen (z. B. Ordner ohne eigenes Git-Repo), meldet die Ansicht den Grund und entfernt nichts.
 3. **Bestätigen:** Das Tool fragt immer nach: `1` entfernt, `2` oder `Esc` bricht ab. Gibt es ungesicherte Arbeit, steht darüber im Statusbereich eine rot hinterlegte Warnung mit der Auflistung (Änderungen, Branches mit Anzahl der Commits); sind es mehr Branches, als der Statusbereich fasst, wird die Liste gekürzt („… und N weitere Branches“), die Nachfrage bleibt sichtbar. Fehlt der Ordner, wird nur der Listeneintrag entfernt.
 4. **Ergebnis:** Zuerst wird der Ordner gelöscht, danach der Eintrag aus `.checkout-cli/config.yaml` genommen. Bei Erfolg kehrt die Ansicht direkt zur aktualisierten Repo-Auswahl zurück (der Cursor steht auf dem Nachbar-Eintrag) und zeigt im Statusbereich kurz `<repo> entfernt`; die Meldung verschwindet mit der nächsten Taste. Scheitert das Löschen, bleibt der Eintrag erhalten, scheitert das Schreiben der Liste, bleibt er in der Liste; in beiden Fällen zeigt die Ansicht den Fehler, und `Esc` führt zur Repo-Auswahl.
 

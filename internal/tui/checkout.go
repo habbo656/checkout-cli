@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -56,8 +58,71 @@ const (
 
 // action ist eine durchgeführte Aktion in einem Repo.
 type action struct {
-	kind actionKind
-	from string
+	kind  actionKind
+	from  string
+	stash string // bei actStashed und actStashPopped: Commit des Stashes
+}
+
+// errStashLeft ergänzt einen Fehler, nach dem die Änderungen des Nutzers noch
+// im Stash liegen.
+var errStashLeft = errors.New("die Änderungen liegen noch im Stash (git stash list)")
+
+// errResetStopped meldet ein Repo, das wegen des Verlassens nicht mehr
+// zurückgesetzt wurde.
+var errResetStopped = errors.New("nicht zurückgesetzt, weil abgebrochen wurde")
+
+// pullGrace ist die Zeit, die ein laufender Pull nach dem Abbruch noch bekommt:
+// Ihn sofort zu beenden, könnte einen halben Rebase hinterlassen.
+const pullGrace = 10 * time.Second
+
+// graceContext liefert einen Context, der erst d nach ctx endet.
+func graceContext(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-time.After(d):
+			cancel()
+		case <-out.Done():
+		}
+	})
+	return out, func() { stop(); cancel() }
+}
+
+// workTracker zählt laufende Arbeit, damit das Programm vor dem Ende darauf
+// warten kann (Ctrl+C). notes sind Hinweise zu Repos, deren Ergebnis nach dem
+// Schließen niemand mehr sieht.
+type workTracker struct {
+	mu     sync.Mutex
+	wg     sync.WaitGroup
+	closed bool
+	notes  []string
+}
+
+// begin meldet Arbeit an; false, wenn die Ansicht schon geschlossen ist.
+func (w *workTracker) begin() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return false
+	}
+	w.wg.Add(1)
+	return true
+}
+
+// end meldet Arbeit ab; note ("" für keinen) ist ein Hinweis für den Nutzer.
+func (w *workTracker) end(note string) {
+	w.mu.Lock()
+	if w.closed && note != "" {
+		w.notes = append(w.notes, note)
+	}
+	w.mu.Unlock()
+	w.wg.Done()
+}
+
+func (w *workTracker) close() {
+	w.mu.Lock()
+	w.closed = true
+	w.mu.Unlock()
 }
 
 // askInfo beschreibt die Nachfrage zu einem Repo. Ohne conflict geht es um
@@ -181,6 +246,18 @@ type syncResult struct {
 	err     error
 }
 
+// leftover liefert den Fehler, wenn das Repo in einem Zustand blieb, um den
+// sich der Nutzer kümmern muss (Änderungen im Stash, Konflikt), sonst nil.
+func (r syncResult) leftover() error {
+	if r.ask != nil {
+		return r.ask.conflict
+	}
+	if errors.Is(r.err, errStashLeft) || errors.Is(r.err, git.ErrConflict) {
+		return r.err
+	}
+	return nil
+}
+
 // syncDoneMsg meldet das Ende eines Arbeitsschritts an Eintrag idx.
 type syncDoneMsg struct {
 	idx int
@@ -208,6 +285,10 @@ type checkoutView struct {
 	resetAsk  bool  // nach dem Abbrechen: Frage Belassen / Zurücksetzen ist offen
 	resetting bool  // Zurücksetzen läuft
 	resetDone bool  // Zurücksetzen ist beendet
+	leaveAsk  bool  // Esc bei laufender Arbeit: Frage Weiterarbeiten / Abbrechen ist offen
+	stopping  bool  // Abbrechen bestätigt, laufende Schritte enden noch
+	stopped   bool  // abgebrochen, die Ansicht bleibt wegen eines Hinweises offen
+	kept      bool  // beim Abbrechen blieb etwas zurück, das der Nutzer wissen muss
 	queue     []int // Einträge, die auf eine Antwort warten (der erste wird gefragt)
 	items     []checkoutItem
 	next      int  // nächster Eintrag, der gestartet wird
@@ -216,6 +297,8 @@ type checkoutView struct {
 	details   bool // Detailansicht des Eintrags unter dem Cursor
 	cursor    int
 	offset    int
+
+	work workTracker
 
 	width, height int
 }
@@ -263,7 +346,37 @@ func (v *checkoutView) Init() tea.Cmd {
 
 // Close bricht laufende Arbeit ab. Das Menü ruft es beim Verlassen der Ansicht
 // und vor dem Beenden auf.
-func (v *checkoutView) Close() { v.cancel() }
+func (v *checkoutView) Close() {
+	v.work.close()
+	v.cancel()
+}
+
+// Wait wartet nach Close, bis begonnene Schritte sauber beendet sind, und
+// liefert Hinweise zu Repos, in denen etwas zurückblieb (siehe Run).
+func (v *checkoutView) Wait() []string {
+	v.work.wg.Wait()
+	return v.work.notes
+}
+
+// sync führt den Arbeitsschritt f an Eintrag idx aus und meldet sein Ergebnis.
+func (v *checkoutView) sync(idx int, f func() syncResult) tea.Cmd {
+	path := v.items[idx].entry.Path
+	return func() tea.Msg {
+		if !v.work.begin() {
+			return syncDoneMsg{idx: idx, syncResult: syncResult{err: context.Canceled}}
+		}
+		res := f()
+		note := ""
+		if err := res.leftover(); err != nil {
+			note = safeText(path) + ": " + errText(err)
+		}
+		v.work.end(note)
+		return syncDoneMsg{idx: idx, syncResult: res}
+	}
+}
+
+// busy meldet, ob gerade an Repos gearbeitet wird.
+func (v *checkoutView) busy() bool { return v.running > 0 || v.resetting }
 
 func (v *checkoutView) leave() (tea.Model, tea.Cmd) { return v, backCmd(v.id) }
 
@@ -288,6 +401,17 @@ func (v *checkoutView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		it := &v.items[msg.idx]
 		it.actions = append(it.actions, msg.actions...)
 		v.running--
+		if v.stopping {
+			if err := msg.leftover(); err != nil {
+				v.kept = true
+				v.finish(msg.idx, outUpdated, err)
+			} else if msg.ask != nil || errors.Is(msg.err, context.Canceled) {
+				v.finish(msg.idx, outAborted, nil)
+			} else {
+				v.finish(msg.idx, msg.out, msg.err)
+			}
+			return v, v.stopDone()
+		}
 		switch {
 		case msg.ask != nil && (!v.aborted || msg.ask.conflict != nil):
 			it.state, it.ask = stateAsking, msg.ask
@@ -307,9 +431,13 @@ func (v *checkoutView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if err := msg.errs[i]; err != nil {
 				v.items[i].resetErr = err
+				v.kept = true
 			} else {
 				v.items[i].reset = true
 			}
+		}
+		if v.stopping {
+			return v, v.stopDone()
 		}
 	case tea.KeyMsg:
 		return v.key(msg.String())
@@ -321,9 +449,62 @@ func (v *checkoutView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // kein Eintrag mehr läuft und keine Frage offen ist: Erst dann steht fest, was
 // zurückzusetzen ist.
 func (v *checkoutView) askReset() {
-	if v.aborted && v.running == 0 && len(v.queue) == 0 && !v.resetDone && !v.resetting {
+	if v.aborted && !v.stopping && !v.stopped && v.running == 0 && len(v.queue) == 0 && !v.resetDone && !v.resetting {
 		v.resetAsk = true
 	}
+}
+
+// dropPending beendet alle Einträge, an denen noch nicht gearbeitet wird: die
+// wartenden und die mit offener Frage. Eine Frage zum Konflikt endet wie „Nur
+// melden“.
+func (v *checkoutView) dropPending() {
+	v.next = len(v.items)
+	for _, i := range v.queue {
+		if c := v.items[i].ask.conflict; c != nil {
+			v.finish(i, outUpdated, c)
+		} else {
+			v.finish(i, outAborted, nil)
+		}
+	}
+	v.queue = nil
+	for i := range v.items {
+		if v.items[i].state == stateWaiting {
+			v.finish(i, outAborted, nil)
+		}
+	}
+}
+
+// stop bricht nach der Nachfrage ab. Begonnene Schritte enden noch sauber,
+// erst dann verlässt stopDone die Ansicht.
+func (v *checkoutView) stop() tea.Cmd {
+	v.leaveAsk = false
+	if !v.busy() {
+		return backCmd(v.id)
+	}
+	v.stopping, v.kept = true, false
+	v.cancel()
+	v.dropPending()
+	return nil
+}
+
+// stopDone verlässt die Ansicht, sobald nach stop nichts mehr läuft. Blieb in
+// einem Repo etwas zurück (Stash, Konflikt), bleibt sie offen und zeigt es.
+func (v *checkoutView) stopDone() tea.Cmd {
+	if v.busy() {
+		return nil
+	}
+	v.stopping = false
+	if !v.kept {
+		return backCmd(v.id)
+	}
+	v.stopped = true
+	for i := range v.items {
+		if it := v.items[i]; it.resetErr != nil || (syncResult{err: it.err}).leftover() != nil {
+			v.cursor = i
+			break
+		}
+	}
+	return nil
 }
 
 // resetAll macht bei allen Einträgen die Branch-Wechsel und Stashes rückgängig.
@@ -343,10 +524,21 @@ func (v *checkoutView) resetAll() tea.Cmd {
 	ctx, g := v.ctx, v.git
 	return wrapCmd(v.id, func() tea.Msg {
 		errs := map[int]error{}
+		open := v.work.begin()
+		var notes []string
 		for _, j := range jobs {
-			if err := resetEntry(ctx, g, j.path, j.actions); err != nil {
-				errs[j.idx] = err
+			err := errResetStopped
+			if open && ctx.Err() == nil {
+				// Ein begonnenes Repo wird auch nach einem Abbruch fertig.
+				err = resetEntry(context.WithoutCancel(ctx), g, j.path, j.actions)
 			}
+			if err != nil {
+				errs[j.idx] = err
+				notes = append(notes, safeText(filepath.Base(j.path))+": "+errText(err))
+			}
+		}
+		if open {
+			v.work.end(strings.Join(notes, "\n"))
 		}
 		return resetDoneMsg{errs}
 	})
@@ -355,20 +547,34 @@ func (v *checkoutView) resetAll() tea.Cmd {
 // resetEntry macht die Aktionen eines Repos in umgekehrter Reihenfolge
 // rückgängig. Beim ersten Fehler bricht es für dieses Repo ab.
 func resetEntry(ctx context.Context, g *git.Runner, path string, actions []action) error {
+	popped, again := false, "" // zurückgeholter Stash und sein erneut angelegter Ersatz
 	for i := len(actions) - 1; i >= 0; i-- {
 		a := actions[i]
 		switch a.kind {
 		case actStashPopped:
 			// Die zurückgeholten Änderungen wieder in den Stash legen.
-			if err := g.Stash(ctx, path); err != nil {
+			sha, err := g.Stash(ctx, path)
+			if err != nil {
 				return fmt.Errorf("Zurücksetzen (Änderungen wieder stashen): %w", err)
 			}
+			popped, again = true, sha
 		case actSwitched:
 			if err := g.Checkout(ctx, path, a.from); err != nil {
 				return fmt.Errorf("Zurücksetzen (Wechsel zurück auf „%s“): %w", a.from, err)
 			}
 		case actStashed:
-			if err := g.StashPop(ctx, path); err != nil {
+			var err error
+			switch {
+			case !popped:
+				err = g.StashPop(ctx, path, a.stash)
+			case again != "":
+				err = g.StashPop(ctx, path, again)
+			default:
+				// Auf dem anderen Branch war nichts mehr zu stashen (dort schon
+				// enthalten): den ursprünglichen Stash-Commit anwenden.
+				err = g.StashApply(ctx, path, a.stash)
+			}
+			if err != nil {
 				return fmt.Errorf("Zurücksetzen (Stash zurückholen): %w", err)
 			}
 		}
@@ -395,26 +601,8 @@ func (v *checkoutView) answer(dec decision) (tea.Model, tea.Cmd) {
 	if dec == decAbort {
 		// Laufende Einträge werden fertig bearbeitet, es startet nichts Neues.
 		v.aborted = true
-		v.next = len(v.items)
 		v.finish(idx, outAborted, nil)
-		var conflicts []int
-		for _, i := range v.queue {
-			if v.items[i].ask.conflict != nil {
-				conflicts = append(conflicts, i)
-				continue
-			}
-			v.finish(i, outAborted, nil)
-		}
-		v.queue = nil
-		for _, i := range conflicts {
-			// Die Frage zum Konflikt entfällt: wie „Nur melden“.
-			v.finish(i, outUpdated, v.items[i].ask.conflict)
-		}
-		for i := range v.items {
-			if v.items[i].state == stateWaiting {
-				v.finish(i, outAborted, nil)
-			}
-		}
+		v.dropPending()
 		v.askReset()
 		return v, nil
 	}
@@ -422,9 +610,9 @@ func (v *checkoutView) answer(dec decision) (tea.Model, tea.Cmd) {
 	it.state, it.ask = stateRunning, nil
 	v.running++
 	entry, ctx, g, cfg, toDefault := it.entry, v.ctx, v.git, v.cfg, v.toDefault
-	return v, wrapCmd(v.id, func() tea.Msg {
-		return syncDoneMsg{idx: idx, syncResult: resumeEntry(ctx, g, cfg, entry, toDefault, dec)}
-	})
+	return v, wrapCmd(v.id, v.sync(idx, func() syncResult {
+		return resumeEntry(ctx, g, cfg, entry, toDefault, dec)
+	}))
 }
 
 // answerConflict verarbeitet die Antwort auf die Frage zum Konflikt bei
@@ -444,13 +632,13 @@ func (v *checkoutView) answerConflict(discard bool) (tea.Model, tea.Cmd) {
 	it.state, it.ask = stateRunning, nil
 	v.running++
 	path, ctx, g := filepath.Join(v.cfg.WorkDir, it.entry.Dir), v.ctx, v.git
-	return v, wrapCmd(v.id, func() tea.Msg {
+	return v, wrapCmd(v.id, v.sync(idx, func() syncResult {
 		res := syncResult{out: outUpdated, err: fmt.Errorf("%w; Konflikt verworfen", cerr)}
-		if err := g.DiscardConflict(ctx, path); err != nil {
+		if err := g.DiscardConflict(context.WithoutCancel(ctx), path); err != nil {
 			res.err = fmt.Errorf("%w; Konflikt verwerfen fehlgeschlagen: %w", cerr, err)
 		}
-		return syncDoneMsg{idx: idx, syncResult: res}
-	})
+		return res
+	}))
 }
 
 func (v *checkoutView) key(s string) (tea.Model, tea.Cmd) {
@@ -460,10 +648,26 @@ func (v *checkoutView) key(s string) (tea.Model, tea.Cmd) {
 		}
 		return v, nil
 	}
+	if v.stopping {
+		return v, nil
+	}
+	if v.leaveAsk {
+		switch s {
+		case "esc", "1":
+			v.leaveAsk = false
+		case "2":
+			return v, v.stop()
+		}
+		return v, nil
+	}
 	if v.details {
 		if s == "esc" || s == "d" {
 			v.details = false
 		}
+		return v, nil
+	}
+	if s == "esc" && v.busy() {
+		v.leaveAsk = true
 		return v, nil
 	}
 	if v.resetAsk {
@@ -546,9 +750,9 @@ func (v *checkoutView) launch() []tea.Cmd {
 		v.items[idx].state = stateRunning
 		v.running++
 		entry, ctx, g, cfg, toDefault := v.items[idx].entry, v.ctx, v.git, v.cfg, v.toDefault
-		cmds = append(cmds, func() tea.Msg {
-			return syncDoneMsg{idx: idx, syncResult: syncEntry(ctx, g, cfg, entry, toDefault)}
-		})
+		cmds = append(cmds, v.sync(idx, func() syncResult {
+			return syncEntry(ctx, g, cfg, entry, toDefault)
+		}))
 	}
 	return cmds
 }
@@ -646,6 +850,10 @@ func resumeEntry(ctx context.Context, g *git.Runner, cfg *config.Config, e confi
 // decNone ist), und dec bestimmt das Weitere: Überspringen, Stashen (der Stash
 // bleibt liegen), Stashen + zurückholen oder nur auf dem Branch aktualisieren.
 // Die durchgeführten Aktionen stehen im Ergebnis, auch bei einem Fehler.
+//
+// Ab dem ersten verändernden Schritt wirkt ein Abbruch von ctx nicht mehr
+// (beim Pull erst nach pullGrace), damit gestashte Änderungen nicht liegen
+// bleiben. Scheitert ein Schritt nach dem Stashen, siehe undoStash.
 func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p config.Provider, e config.Repo, toDefault bool, dec decision) syncResult {
 	path := filepath.Join(cfg.WorkDir, e.Dir)
 	var res syncResult
@@ -654,7 +862,8 @@ func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p confi
 		res.err = err
 		return res
 	}
-	switched, stashed := false, false
+	switched, stash := false, "" // stash: Commit des eigenen Stashes
+	local := context.WithoutCancel(ctx)
 	if toDefault {
 		def, err := g.DefaultBranch(ctx, path)
 		if err != nil {
@@ -689,12 +898,15 @@ func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p confi
 				case decUpdateOnly:
 					switched = false
 				case decStash, decStashPop:
-					if err := g.Stash(ctx, path); err != nil {
+					if stash, err = g.Stash(local, path); err != nil {
 						res.err = err
 						return res
 					}
-					stashed = true
-					res.actions = append(res.actions, action{kind: actStashed})
+					// Ohne Stash (nur Änderungen in Submodulen) gibt es auch
+					// nichts zurückzuholen.
+					if stash != "" {
+						res.actions = append(res.actions, action{kind: actStashed, stash: stash})
+					}
 				}
 			}
 		}
@@ -703,34 +915,45 @@ func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p confi
 			if detached {
 				from = before
 			}
-			if err := g.Checkout(ctx, path, def); err != nil {
+			if err := g.Checkout(local, path, def); err != nil {
 				res.err = err
-				// Die Änderungen nicht im Stash zurücklassen.
-				if stashed && g.StashPop(ctx, path) == nil {
-					res.actions = nil
+				if stash != "" {
+					undoStash(local, g, path, &res)
 				}
 				return res
 			}
 			res.actions = append(res.actions, action{kind: actSwitched, from: from})
 		}
 	}
-	if err := provider.PullRepo(ctx, g, cfg.WorkDir, p, e); err != nil {
+	pullCtx, cancel := graceContext(ctx, pullGrace)
+	err = provider.PullRepo(pullCtx, g, cfg.WorkDir, p, e)
+	cancel()
+	if err != nil {
 		res.err = err
+		switch {
+		case stash == "":
+		case errors.Is(err, git.ErrConflict) || (dec == decStash && ctx.Err() == nil):
+			// Im Konflikt lässt sich nicht zurückwechseln; bei „Stashen“
+			// soll der Stash liegen bleiben.
+			res.err = fmt.Errorf("%w; %w", err, errStashLeft)
+		default:
+			undoStash(local, g, path, &res)
+		}
 		return res
 	}
-	if stashed && dec == decStashPop {
-		if err := g.StashPop(ctx, path); err != nil {
+	if stash != "" && dec == decStashPop {
+		if err := g.StashPop(local, path, stash); err != nil {
 			if errors.Is(err, git.ErrConflict) {
 				// Der Stash bleibt liegen; der Nutzer entscheidet über den Konflikt.
 				res.ask = &askInfo{conflict: fmt.Errorf("Zurückholen des Stashes: %w", err)}
 				return res
 			}
-			res.err = err
+			res.err = fmt.Errorf("%w; %w", err, errStashLeft)
 			return res
 		}
-		res.actions = append(res.actions, action{kind: actStashPopped})
+		res.actions = append(res.actions, action{kind: actStashPopped, stash: stash})
 	}
-	after, err := g.Head(ctx, path)
+	after, err := g.Head(local, path)
 	if err != nil {
 		res.err = err
 		return res
@@ -740,6 +963,18 @@ func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p confi
 		res.out = outUpdated
 	}
 	return res
+}
+
+// undoStash macht nach einem Fehler (res.err) den Wechsel und den Stash
+// rückgängig: Der Nutzer hat seine Änderungen wieder auf dem ursprünglichen
+// Branch. Gelingt das nicht, sagt res.err, dass sie noch im Stash liegen.
+func undoStash(ctx context.Context, g *git.Runner, path string, res *syncResult) {
+	if err := resetEntry(ctx, g, path, res.actions); err != nil {
+		res.err = fmt.Errorf("%w; %w; %w", res.err, err, errStashLeft)
+		return
+	}
+	res.actions = nil
+	res.err = fmt.Errorf("%w; Branch und Änderungen wiederhergestellt", res.err)
 }
 
 // listHeight ist die Zahl der Tabellenzeilen, die auf den Bildschirm passen.
@@ -768,6 +1003,9 @@ func (v *checkoutView) scroll() {
 func (v *checkoutView) summary() string {
 	if !v.started {
 		return fmt.Sprintf("%d Repos in der Repo-Liste", len(v.items))
+	}
+	if v.stopping {
+		return "Wird abgebrochen, laufende Schritte werden noch beendet…"
 	}
 	if v.finished < len(v.items) {
 		return fmt.Sprintf("%d von %d fertig", v.finished, len(v.items))
@@ -803,7 +1041,7 @@ func (v *checkoutView) summary() string {
 		return fmt.Sprintf("Abgebrochen und zurückgesetzt: %d Repos zurückgesetzt · %d Fehler beim Zurücksetzen", reset, resetFailed)
 	}
 	head := "Fertig"
-	if v.aborted {
+	if v.aborted || v.stopped {
 		head = "Abgebrochen"
 	}
 	s := fmt.Sprintf("%s: %d geklont · %d aktualisiert · %d unverändert", head, cloned, updated, unchanged)
@@ -833,12 +1071,17 @@ var (
 	keysCheckAsk      = []keyHint{{"1-5", "Antwort wählen"}, {"Esc", "abbrechen und zurück"}}
 	keysCheckConflict = []keyHint{{"1", "Nur melden"}, {"2", "Zurücksetzen + melden"}, {"Esc", "abbrechen und zurück"}}
 	keysCheckReset    = []keyHint{{"1", "Belassen"}, {"2", "Zurücksetzen"}, {"Esc", "belassen und zurück"}}
+	keysCheckLeave    = []keyHint{{"1", "Weiterarbeiten"}, {"2", "Abbrechen und verlassen"}, {"Esc", "weiterarbeiten"}}
 	keysCheckDetails  = []keyHint{{"Esc/d", "zurück"}}
 )
 
 // keys ist die Tastenleiste der Tabellenansicht im aktuellen Zustand.
 func (v *checkoutView) keys() []keyHint {
 	switch {
+	case v.stopping:
+		return nil
+	case v.leaveAsk:
+		return keysCheckLeave
 	case v.resetAsk:
 		return keysCheckReset
 	case len(v.queue) > 0 && v.items[v.queue[0]].ask.conflict != nil:
@@ -869,6 +1112,10 @@ func (v *checkoutView) footer(l layout) []string {
 		}
 	}
 	switch {
+	case v.leaveAsk:
+		ask("? Es wird noch gearbeitet. Wirklich abbrechen und die Ansicht verlassen?",
+			"1 Weiterarbeiten",
+			"2 Abbrechen und verlassen (laufende Klone brechen ab, begonnene Updates werden noch beendet)")
 	case v.resetAsk:
 		ask("? Vorgang abgebrochen. Was soll mit den bereits bearbeiteten Repos geschehen?",
 			"1 Belassen (Zusammenfassung anzeigen)",

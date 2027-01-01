@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -385,17 +386,29 @@ func TestCheckoutParallelLimit(t *testing.T) {
 	}
 }
 
-// Verlassen der Ansicht bricht die laufende Arbeit ab.
+// Esc fragt bei laufender Arbeit nach; erst die Bestätigung bricht ab, und die
+// Ansicht schließt sich, sobald nichts mehr läuft.
 func TestCheckoutLeaveCancelsWork(t *testing.T) {
 	f := newCheckoutFixture(t)
 	f.remote(t, "r")
 	m := f.open(t)
 	v := cv(m)
-	m, _ = m.Update(keyEnter) // Arbeit gestartet, Ergebnis nicht abgeholt
-	if v.ctx.Err() != nil {
-		t.Fatal("Context darf vor dem Verlassen nicht abgebrochen sein")
+	m, work := m.Update(keyEnter) // Arbeit gestartet, Ergebnis nicht abgeholt
+	m, _ = send(t, m, keyEsc)
+	if !inSubview(m) || v.ctx.Err() != nil || !strings.Contains(m.View(), "Wirklich abbrechen") {
+		t.Fatalf("Nachfrage ohne Abbruch erwartet:\n%s", m.View())
 	}
-	m, quit := send(t, m, keyEsc)
+	checkSize(t, m.View(), 100, 30)
+	m, _ = send(t, m, runes("1"))
+	if v.leaveAsk || v.ctx.Err() != nil {
+		t.Fatal("1 soll weiterarbeiten")
+	}
+	m, _ = send(t, m, keyEsc)
+	m, _ = send(t, m, runes("2"))
+	if !inSubview(m) || !strings.Contains(m.View(), "Wird abgebrochen") {
+		t.Fatalf("Ansicht soll auf laufende Schritte warten:\n%s", m.View())
+	}
+	m, quit := send(t, m, work())
 	if quit || inSubview(m) {
 		t.Fatal("Esc soll ins Menü zurückführen")
 	}
@@ -543,6 +556,16 @@ func branchOf(t *testing.T, dir string) string {
 	return strings.TrimSpace(gitIn(t, dir, "branch", "--show-current"))
 }
 
+// withoutStash entfernt die nicht vorhersagbaren Stash-Commits.
+func withoutStash(actions []action) []action {
+	var out []action
+	for _, a := range actions {
+		a.stash = ""
+		out = append(out, a)
+	}
+	return out
+}
+
 func actionKinds(it checkoutItem) []actionKind {
 	var kinds []actionKind
 	for _, a := range it.actions {
@@ -636,7 +659,7 @@ func TestCheckoutStash(t *testing.T) {
 		t.Errorf("Stash muss liegen bleiben: %q", out)
 	}
 	want := []action{{kind: actStashed}, {kind: actSwitched, from: "feature"}}
-	if fmt.Sprint(it.actions) != fmt.Sprint(want) {
+	if fmt.Sprint(withoutStash(it.actions)) != fmt.Sprint(want) {
 		t.Errorf("actions = %v; erwartet %v", it.actions, want)
 	}
 }
@@ -657,7 +680,7 @@ func TestCheckoutStashPop(t *testing.T) {
 		t.Errorf("Stash muss zurückgeholt sein: %q", out)
 	}
 	want := []action{{kind: actStashed}, {kind: actSwitched, from: "feature"}, {kind: actStashPopped}}
-	if fmt.Sprint(it.actions) != fmt.Sprint(want) {
+	if fmt.Sprint(withoutStash(it.actions)) != fmt.Sprint(want) {
 		t.Errorf("actions = %v; erwartet %v", it.actions, want)
 	}
 }
@@ -1209,7 +1232,7 @@ func TestCheckoutKeyBarsFitIn80Columns(t *testing.T) {
 	for name, keys := range map[string][]keyHint{
 		"Übersicht": keysCheckOverview, "Lauf": keysCheckRun, "Ergebnis": keysCheckDone, "Nachfrage": keysCheckAsk,
 		"Konflikt": keysCheckConflict, "Abbruch": keysCheckReset, "Details": keysCheckDetails,
-		"Laden": keysCheckLoad, "Zurück": keysCheckBack,
+		"Laden": keysCheckLoad, "Verlassen": keysCheckLeave, "Zurück": keysCheckBack,
 	} {
 		bar := l.keyBar(keys)
 		for _, k := range keys {
@@ -1284,5 +1307,151 @@ func TestCheckoutCursorRowIsBar(t *testing.T) {
 	lines = strings.Split(m.View(), "\n")
 	if strings.Contains(lines[3], "\x1b[30;46m") || !strings.Contains(lines[4], "\x1b[30;46m") {
 		t.Errorf("Balken nach ↓ in der zweiten Zeile erwartet:\n%q\n%q", lines[3], lines[4])
+	}
+}
+
+// script ersetzt git durch ein Skript, das vor dem echten Aufruf body ausführt.
+func (f *checkoutFixture) script(t *testing.T, body string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\nexec git \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.g.Path = path
+}
+
+const failPull = `for a in "$@"; do [ "$a" = pull ] && exit 1; done`
+
+// Scheitert der Pull nach „Stashen + zurückholen“, hat der Nutzer seine
+// Änderungen wieder auf dem ursprünglichen Branch.
+func TestCheckoutPullFailureRestoresStash(t *testing.T) {
+	f := newCheckoutFixture(t)
+	_, clone := f.dirty(t, "r")
+	m := f.asked(t)
+	f.script(t, failPull)
+	m, _ = send(t, m, runes("3"))
+	it := cv(m).item(t, "r")
+	if it.state != stateFailed || len(it.actions) != 0 || !strings.Contains(it.err.Error(), "wiederhergestellt") {
+		t.Fatalf("state=%v err=%v actions=%v", it.state, it.err, it.actions)
+	}
+	if branchOf(t, clone) != "feature" || readTestFile(t, clone, "a.txt") != "lokal\n" || gitIn(t, clone, "stash", "list") != "" {
+		t.Error("erwartet: feature mit lokaler Änderung, kein Stash")
+	}
+}
+
+// Bei „Stashen“ bleibt der Stash wie gewünscht liegen, die Meldung sagt es.
+func TestCheckoutPullFailureMentionsStash(t *testing.T) {
+	f := newCheckoutFixture(t)
+	_, clone := f.dirty(t, "r")
+	m := f.asked(t)
+	f.script(t, failPull)
+	m, _ = send(t, m, runes("2"))
+	if it := cv(m).item(t, "r"); !errors.Is(it.err, errStashLeft) {
+		t.Errorf("err=%v; erwartet Hinweis auf den Stash", it.err)
+	}
+	if out := gitIn(t, clone, "stash", "list"); strings.Count(out, "\n") != 1 {
+		t.Errorf("Stash muss liegen bleiben: %q", out)
+	}
+}
+
+// Lokale Änderungen nur in einem Submodul legt git nicht in den Stash; ein
+// älterer Stash des Nutzers bleibt unberührt.
+func TestCheckoutSubmoduleKeepsForeignStash(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	clone := f.clone(t, "r")
+	sub := filepath.Join(clone, "sub")
+	gitIn(t, clone, "init", "sub")
+	writeTestFile(t, sub, "s.txt", "s\n")
+	gitIn(t, sub, "add", ".")
+	gitIn(t, sub, "commit", "-m", "s")
+	gitIn(t, clone, "checkout", "-b", "feature")
+	gitIn(t, clone, "add", "sub")
+	gitIn(t, clone, "commit", "-m", "sub")
+	gitIn(t, clone, "branch", "-f", "main", "feature")
+	writeTestFile(t, clone, "a.txt", "alter Stash\n")
+	gitIn(t, clone, "stash")
+	writeTestFile(t, sub, "s.txt", "lokal\n")
+
+	m, _ := send(t, f.asked(t), runes("3"))
+	if it := cv(m).item(t, "r"); it.state == stateAsking {
+		t.Fatalf("unerwartete Frage: %+v", it.ask)
+	}
+	if out := gitIn(t, clone, "stash", "list"); strings.Count(out, "\n") != 1 {
+		t.Errorf("fremder Stash muss erhalten bleiben: %q", out)
+	}
+	if readTestFile(t, clone, "a.txt") != "a\n" || readTestFile(t, sub, "s.txt") != "lokal\n" {
+		t.Error("Dateien dürfen sich nicht ändern")
+	}
+}
+
+// startStashPop beginnt „Stashen + zurückholen“ und kehrt zurück, sobald der
+// Branch-Wechsel läuft (er dauert dann noch etwas). done liefert das Ergebnis.
+func startStashPop(t *testing.T, f *checkoutFixture) (m tea.Model, done chan tea.Msg) {
+	t.Helper()
+	m = f.asked(t)
+	mark := filepath.Join(t.TempDir(), "wechsel")
+	f.script(t, `for a in "$@"; do [ "$a" = checkout ] && { touch "`+mark+`"; sleep 1; }; done`)
+	m, cmd := m.Update(runes("3"))
+	done = make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	for range 200 {
+		if _, err := os.Stat(mark); err == nil {
+			return m, done
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("der Wechsel hat nicht begonnen")
+	return nil, nil
+}
+
+// Abbruch mitten im Ablauf: Der Schritt endet sauber, kein Stash bleibt liegen.
+func TestCheckoutStopDoesNotStrandStash(t *testing.T) {
+	f := newCheckoutFixture(t)
+	_, clone := f.dirty(t, "r")
+	m, done := startStashPop(t, f)
+	m, _ = send(t, m, keyEsc)
+	m, _ = send(t, m, runes("2"))
+	if !inSubview(m) {
+		t.Fatal("Ansicht muss auf den laufenden Schritt warten")
+	}
+	if m, _ = send(t, m, <-done); inSubview(m) {
+		t.Errorf("danach soll sich die Ansicht schließen:\n%s", m.View())
+	}
+	if out := gitIn(t, clone, "stash", "list"); out != "" || readTestFile(t, clone, "a.txt") != "lokal\n" {
+		t.Errorf("Änderung muss zurückgeholt sein, Stash: %q", out)
+	}
+}
+
+// Ctrl+C: Wait kehrt erst zurück, wenn der begonnene Schritt beendet ist.
+func TestCheckoutWaitFinishesWork(t *testing.T) {
+	f := newCheckoutFixture(t)
+	_, clone := f.dirty(t, "r")
+	m, _ := startStashPop(t, f)
+	v := cv(m)
+	v.Close()
+	if notes := v.Wait(); len(notes) != 0 {
+		t.Errorf("notes = %q", notes)
+	}
+	if out := gitIn(t, clone, "stash", "list"); out != "" || readTestFile(t, clone, "a.txt") != "lokal\n" {
+		t.Errorf("Änderung muss zurückgeholt sein, Stash: %q", out)
+	}
+}
+
+// Bleibt beim Abbrechen etwas zurück, bleibt die Ansicht offen und zeigt es.
+func TestCheckoutStopShowsLeftover(t *testing.T) {
+	f := newCheckoutFixture(t)
+	remote, _ := f.dirty(t, "r")
+	writeTestFile(t, remote, "a.txt", "remote\n")
+	gitIn(t, remote, "commit", "-am", "a")
+	m, done := startStashPop(t, f)
+	m, _ = send(t, m, keyEsc)
+	m, _ = send(t, m, runes("2"))
+	m, _ = send(t, m, <-done)
+	if !inSubview(m) || !strings.Contains(m.View(), "Konflikt") || !strings.Contains(m.View(), "Abgebrochen") {
+		t.Fatalf("Ansicht soll den Konflikt zeigen:\n%s", m.View())
+	}
+	if m, _ = send(t, m, keyEsc); inSubview(m) {
+		t.Error("das nächste Esc verlässt die Ansicht")
 	}
 }
