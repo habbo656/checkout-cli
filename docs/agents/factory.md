@@ -29,7 +29,14 @@ Setting `ready-for-agent` is the only approval. **After that, a change can reach
 - `main` moved after the checks ran,
 - the change touches files that control the factory (`.github/`, `.claude/`, `scripts/`, `docs/agents/`, `AGENTS.md`, `CLAUDE.md`).
 
-Only people with write access to the repo can start an agent, in the factory and in triage (`.github/factory/may-start.sh`). The triage role can set labels, but that starts nothing. An issue opened by someone else gets no triage comment. The agents still read everything written in an issue, including comments by others, so read those before you set the label.
+Only people with write access to the repo can start an agent, in the factory and in triage (`.github/factory/may-start.sh`). The triage role can set labels, but that starts nothing. An issue opened by someone else gets no triage comment.
+
+Text by others does not reach the agents, because it could carry instructions for them:
+
+- `fetch-issue.sh` copies the issue before an agent starts. Comments by people without write access, and parent issues they opened, are left out. To pass on something useful from such a comment, write it in a comment of your own.
+- The agents get that copy and no GitHub token.
+- The issue itself is the exception: **setting the label approves its title and text, so read them first.** If an author without write access changes them later, the run stops and asks for a new label.
+- Not covered: agents have internet access and the Claude token. Before making this repo public, restrict their network access, because anyone could then read the comments on the web.
 
 Issues run one at a time, in the order they were labelled, so that each builds on the one before. Up to 100 can wait.
 
@@ -49,7 +56,7 @@ Runs use the Actions minutes of the account, because the repo is private.
 
 ## Design notes
 
-- Agents run with all permissions on a throwaway VM, but only with a read-only GitHub token. They pass commits on as a git bundle. Only `land` can write to the repo, and it runs neither an agent nor code from the branch.
+- Agents run with all permissions on a throwaway VM, but without a GitHub token. They pass commits on as a git bundle. Only `land` can write to the repo, and it runs neither an agent nor code from the branch.
 - Pull requests opened with the workflow token do not trigger `ci.yml`. The `verify` job runs the same checks instead. `ci.yml` covers pushes and pull requests by humans.
 - Claude Code, the skills and all actions are pinned. Update them in `.github/actions/setup-agent/action.yml` and the workflows. The model is set in `.github/factory/run-agent.sh`.
 - The prompts are in `.github/factory/prompts/`.

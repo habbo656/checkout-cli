@@ -13,7 +13,7 @@ model=claude-opus-5-6
 }
 
 stream="$(mktemp)"
-sed -e "s|{{ISSUE}}|$issue|g" -e "s|{{OUT}}|$FACTORY_OUT|g" "$here/prompts/$role.md" |
+sed -e "s|{{ISSUE}}|$issue|g" -e "s|{{OUT}}|$FACTORY_OUT|g" -e "s|{{ISSUE_DIR}}|$RUNNER_TEMP/issue|g" "$here/prompts/$role.md" |
   claude -p \
     --model "$model" \
     --plugin-dir "$SKILLS_DIR" \

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Decides whether the factory may work on $ISSUE. Writes go=true|false to $GITHUB_OUTPUT.
+# Decides whether the factory may work on $ISSUE. Writes go=true|false to $GITHUB_OUTPUT
+# and the text for the agents to $ISSUE_DIR.
 set -euo pipefail
 
 stop() { # stop <reason> [comment]
@@ -12,7 +13,8 @@ The factory did not start: $1"
 }
 
 [[ "$ISSUE" =~ ^[0-9]+$ ]] || { echo "::error::Not an issue number"; exit 1; }
-"$(dirname "$0")/may-start.sh" || stop "$ACTOR has no write access to this repo."
+here=$(dirname "$0")
+"$here/may-start.sh" || stop "$ACTOR has no write access to this repo."
 
 data=$(gh api "repos/$GH_REPO/issues/$ISSUE")
 
@@ -31,6 +33,26 @@ branch="factory/issue-$ISSUE"
 refs=$(gh api "repos/$GH_REPO/git/matching-refs/heads/$branch" --jq '.[].ref')
 if grep -qxF "refs/heads/$branch" <<<"$refs"; then
   stop "the branch \`$branch\` already exists from an earlier run. Merge its pull request, or delete the branch to start over." comment
+fi
+
+"$here/fetch-issue.sh" "$ISSUE_DIR"
+
+# The label approves the text the maintainer saw. Authors without write access can still edit
+# their issue, so a later change needs a new label. Checked after the copy above was made.
+author=$(jq -r .author "$ISSUE_DIR/issue.json")
+if ! ACTOR=$author "$here/may-start.sh" >/dev/null 2>&1; then
+  events=$(gh api --paginate "repos/$GH_REPO/issues/$ISSUE/events?per_page=100" | jq -s 'add // []')
+  labeled=$(jq -r 'map(select(.event == "labeled" and .label.name == "ready-for-agent").created_at) | max // ""' <<<"$events")
+  renamed=$(jq -r 'map(select(.event == "renamed").created_at) | max // ""' <<<"$events")
+  # shellcheck disable=SC2016 # GraphQL variables
+  edited=$(gh api graphql -F owner="${GH_REPO%/*}" -F name="${GH_REPO#*/}" -F number="$ISSUE" \
+    -f query='query($owner: String!, $name: String!, $number: Int!) {
+      repository(owner: $owner, name: $name) { issue(number: $number) { lastEditedAt } } }' \
+    --jq '.data.repository.issue.lastEditedAt // ""')
+  # ISO 8601 times in UTC sort as text. An edit in the same second counts as later.
+  if [ -z "$labeled" ] || [[ ! "$edited" < "$labeled" ]] || [[ ! "$renamed" < "$labeled" ]]; then
+    stop "the title or text of the issue changed after \`ready-for-agent\` was set, and its author has no write access. Read it again, then remove and re-add the label." comment
+  fi
 fi
 
 echo "go=true" >>"$GITHUB_OUTPUT"
