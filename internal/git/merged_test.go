@@ -336,3 +336,19 @@ func TestMergeCheckWithoutDefaultBranch(t *testing.T) {
 		f.wantUnsecured()
 	}
 }
+
+// Pruning is only for remote branches: a tag can be the last reference to
+// commits of the user.
+func TestFetchKeepsLocalTags(t *testing.T) {
+	for _, key := range []string{"fetch.pruneTags", "remote.origin.pruneTags"} {
+		t.Run(key, func(t *testing.T) {
+			f := newMergeFixture(t)
+			f.local("config", key, "true")
+			f.local("tag", "mine")
+			f.fetch()
+			if got := strings.TrimSpace(f.local("tag", "--list")); got != "mine" {
+				t.Errorf("tags after the fetch = %q; want mine", got)
+			}
+		})
+	}
+}
