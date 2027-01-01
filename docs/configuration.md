@@ -92,7 +92,7 @@ providers:
 
 ## Repo list (`repos:`)
 
-Which repos belong to a start directory is stored in the `repos:` section of the local config (`<start directory>/.checkout-cli/config.yaml`). The tool normally maintains this section ("Manage repo list"); you do not have to write it by hand. When saving, the tool replaces only this section; the rest of the file and its comments are preserved. If the file or directory is missing, it is created.
+Which repos belong to a start directory is stored in the `repos:` section of the local config (`<start directory>/.checkout-cli/config.yaml`). The tool normally maintains this section ("Manage repo list"); you do not have to write it by hand. When saving, the tool replaces only this section; the rest of the file and its comments are preserved. If the file or directory is missing, it is created. If the local config is a symlink, e.g. into a dotfiles repo, the link is kept and the file it points to is updated. If that file does not exist, saving reports an error and creates nothing.
 
 ```yaml
 repos:

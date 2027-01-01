@@ -232,7 +232,9 @@ func ValidateRepos(repos []Repo) error { return validateRepos(repos) }
 // content and comments are preserved. If the file or directory is missing, it
 // is created. The file is replaced atomically (temporary file in the same
 // directory, then rename); the permissions of an existing file are preserved,
-// new files get 0644.
+// new files get 0644. If the local config is a symlink, the link stays and the
+// file it finally points to is replaced; a link without an existing target is an
+// error.
 func SaveRepos(workDir string, repos []Repo) error {
 	if err := validateRepos(repos); err != nil {
 		return fmt.Errorf("invalid repo list: %w", err)
@@ -371,14 +373,21 @@ func verifyRepos(path string, data []byte, want []Repo) error {
 }
 
 // writeAtomic writes data through a temporary file in the same directory and
-// renames it. The permissions of an existing file are preserved.
+// renames it. The permissions of an existing file are preserved. If path is a
+// symlink, its final target is replaced instead of the link.
 func writeAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
+	target := path
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if target, err = filepath.EvalSymlinks(path); err != nil {
+			return fmt.Errorf("config %s cannot be written, its symlink cannot be resolved: %w", path, err)
+		}
+	}
+	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("directory %s cannot be created: %w", dir, err)
 	}
 	mode := os.FileMode(0o644)
-	if fi, err := os.Stat(path); err == nil {
+	if fi, err := os.Stat(target); err == nil {
 		mode = fi.Mode().Perm()
 	}
 	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
@@ -401,7 +410,7 @@ func writeAtomic(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("config %s cannot be written: %w", path, err)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := os.Rename(tmp.Name(), target); err != nil {
 		return fmt.Errorf("config %s cannot be written: %w", path, err)
 	}
 	return nil

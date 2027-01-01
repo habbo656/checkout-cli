@@ -472,3 +472,191 @@ copy: *list
 		t.Errorf("temporary file left over: %v", entries)
 	}
 }
+
+// symlink creates a symlink at path and the directory it lives in.
+func symlink(t *testing.T, target, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkLink(t *testing.T, path, want string) {
+	t.Helper()
+	if got, err := os.Readlink(path); err != nil || got != want {
+		t.Errorf("link %s points to %q (%v), want %q", path, got, err, want)
+	}
+}
+
+func checkDirEntries(t *testing.T, dir string, want ...string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s contains %q, want %q", dir, got, want)
+	}
+}
+
+// readOnlyDir makes dir read-only until the test ends.
+func readOnlyDir(t *testing.T, dir string) {
+	t.Helper()
+	if os.Getuid() == 0 {
+		t.Skip("root may write to read-only directories")
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+}
+
+func TestSaveReposWritesThroughSymlink(t *testing.T) {
+	// Every case links .checkout-cli/config.yaml to dotfiles/checkout.yaml. The
+	// links are given as path and destination, relative to the base directory; a
+	// destination starting with "/" becomes an absolute path below it.
+	for name, links := range map[string][][2]string{
+		"absolute link": {{"work/.checkout-cli/config.yaml", "/dotfiles/checkout.yaml"}},
+		"relative link": {{"work/.checkout-cli/config.yaml", "../../dotfiles/checkout.yaml"}},
+		"chain of links": {
+			{"work/.checkout-cli/config.yaml", "../../between/link.yaml"},
+			{"between/link.yaml", "/dotfiles/checkout.yaml"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			base := t.TempDir()
+			work := filepath.Join(base, "work")
+			target := filepath.Join(base, "dotfiles", "checkout.yaml")
+			writeFile(t, target, "# my comment\nproviders: []\nrepos: []\n")
+			if err := os.Chmod(target, 0o640); err != nil {
+				t.Fatal(err)
+			}
+			dest := func(d string) string {
+				if strings.HasPrefix(d, "/") {
+					return filepath.Join(base, d)
+				}
+				return d
+			}
+			for _, l := range links {
+				symlink(t, dest(l[1]), filepath.Join(base, l[0]))
+			}
+
+			if err := SaveRepos(work, sampleRepos); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, l := range links {
+				path := filepath.Join(base, l[0])
+				checkLink(t, path, dest(l[1]))
+				checkDirEntries(t, filepath.Dir(path), filepath.Base(path))
+			}
+			checkDirEntries(t, filepath.Dir(target), "checkout.yaml")
+			out, err := os.ReadFile(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s := string(out); !strings.HasPrefix(s, "# my comment\nproviders: []\nrepos:\n") || !strings.Contains(s, "path: sample/foo") {
+				t.Errorf("content of the target:\n%s", s)
+			}
+			if fi, err := os.Lstat(target); err != nil || fi.Mode() != 0o640 {
+				t.Errorf("target: %v, %v, want a regular file with 0640", fi, err)
+			}
+			if got, err := LoadRepos(work); err != nil || !reflect.DeepEqual(got, sampleRepos) {
+				t.Errorf("LoadRepos = %+v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestSaveReposBrokenSymlinkIsAnErrorAndCreatesNothing(t *testing.T) {
+	for name, dest := range map[string]string{
+		"missing file":      "../../dotfiles/checkout.yaml",
+		"missing directory": "../../dotfiles/missing/checkout.yaml",
+		"loop":              "config.yaml",
+	} {
+		t.Run(name, func(t *testing.T) {
+			base := t.TempDir()
+			work := filepath.Join(base, "work")
+			dotfiles := filepath.Join(base, "dotfiles")
+			if err := os.Mkdir(dotfiles, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			symlink(t, dest, localFile(work))
+
+			if err := SaveRepos(work, sampleRepos); err == nil || !strings.Contains(err.Error(), localFile(work)) {
+				t.Errorf("unexpected: %v", err)
+			}
+
+			checkLink(t, localFile(work), dest)
+			checkDirEntries(t, filepath.Dir(localFile(work)), "config.yaml")
+			checkDirEntries(t, dotfiles)
+		})
+	}
+}
+
+// The temporary file must be next to the target: only then is the rename
+// atomic when the target is on another file system.
+func TestSaveReposWritesOnlyInDirectoryOfSymlinkTarget(t *testing.T) {
+	work, dotfiles := t.TempDir(), t.TempDir()
+	target := filepath.Join(dotfiles, "checkout.yaml")
+	writeFile(t, target, "repos: []\n")
+	symlink(t, target, localFile(work))
+	before, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readOnlyDir(t, filepath.Dir(localFile(work)))
+
+	if err := SaveRepos(work, sampleRepos); err != nil {
+		t.Fatal(err)
+	}
+
+	if after, err := os.Stat(target); err != nil || os.SameFile(before, after) {
+		t.Errorf("target was not replaced by a rename (%v)", err)
+	}
+	if got, err := LoadRepos(work); err != nil || !reflect.DeepEqual(got, sampleRepos) {
+		t.Errorf("LoadRepos = %+v, %v", got, err)
+	}
+}
+
+func TestSaveReposSymlinkTargetInReadOnlyDirectoryIsAnError(t *testing.T) {
+	work, dotfiles := t.TempDir(), t.TempDir()
+	target := filepath.Join(dotfiles, "checkout.yaml")
+	writeFile(t, target, "repos: []\n")
+	symlink(t, target, localFile(work))
+	readOnlyDir(t, dotfiles)
+
+	if err := SaveRepos(work, sampleRepos); err == nil || !strings.Contains(err.Error(), "cannot be written") {
+		t.Errorf("unexpected: %v", err)
+	}
+
+	checkLink(t, localFile(work), target)
+	checkDirEntries(t, filepath.Dir(localFile(work)), "config.yaml")
+	if out, _ := os.ReadFile(target); string(out) != "repos: []\n" {
+		t.Errorf("target changed:\n%s", out)
+	}
+}
+
+func TestSaveReposKeepsSymlinkedConfigDirectory(t *testing.T) {
+	work, dotfiles := t.TempDir(), t.TempDir()
+	dir := filepath.Dir(localFile(work))
+	symlink(t, dotfiles, dir)
+	// The first save creates the file, the second replaces it.
+	for _, repos := range [][]Repo{sampleRepos[:1], sampleRepos} {
+		if err := SaveRepos(work, repos); err != nil {
+			t.Fatal(err)
+		}
+		checkLink(t, dir, dotfiles)
+		checkDirEntries(t, dotfiles, "config.yaml")
+		if got, err := LoadRepos(work); err != nil || !reflect.DeepEqual(got, repos) {
+			t.Errorf("LoadRepos = %+v, %v", got, err)
+		}
+	}
+}
