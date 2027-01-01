@@ -164,8 +164,8 @@ jobs:
       - name: Merge into the latest main and run the checks from main
         run: |
           cp scripts/check.sh "$RUNNER_TEMP/check.sh"
-          git config user.name "checkout-cli factory"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "claude[bot]"
+          git config user.email "209825114+claude[bot]@users.noreply.github.com"
           git fetch "$RUNNER_TEMP/out/branch.bundle" "$BRANCH:$BRANCH"
           git merge --no-edit "$BRANCH"
           "$RUNNER_TEMP/check.sh"
@@ -177,6 +177,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write # for the token of the Claude app
       issues: write
       pull-requests: write
     steps:
@@ -190,12 +191,21 @@ jobs:
           name: review
           path: ${{ runner.temp }}/out
       - run: git fetch "$RUNNER_TEMP/out/branch.bundle" "$BRANCH:$BRANCH"
+      - id: claude
+        run: .github/factory/claude-token.sh
       - run: .github/factory/land.sh
         env:
+          PR_TOKEN: ${{ steps.claude.outputs.token }}
           IN: ${{ runner.temp }}/out
           CHECKS: ${{ needs.verify.result }}
           VERIFIED_MAIN: ${{ needs.verify.outputs.main }}
           GH_TOKEN: ${{ github.token }}
+
+      - name: Revoke the token of the Claude app
+        if: always() && steps.claude.outputs.token != ''
+        run: gh api --method DELETE installation/token
+        env:
+          GH_TOKEN: ${{ steps.claude.outputs.token }}
 
   # Tells the maintainer when an agent has questions or a job broke.
   report:

@@ -23,5 +23,5 @@ runs:
         mkdir -p "$RUNNER_TEMP/out"
         echo "FACTORY_OUT=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
 
-        git config --global user.name "checkout-cli factory"
-        git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git config --global user.name "claude[bot]"
+        git config --global user.email "209825114+claude[bot]@users.noreply.github.com"
