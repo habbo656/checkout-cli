@@ -71,6 +71,7 @@ A small terminal tool. In a directory of my choice I pick the repositories that 
 - `base_url` is the server's web address. The API address is derived from it.
 - A local provider with the same name replaces the root entry completely; fields are not merged.
 - A run always covers the whole repo list, with at most 8 repositories at a time. An error in one repository does not stop the others.
+- On an abort, git is asked to end and is killed only after a short grace period. The directory of an aborted clone is removed; a directory that existed before the clone is never deleted.
 - The default branch is read locally from `origin/HEAD` and refreshed on every fetch.
 - Branches are deleted within one repository only, never across repositories.
 - All views share the same layout building blocks. Text from external sources is escaped before it is displayed.

@@ -2,12 +2,20 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
+	"os"
+	"path/filepath"
 )
 
 // tokenEnv ist die Variable, über die der Credential-Helper den Token liest.
 const tokenEnv = "CHECKOUT_CLI_TOKEN"
+
+// ErrPartialClone meldet, dass der Ordner eines abgebrochenen Klons nicht
+// gelöscht werden konnte.
+var ErrPartialClone = errors.New("the directory of the aborted clone could not be removed; delete it before the next run")
 
 // Credential ist der Token für https-Aufrufe eines Providers.
 type Credential struct {
@@ -39,11 +47,19 @@ func (c Credential) httpsAuth(tr Transport) (globalArgs, env []string, err error
 // `protocol` des Providers (siehe provider.Clone). Bei TransportHTTPS wird der
 // Token aus cred nur für den Klon übergeben und nicht in .git/config
 // gespeichert.
+//
+// Wird ctx während des Klonens abgebrochen, bleibt kein halber Klon zurück:
+// Was git nicht selbst aufräumt, löscht Clone (sonst ErrPartialClone). Ein
+// Ordner, den es vorher schon gab, wird nie gelöscht.
 func (r *Runner) Clone(ctx context.Context, startDir, dir, cloneURL string, tr Transport, cred Credential) error {
 	global, env, err := cred.httpsAuth(tr)
 	if err != nil {
 		return err
 	}
+	path := filepath.Join(startDir, dir)
+	// Nur wenn der Ordner sicher fehlt, stammt er danach von diesem Klon.
+	_, statErr := os.Lstat(path)
+	created := errors.Is(statErr, fs.ErrNotExist)
 	_, err = r.Run(ctx, Command{
 		Dir:        startDir,
 		GlobalArgs: global,
@@ -52,5 +68,10 @@ func (r *Runner) Clone(ctx context.Context, startDir, dir, cloneURL string, tr T
 		Transport:  tr,
 		Env:        env,
 	})
+	if err != nil && ctx.Err() != nil && created {
+		if rmErr := os.RemoveAll(path); rmErr != nil {
+			return fmt.Errorf("%w; %w", err, ErrPartialClone)
+		}
+	}
 	return err
 }

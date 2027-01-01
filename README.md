@@ -73,7 +73,7 @@ The view always processes the whole repo list (`repos:`, see below). Before that
 | `d` | Details of the entry under the cursor: the text from git (only for errors, only on request). `Esc` or `d` closes them |
 | `Esc` | Back. If repos are being processed, the tool asks: `1` or `Esc` continues, `2` aborts and leaves the view |
 
-**Aborting while work is in progress:** After you confirm, running clones and fetches stop, and waiting repos are not started. If an update has already begun (stash, branch switch, pull), it is finished, a pull for at most 10 seconds; only then does the view close. If something is left behind in a repo (changes in the stash, a conflict), the view stays open and shows it. `Ctrl+C` quits without asking; the program then also waits for updates that have begun and prints such notes in the terminal.
+**Aborting while work is in progress:** After you confirm, running clones and fetches stop (git gets up to 2 seconds to clean up), and waiting repos are not started. The directory of an aborted clone is removed, so the next run clones the repo again; a directory that existed before the clone is never deleted. If an update has already begun (stash, branch switch, pull), it is finished, a pull for at most 10 seconds; only then does the view close. If something is left behind in a repo (changes in the stash, a conflict, a partial clone that could not be removed), the view stays open and shows it. `Ctrl+C` quits without asking; the program then also waits for updates that have begun and prints such notes in the terminal.
 
 For each entry:
 

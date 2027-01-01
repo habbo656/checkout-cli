@@ -417,6 +417,74 @@ func TestCheckoutLeaveCancelsWork(t *testing.T) {
 	}
 }
 
+// Ein während des Klonens abgebrochener Lauf hinterlässt keinen Ordner; der
+// nächste Lauf klont normal.
+func TestCheckoutAbortedCloneIsClonedByNextRun(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	normal := f.g
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "verbunden")
+	ssh := filepath.Join(dir, "ssh")
+	if err := os.WriteFile(ssh, []byte("#!/bin/sh\ntouch '"+mark+"'\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Ohne insteadOf: git hängt beim Verbinden per ssh.
+	f.g = &git.Runner{Path: "git", Env: append([]string{"GIT_SSH_COMMAND='" + ssh + "'"}, gitTestEnv...)}
+
+	m, work := f.open(t).Update(keyEnter)
+	done := make(chan tea.Msg, 1)
+	go func() { done <- work() }()
+	waitForFile(t, mark)
+	m, _ = send(t, m, keyEsc)
+	m, _ = send(t, m, runes("2"))
+	if m, _ = send(t, m, <-done); inSubview(m) {
+		t.Fatalf("nach dem Abbruch soll sich die Ansicht schließen:\n%s", m.View())
+	}
+	if _, err := os.Lstat(filepath.Join(f.cfg.WorkDir, "r")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Ordner des abgebrochenen Klons ist noch da (Lstat: %v)", err)
+	}
+
+	f.g = normal
+	m, _ = send(t, f.open(t), keyEnter)
+	if it := cv(m).item(t, "r"); it.err != nil || it.out != outCloned {
+		t.Errorf("nächster Lauf: out = %v, err = %v; erwartet geklont", it.out, it.err)
+	}
+}
+
+// Lässt sich der Rest eines abgebrochenen Klons nicht löschen, bleibt die
+// Ansicht offen und sagt es.
+func TestCheckoutStopShowsPartialClone(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root darf trotz fehlender Rechte löschen")
+	}
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	mark := filepath.Join(t.TempDir(), "begonnen")
+	f.script(t, `for a in "$@"; do [ "$a" = clone ] && { mkdir -p r/.git; chmod 500 r; touch "`+mark+`"; exec sleep 30; }; done`)
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(f.cfg.WorkDir, "r"), 0o755) })
+	m, work := f.open(t).Update(keyEnter)
+	done := make(chan tea.Msg, 1)
+	go func() { done <- work() }()
+	waitForFile(t, mark)
+	m, _ = send(t, m, keyEsc)
+	m, _ = send(t, m, runes("2"))
+	m, _ = send(t, m, <-done)
+	if !inSubview(m) || !strings.Contains(m.View(), "could not be removed") {
+		t.Errorf("Ansicht soll den Rest des Klons melden:\n%s", m.View())
+	}
+}
+
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+	}
+	t.Fatal("der Klon hat nicht begonnen")
+}
+
 func TestCheckoutEmptyAndBlocked(t *testing.T) {
 	f := newCheckoutFixture(t)
 	m := f.open(t)

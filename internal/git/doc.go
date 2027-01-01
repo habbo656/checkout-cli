@@ -50,7 +50,8 @@
 //     kommt der Transport aus dem konfigurierten `protocol` des Providers
 //     (`https` oder `ssh`).
 //   - Prozess: git läuft in einer eigenen Sitzung ohne Kontrollterminal. Beim
-//     Abbruch und nach dem Ende von git wird die Prozessgruppe beendet. Die
+//     Abbruch bekommt die Prozessgruppe SIGTERM und nach einer kurzen Frist
+//     SIGKILL; nach dem Ende von git werden übrige Hilfsprozesse beendet. Die
 //     Gruppe wird nur signalisiert, solange git noch nicht eingesammelt ist
 //     (siehe runProcess), damit nie eine wiederverwendete Gruppen-ID eines
 //     fremden Prozesses getroffen wird.

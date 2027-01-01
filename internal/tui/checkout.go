@@ -247,12 +247,12 @@ type syncResult struct {
 }
 
 // leftover liefert den Fehler, wenn das Repo in einem Zustand blieb, um den
-// sich der Nutzer kümmern muss (Änderungen im Stash, Konflikt), sonst nil.
+// sich der Nutzer kümmern muss (Änderungen im Stash, Konflikt, Rest eines Klons), sonst nil.
 func (r syncResult) leftover() error {
 	if r.ask != nil {
 		return r.ask.conflict
 	}
-	if errors.Is(r.err, errStashLeft) || errors.Is(r.err, git.ErrConflict) {
+	if errors.Is(r.err, errStashLeft) || errors.Is(r.err, git.ErrConflict) || errors.Is(r.err, git.ErrPartialClone) {
 		return r.err
 	}
 	return nil
