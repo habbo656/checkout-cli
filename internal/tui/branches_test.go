@@ -453,15 +453,15 @@ func TestBranchesLayoutFillsTerminal(t *testing.T) {
 		f, _ := branchFixture(t)
 		m := f.openBranches(t)
 		m, _ = send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
-		checkSize(t, m.View(), w, h) // Repo-Auswahl
+		checkSizes(t, m, w, h) // Repo-Auswahl
 		m, _ = send(t, m, keyEnter)
-		checkSize(t, m.View(), w, h) // Branch-Liste
+		checkSizes(t, m, w, h) // Branch-Liste
 		m = moveTo(t, m, "gemergt")
 		m, _ = send(t, m, keySpace)
 		m, _ = send(t, m, keyEnter)
-		checkSize(t, m.View(), w, h) // Nachfrage
+		checkSizes(t, m, w, h) // Nachfrage
 		m, _ = send(t, m, runes("1"))
-		checkSize(t, m.View(), w, h) // Ergebnis
+		checkSizes(t, m, w, h) // Ergebnis
 		if !strings.Contains(m.View(), "Esc back to the repo selection") {
 			t.Errorf("Tastenleiste erwartet:\n%s", m.View())
 		}

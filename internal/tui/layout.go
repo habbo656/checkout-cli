@@ -117,8 +117,9 @@ func (l layout) tableRows(footer int) int {
 // columns berechnet die Spaltenbreiten und die Lage der Spaltentrenner (Index
 // innerhalb des Rahmens). Die Breiten richten sich nach allen Zeilen (nicht nur
 // den sichtbaren), damit die Spalten beim Scrollen stehen bleiben; passt die
-// Tabelle nicht, werden die breitesten Spalten gekürzt. Die letzte Spalte
-// bekommt den Rest der Breite.
+// Tabelle nicht, werden die breitesten Spalten gekürzt, notfalls bis auf ein
+// Zeichen; so passen bei minWidth bis zu vier Spalten. Die letzte Spalte bekommt
+// den Rest der Breite.
 func (l layout) columns(t tableSpec) (widths, seps []int) {
 	n := len(t.cols)
 	widths = make([]int, n)
@@ -140,7 +141,7 @@ func (l layout) columns(t tableSpec) (widths, seps []int) {
 				widest = i
 			}
 		}
-		if sum <= avail || widths[widest] <= 4 {
+		if sum <= avail || widths[widest] <= 1 {
 			break
 		}
 		widths[widest]--

@@ -378,21 +378,21 @@ func TestRemoveLayoutFillsTerminal(t *testing.T) {
 		w, h := size[0], size[1]
 		m := f.openRemove(t)
 		m, _ = send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
-		checkSize(t, m.View(), w, h) // Auswahl
-		for i := 0; i < 3; i++ {     // sauber, ungesichert, fehlt
+		checkSizes(t, m, w, h)   // Auswahl
+		for i := 0; i < 3; i++ { // sauber, ungesichert, fehlt
 			if i > 0 {
 				m, _ = send(t, m, keyDown)
 			}
 			var cmd tea.Cmd
 			m, cmd = m.Update(keyEnter)
 			if remv(m).phase == remChecking {
-				checkSize(t, m.View(), w, h) // Prüfung läuft
+				checkSizes(t, m, w, h) // Prüfung läuft
 				m, _ = send(t, m, cmd())
 			}
 			if remv(m).phase != remConfirm {
 				t.Fatalf("Nachfrage erwartet:\n%s", m.View())
 			}
-			checkSize(t, m.View(), w, h)
+			checkSizes(t, m, w, h)
 			m, _ = send(t, m, keyEsc)
 		}
 	}
@@ -405,12 +405,12 @@ func TestRemoveLayoutFillsTerminal(t *testing.T) {
 	if !strings.Contains(m.View(), "removed") {
 		t.Fatalf("Erfolgsmeldung erwartet:\n%s", m.View())
 	}
-	checkSize(t, m.View(), 80, 24)
+	checkSizes(t, m, 80, 24)
 
 	e := newCheckoutFixture(t)
 	m = e.openRemove(t)
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	checkSize(t, m.View(), 80, 24)
+	checkSizes(t, m, 80, 24)
 }
 
 // Auch bei vielen Branches bleiben Warnung, Nachfrage und Tastenleiste
