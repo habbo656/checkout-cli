@@ -1,5 +1,5 @@
 name: Set up agent
-description: Install Go, Claude Code and Matt Pocock's skills at pinned versions
+description: Install Go, Claude Code and Matt Pocock's skills at pinned versions, and create the user for the agent
 runs:
   using: composite
   steps:
@@ -12,7 +12,7 @@ runs:
         SKILLS_COMMIT: 24fe0ef7737efae15c87225755e9f6f5965e4888 # mattpocock/skills v1.3.1
       run: |
         curl -fsSL https://claude.ai/install.sh | bash -s -- "$CLAUDE_VERSION"
-        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        sudo install -m 755 "$(readlink -f "$HOME/.local/bin/claude")" /usr/local/bin/claude
 
         skills="$RUNNER_TEMP/skills"
         git init -q "$skills"
@@ -23,5 +23,13 @@ runs:
         mkdir -p "$RUNNER_TEMP/out"
         echo "FACTORY_OUT=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
 
-        git config --global user.name "claude[bot]"
-        git config --global user.email "209825114+claude[bot]@users.noreply.github.com"
+        # The agent runs as this user, see .github/factory/sandbox.sh. It starts with a copy of Go's
+        # caches, so that nothing it writes ends up in the cache that other runs use.
+        sudo useradd --create-home agent
+        sudo mkdir -p /home/agent/go/pkg /home/agent/.cache
+        modules=$(go env GOMODCACHE) builds=$(go env GOCACHE)
+        [ ! -d "$modules" ] || sudo cp -r "$modules" /home/agent/go/pkg/mod
+        [ ! -d "$builds" ] || sudo cp -r "$builds" /home/agent/.cache/go-build
+        sudo git config --file /home/agent/.gitconfig user.name "claude[bot]"
+        sudo git config --file /home/agent/.gitconfig user.email "209825114+claude[bot]@users.noreply.github.com"
+        sudo chown -R agent:agent /home/agent

@@ -76,17 +76,15 @@ jobs:
         with:
           name: issue
           path: ${{ runner.temp }}/issue
-      - run: git switch -c "$BRANCH"
-      - run: .github/factory/run-agent.sh implement "$ISSUE"
+      - run: git branch "$BRANCH"
+      - run: .github/factory/run-agent.sh implement "$ISSUE" "$BRANCH"
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       - id: result
         run: |
-          git status --short
           if [ -s "$FACTORY_OUT/blocked.md" ]; then
             echo "outcome=blocked" >> "$GITHUB_OUTPUT"
-          elif [ "$(git rev-list --count "origin/main..$BRANCH")" -gt 0 ]; then
-            git bundle create "$FACTORY_OUT/branch.bundle" "origin/main..$BRANCH"
+          elif [ -s "$FACTORY_OUT/branch.bundle" ]; then
             echo "outcome=done" >> "$GITHUB_OUTPUT"
           else
             echo "::error::The agent made no commits and gave no reason."
@@ -121,16 +119,14 @@ jobs:
         with:
           name: implement
           path: ${{ runner.temp }}/out
-      - run: |
-          git fetch "$FACTORY_OUT/branch.bundle" "$BRANCH:$BRANCH"
-          git switch "$BRANCH"
-      - run: .github/factory/run-agent.sh review "$ISSUE"
+      # Stays on main: the scripts of the branch must not run here, where the token is.
+      - run: git fetch "$FACTORY_OUT/branch.bundle" "$BRANCH:$BRANCH"
+      - run: .github/factory/run-agent.sh review "$ISSUE" "$BRANCH"
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       - run: |
-          git status --short
           jq -e '.approved | type == "boolean"' "$FACTORY_OUT/verdict.json"
-          git bundle create "$FACTORY_OUT/branch.bundle" "origin/main..$BRANCH"
+          test -s "$FACTORY_OUT/branch.bundle"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review
