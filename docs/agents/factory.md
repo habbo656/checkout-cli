@@ -22,12 +22,13 @@ label ready-for-agent ──> gate ──> implement ──> review ──> veri
 | land | Opens the pull request and squash-merges it, which closes the issue |
 | report | Comments on the issue if an agent has questions or a job failed |
 
-Setting `ready-for-agent` is the only approval. **After that, a change can reach `main` without a human looking at it.** If its title is a `feat`, `fix` or `perf`, it is also released to Homebrew users (see `release.md`). The factory leaves the pull request open and sets `ready-for-human` instead if:
+Setting `ready-for-agent` is the only approval. **After that, a change can reach `main` without a human looking at it.** If its title is a `feat`, `fix` or `perf`, it is also released to Homebrew users (see `release.md`). The factory sets `ready-for-human` instead and leaves the pull request open if:
 
 - the review agent does not approve,
 - the checks fail or the branch conflicts with `main`,
-- `main` moved after the checks ran,
-- the change touches files that control the factory (`.github/`, `.claude/`, `scripts/`, `docs/agents/`, `AGENTS.md`, `CLAUDE.md`).
+- `main` moved after the checks ran.
+
+If the change touches files that control the factory (`.github/`, `.claude/`, `scripts/`, `docs/agents/`, `AGENTS.md`, `CLAUDE.md`), it also sets `ready-for-human`, but does not push the branch or open a pull request: a changed workflow could start with the push and read the repo's secrets. A comment on the issue says how to get the change from the run's artifact. Read the diff before you push it.
 
 Only people with write access to the repo can start an agent, in the factory and in triage (`.github/factory/may-start.sh`). The triage role can set labels, but that starts nothing. An issue opened by someone else gets no triage comment.
 
