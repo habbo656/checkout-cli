@@ -13,7 +13,7 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
-  triage:
+  gate:
     # Issues that already have a state, and wayfinder tickets, need no triage.
     if: >-
       ${{ !contains(github.event.issue.labels.*.name, 'ready-for-agent')
@@ -21,6 +21,26 @@ jobs:
       && !contains(github.event.issue.labels.*.name, 'needs-info')
       && !contains(github.event.issue.labels.*.name, 'wontfix')
       && !contains(join(github.event.issue.labels.*.name, ' '), 'wayfinder:') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.gate.outputs.go }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - id: gate
+        run: if .github/factory/may-start.sh; then echo "go=true" >> "$GITHUB_OUTPUT"; fi
+        env:
+          ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ github.token }}
+
+  triage:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

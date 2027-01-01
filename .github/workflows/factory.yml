@@ -46,6 +46,7 @@ jobs:
       - id: gate
         run: .github/factory/gate.sh
         env:
+          ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ github.token }}
 
   implement:

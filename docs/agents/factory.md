@@ -15,7 +15,7 @@ label ready-for-agent ──> gate ──> implement ──> review ──> veri
 
 | Job | What it does |
 |---|---|
-| gate | Stops if the issue is closed, blocked by an open issue, or already has a branch |
+| gate | Stops if whoever started the run has no write access to the repo, or if the issue is closed, blocked by an open issue, or already has a branch |
 | implement | An agent builds the issue test-first and commits. If the issue is unclear, it asks and stops |
 | review | A second agent with fresh context reviews against the standards and the issue, fixes real problems and gives a verdict |
 | verify | Merges the branch into the latest `main` and runs `scripts/check.sh`, without an agent |
@@ -28,6 +28,8 @@ Setting `ready-for-agent` is the only approval. **After that, a change can reach
 - the checks fail or the branch conflicts with `main`,
 - `main` moved after the checks ran,
 - the change touches files that control the factory (`.github/`, `.claude/`, `scripts/`, `docs/agents/`, `AGENTS.md`, `CLAUDE.md`).
+
+Only people with write access to the repo can start an agent, in the factory and in triage (`.github/factory/may-start.sh`). The triage role can set labels, but that starts nothing. An issue opened by someone else gets no triage comment. The agents still read everything written in an issue, including comments by others, so read those before you set the label.
 
 Issues run one at a time, in the order they were labelled, so that each builds on the one before. Up to 100 can wait.
 

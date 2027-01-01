@@ -12,6 +12,8 @@ The factory did not start: $1"
 }
 
 [[ "$ISSUE" =~ ^[0-9]+$ ]] || { echo "::error::Not an issue number"; exit 1; }
+"$(dirname "$0")/may-start.sh" || stop "$ACTOR has no write access to this repo."
+
 data=$(gh api "repos/$GH_REPO/issues/$ISSUE")
 
 [ "$(jq 'has("pull_request")' <<<"$data")" = false ] || stop "#$ISSUE is a pull request."
