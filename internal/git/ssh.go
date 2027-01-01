@@ -26,7 +26,7 @@ const batchModeOpt = "-o BatchMode=yes"
 func sshCommand(ctx context.Context, git, dir string, env []string) (string, error) {
 	base := lookupEnv(env, "GIT_SSH_COMMAND")
 	if base == "" {
-		res, err := execute(ctx, git, dir, "config", []string{"config", "--get", "core.sshCommand"}, env)
+		res, err := execute(ctx, git, dir, "config", "", []string{"config", "--get", "core.sshCommand"}, env)
 		var ee *ExitError
 		switch {
 		case err == nil:

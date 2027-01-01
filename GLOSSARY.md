@@ -75,6 +75,10 @@ _Avoid_: Rollback, revert
 The default branch and the current branch, which the tool never offers for deletion.
 _Avoid_: Locked branch
 
+**Merged branch**:
+A local branch whose work is in the default branch on the remote, as of the last fetch. Squash and rebase merges count; being pushed, or merged only into another branch, does not.
+_Avoid_: Pushed branch, finished branch
+
 **Unsecured work**:
-Work that would be lost if the repository's directory were deleted: uncommitted changes including untracked files, and commits that exist only locally. Stashes and ignored files do not count.
+Work that would be lost if the repository's directory were deleted: uncommitted changes including untracked files, and commits that exist only locally, unless they belong to a merged branch. Stashes and ignored files do not count.
 _Avoid_: Local changes, unsaved work

@@ -194,7 +194,7 @@ func TestBranchesDeleteFlow(t *testing.T) {
 
 	// Confirmation: Cancel deletes nothing.
 	m, _ = send(t, m, keyEnter)
-	if bv(m).phase != phaseConfirm || !strings.Contains(m.View(), "? Delete 2 branches in grp/r with `git branch -d`?") {
+	if bv(m).phase != phaseConfirm || !strings.Contains(m.View(), "? Delete 2 branches in grp/r?") {
 		t.Fatalf("expected the prompt:\n%s", m.View())
 	}
 	m, _ = send(t, m, runes("2"))
@@ -515,5 +515,61 @@ func TestBranchesWithTagOfSameName(t *testing.T) {
 	if got := strings.Fields(gitIn(t, clone, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/tags")); strings.Join(got, " ") !=
 		"refs/heads/dev refs/heads/main refs/tags/dev refs/tags/main refs/tags/rel" {
 		t.Errorf("refs = %v", got)
+	}
+}
+
+// After a run that fetched the remote state, a squash-merged branch is deleted
+// and a pushed branch that was not merged is kept, even though both are gone on
+// the remote. "Remove repository" warns only about the second one.
+func TestBranchesAndRemoveAfterRun(t *testing.T) {
+	f := newCheckoutFixture(t)
+	remote := f.remote(t, "r")
+	clone := f.clone(t, "r")
+	for _, name := range []string{"squashed", "open"} {
+		gitIn(t, clone, "checkout", "--no-track", "-b", name, "origin/main")
+		for _, step := range []string{"1", "2"} {
+			writeTestFile(t, clone, name+".txt", step+"\n")
+			gitIn(t, clone, "add", ".")
+			gitIn(t, clone, "commit", "-m", name+step)
+		}
+		gitIn(t, clone, "push", "-u", remote, name)
+		gitIn(t, clone, "fetch", remote, "+refs/heads/*:refs/remotes/origin/*")
+		gitIn(t, clone, "config", "branch."+name+".remote", "origin")
+	}
+	gitIn(t, clone, "checkout", "main")
+	gitIn(t, remote, "merge", "--squash", "squashed")
+	gitIn(t, remote, "commit", "-m", "squash")
+	gitIn(t, remote, "branch", "-D", "squashed", "open")
+
+	m := f.open(t)
+	send(t, m, keyEnter)
+	if refs := gitIn(t, clone, "for-each-ref", "--format=%(refname)", "refs/remotes/origin"); strings.Contains(refs, "squashed") || strings.Contains(refs, "open") {
+		t.Errorf("outdated remote branches after the run:\n%s", refs)
+	}
+
+	m, _ = send(t, f.openRemove(t), keyEnter)
+	view := flat(m.View())
+	if !strings.Contains(view, "branch open: 2 commits not in any remote branch") || strings.Contains(view, "squashed") {
+		t.Errorf("want a warning only about open:\n%s", view)
+	}
+
+	m, _ = send(t, f.openBranches(t), keyEnter)
+	for _, name := range []string{"squashed", "open"} {
+		m = moveTo(t, m, name)
+		m, _ = send(t, m, keySpace)
+	}
+	m, _ = send(t, m, keyEnter)
+	if view := m.View(); strings.Contains(view, "git branch") {
+		t.Errorf("the prompt names a git command:\n%s", view)
+	}
+	m, _ = send(t, m, runes("1"))
+	view = flat(m.View())
+	for _, want := range []string{"squashed deleted", "open not deleted: not merged"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("result does not contain %q:\n%s", want, view)
+		}
+	}
+	if got := localBranches(t, clone); got != "main open" {
+		t.Errorf("branches = %q; want main and open", got)
 	}
 }

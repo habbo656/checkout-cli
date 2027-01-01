@@ -79,6 +79,8 @@ A small terminal tool. In a directory of my choice I pick the repositories that 
 - A repository whose remote has no branches stays unchanged in a run. Once the remote has its first commit, the next run updates the empty clone; if its branch does not exist on the remote, it moves to the default branch.
 - Quitting waits until a removal that has begun is finished, and prints a note if deleting the directory or removing the entry fails.
 - Branches are deleted within one repository only, never across repositories.
+- A branch is merged if its work is in `origin/<default branch>`: it contains the branch, or a local patch comparison finds a squash or rebase merge. The branch's upstream plays no role, and in doubt the branch is kept. Deleting branches and the check for unsecured work use the same definition, without network access.
+- The fetch of a run removes outdated remote branches, so that they do not count as a place where work is secured.
 - All views share the same layout building blocks. Text from external sources is escaped before it is displayed.
 - User-facing text, documentation and issues are English.
 
