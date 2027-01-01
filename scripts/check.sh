@@ -57,6 +57,7 @@ start "vet linux" env GOOS=linux go vet ./...
 start "vet darwin" env GOOS=darwin go vet ./...
 start "tests (tui)" tui_tests
 start "tests (other packages)" other_tests
+start "tests (factory)" .github/factory/land_test.sh
 
 failed=0
 for i in "${!pids[@]}"; do

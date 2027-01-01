@@ -11,9 +11,18 @@ as_author() { GH_TOKEN=$pr_token "$@"; }
 reasons=()
 [ "$CHECKS" = success ] || reasons+=("The checks failed on the branch merged with the latest \`main\`, or the merge had conflicts.")
 jq -e '.approved == true' "$IN/verdict.json" >/dev/null || reasons+=("The review agent did not approve.")
-protected=$(git diff --name-only "main...$BRANCH" |
-  grep -E '^(\.github/|\.claude/|scripts/|docs/agents/|(.*/)?(AGENTS|CLAUDE)\.md$)' || true)
-[ -z "$protected" ] || reasons+=("It changes files that control the factory: $(tr '\n' ' ' <<<"$protected")")
+# -z and --no-renames, because git otherwise quotes unusual paths and hides where a file moved from.
+# A file instead of a pipe, so that a failing git stops the merge.
+changed=$(mktemp)
+git diff --no-renames -z --name-only "main...$BRANCH" >"$changed"
+protected=()
+while IFS= read -r -d '' path; do
+  case "$path" in
+    .github | .github/* | .claude | .claude/* | scripts | scripts/* | docs/agents | docs/agents/* | \
+      AGENTS.md | */AGENTS.md | CLAUDE.md | */CLAUDE.md) protected+=("$(printf '%q' "$path")") ;;
+  esac
+done <"$changed"
+[ ${#protected[@]} -eq 0 ] || reasons+=("It changes files that control the factory: ${protected[*]}")
 if [ "$CHECKS" = success ] && [ "$(git rev-parse main)" != "$VERIFIED_MAIN" ]; then
   reasons+=("\`main\` moved after the checks ran.")
 fi
