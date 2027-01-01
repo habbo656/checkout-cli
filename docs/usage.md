@@ -2,6 +2,8 @@
 
 What each view of checkout-cli does, and its keys. For a first overview, see the [README](../README.md); for the config file, [Configuration](configuration.md).
 
+`checkout --version` prints the version and exits.
+
 After starting, the tool shows the main menu in the style of Midnight Commander (blue double frame with a title, a table *No.* / *Menu item* with a coloured selection bar, the start directory in the status area below the table, a key bar at the bottom; it fills the terminal from 80×24):
 
 1. Manage repo list
