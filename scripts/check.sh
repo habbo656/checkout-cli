@@ -58,6 +58,7 @@ start "vet darwin" env GOOS=darwin go vet ./...
 start "tests (tui)" tui_tests
 start "tests (other packages)" other_tests
 start "tests (factory: land)" .github/factory/land_test.sh
+start "tests (release)" .github/release/release_test.sh
 start "tests (factory: token proxy)" python3 -B .github/factory/token_proxy_test.py
 
 failed=0

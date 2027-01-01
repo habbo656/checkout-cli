@@ -1,0 +1,2 @@
+# Functions passed to a runner such as `start` or `expect` look unused.
+disable=SC2329

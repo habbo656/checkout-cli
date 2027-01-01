@@ -40,7 +40,10 @@ python3 "$here/token_proxy.py" "$port_file" &
 proxy=$!
 trap 'kill "$proxy" 2>/dev/null || true' EXIT
 unset CLAUDE_CODE_OAUTH_TOKEN
-for _ in $(seq 50); do [ -s "$port_file" ] && break || sleep 0.1; done
+for _ in $(seq 50); do
+  if [ -s "$port_file" ]; then break; fi
+  sleep 0.1
+done
 
 stream="$(mktemp)"
 sed -e "s|{{ISSUE}}|$issue|g" -e "s|{{OUT}}|$home/out|g" -e "s|{{ISSUE_DIR}}|$home/issue|g" "$here/prompts/$role.md" |
