@@ -28,7 +28,7 @@ var ErrStashMissing = errors.New("the stash created by this tool no longer exist
 // CurrentBranch liefert den Namen des ausgecheckten Branches in dir. Steht das
 // Repo auf keinem Branch, ist der Fehler ErrDetachedHEAD.
 func (r *Runner) CurrentBranch(ctx context.Context, dir string) (string, error) {
-	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "symbolic-ref", Args: []string{"--quiet", "--short", "HEAD"}})
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "symbolic-ref", Args: []string{"--quiet", "HEAD"}})
 	var ee *ExitError
 	if errors.As(err, &ee) && ee.ExitCode == 1 {
 		return "", ErrDetachedHEAD
@@ -36,7 +36,8 @@ func (r *Runner) CurrentBranch(ctx context.Context, dir string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(res.Stdout), nil
+	// Ohne --short: Bei einem gleichnamigen Tag käme sonst "heads/<name>".
+	return strings.TrimPrefix(strings.TrimSpace(res.Stdout), "refs/heads/"), nil
 }
 
 // Head liefert den Commit (SHA), auf den HEAD in dir zeigt. Hat das Repo noch
@@ -54,10 +55,11 @@ func (r *Runner) Head(ctx context.Context, dir string) (string, error) {
 }
 
 // DefaultBranch liefert den Default-Branch aus der lokalen Referenz
-// `origin/HEAD` (ohne Netzwerkzugriff), z. B. "main". Fehlt die Referenz, ist
-// der Fehler ErrNoDefaultBranch.
+// `origin/HEAD` (ohne Netzwerkzugriff), z. B. "main". Fehlt die Referenz oder
+// zeigt sie nicht auf einen Branch von origin, ist der Fehler
+// ErrNoDefaultBranch.
 func (r *Runner) DefaultBranch(ctx context.Context, dir string) (string, error) {
-	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "symbolic-ref", Args: []string{"--quiet", "--short", "refs/remotes/origin/HEAD"}})
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "symbolic-ref", Args: []string{"--quiet", "refs/remotes/origin/HEAD"}})
 	var ee *ExitError
 	if errors.As(err, &ee) && ee.ExitCode == 1 {
 		return "", ErrNoDefaultBranch
@@ -65,8 +67,8 @@ func (r *Runner) DefaultBranch(ctx context.Context, dir string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	branch := strings.TrimPrefix(strings.TrimSpace(res.Stdout), "origin/")
-	if branch == "" {
+	branch, ok := strings.CutPrefix(strings.TrimSpace(res.Stdout), "refs/remotes/origin/")
+	if !ok || branch == "" {
 		return "", ErrNoDefaultBranch
 	}
 	return branch, nil

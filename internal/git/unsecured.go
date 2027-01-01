@@ -58,7 +58,7 @@ func (r *Runner) UnsecuredWork(ctx context.Context, dir string) (Unsecured, erro
 	u.Changes = strings.TrimSpace(res.Stdout) != ""
 
 	res, err = r.Run(ctx, Command{Dir: dir, Subcommand: "for-each-ref", Args: []string{
-		"--format=%(refname:short)%09%(upstream)%09%(upstream:track,nobracket)", "refs/heads",
+		"--format=%(refname:lstrip=2)%09%(upstream)%09%(upstream:track,nobracket)", "refs/heads",
 	}})
 	if err != nil {
 		return Unsecured{}, err

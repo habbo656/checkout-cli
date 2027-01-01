@@ -122,6 +122,18 @@ func TestDefaultBranchMissingOriginHEAD(t *testing.T) {
 	}
 }
 
+// Zeigt origin/HEAD nicht auf einen Branch von origin, ist der Default-Branch
+// unbekannt; ein falscher Name würde ihn ungeschützt lassen.
+func TestDefaultBranchOutsideOrigin(t *testing.T) {
+	r := updateRunner()
+	_, clone := newClone(t, r)
+	mustRun(t, r, clone, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/main")
+
+	if b, err := r.DefaultBranch(context.Background(), clone); !errors.Is(err, ErrNoDefaultBranch) || b != "" {
+		t.Errorf("DefaultBranch = %q, %v; erwartet ErrNoDefaultBranch", b, err)
+	}
+}
+
 func TestFetchRefreshesOriginHEAD(t *testing.T) {
 	r := updateRunner()
 	ctx := context.Background()
