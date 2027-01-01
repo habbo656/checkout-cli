@@ -112,3 +112,29 @@ func TestDeleteBranchOtherErrors(t *testing.T) {
 		}
 	}
 }
+
+// Trägt ein Tag den Namen eines Branches, kürzt git den Branch zu
+// "heads/<name>". Die Branch-Namen müssen trotzdem ohne Präfix kommen.
+func TestBranchNamesWithTagOfSameName(t *testing.T) {
+	r := updateRunner()
+	ctx := context.Background()
+	_, clone := newClone(t, r)
+	mustRun(t, r, clone, "branch", "rel")
+	for _, tag := range []string{"rel", "main", "origin/main"} {
+		mustRun(t, r, clone, "tag", tag)
+	}
+
+	got, err := r.Branches(ctx, clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"main", "rel"}; !slices.Equal(got, want) {
+		t.Errorf("Branches = %v; erwartet %v", got, want)
+	}
+	if b, err := r.CurrentBranch(ctx, clone); err != nil || b != "main" {
+		t.Errorf("CurrentBranch = %q, %v; erwartet main", b, err)
+	}
+	if b, err := r.DefaultBranch(ctx, clone); err != nil || b != "main" {
+		t.Errorf("DefaultBranch = %q, %v; erwartet main", b, err)
+	}
+}

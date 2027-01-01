@@ -484,3 +484,33 @@ func TestBranchesLayoutScrollsLongList(t *testing.T) {
 		t.Errorf("Cursor muss sichtbar sein:\n%s", m.View())
 	}
 }
+
+func TestBranchesWithTagOfSameName(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	clone := f.clone(t, "r")
+	gitIn(t, clone, "branch", "rel")
+	gitIn(t, clone, "checkout", "-b", "dev")
+	for _, tag := range []string{"rel", "main", "dev"} {
+		gitIn(t, clone, "tag", tag)
+	}
+
+	m, _ := send(t, f.openBranches(t), keyEnter)
+	for name, want := range map[string]string{"main": "default branch", "dev": "current branch", "rel": ""} {
+		if got := bv(m).branch(t, name).protect; got != want {
+			t.Errorf("Schutz von %s = %q; erwartet %q", name, got, want)
+		}
+	}
+	m = moveTo(t, m, "rel")
+	m, _ = send(t, m, keySpace)
+	m, _ = send(t, m, keyEnter)
+	m, _ = send(t, m, runes("1"))
+	if !strings.Contains(flat(m.View()), "rel deleted") {
+		t.Errorf("Löschen erwartet:\n%s", m.View())
+	}
+	// Nur der Branch ist weg, das gleichnamige Tag bleibt.
+	if got := strings.Fields(gitIn(t, clone, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/tags")); strings.Join(got, " ") !=
+		"refs/heads/dev refs/heads/main refs/tags/dev refs/tags/main refs/tags/rel" {
+		t.Errorf("Refs = %v", got)
+	}
+}

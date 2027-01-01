@@ -211,3 +211,21 @@ func TestUnsecuredWorkInterruptedClone(t *testing.T) {
 		t.Errorf("UnsecuredWork = %+v; erwartet nichts Ungesichertes", u)
 	}
 }
+
+func TestUnsecuredWorkWithTagOfSameName(t *testing.T) {
+	r := updateRunner()
+	_, clone := newClone(t, r)
+	mustRun(t, r, clone, "branch", "rel")
+	mustRun(t, r, clone, "tag", "rel")
+	mustRun(t, r, clone, "tag", "main")
+	if u := unsecured(t, r, clone); u.Any() {
+		t.Errorf("UnsecuredWork = %+v; erwartet nichts Ungesichertes", u)
+	}
+
+	mustRun(t, r, clone, "checkout", "rel", "--")
+	commitFile(t, r, clone, "c1.txt", "c1\n")
+	want := []UnpushedBranch{{Name: "rel", NoUpstream: true, Ahead: 1}}
+	if u := unsecured(t, r, clone); !reflect.DeepEqual(u.Branches, want) {
+		t.Errorf("UnsecuredWork = %+v; erwartet Branches %+v", u, want)
+	}
+}

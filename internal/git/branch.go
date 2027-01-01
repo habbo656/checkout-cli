@@ -22,8 +22,11 @@ func (e *notMergedError) Is(target error) bool { return target == ErrNotMerged }
 // sortiert. Der aktuelle Branch und der Default-Branch sind enthalten; deren
 // Schutz ist Sache des Aufrufers (siehe CurrentBranch, DefaultBranch). Ein
 // Repo ohne Commits hat keine Branches (leere Liste).
+//
+// refname:short taugt hier nicht: Gibt es ein gleichnamiges Tag, liefert git
+// damit "heads/<name>".
 func (r *Runner) Branches(ctx context.Context, dir string) ([]string, error) {
-	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "for-each-ref", Args: []string{"--format=%(refname:short)", "refs/heads"}})
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "for-each-ref", Args: []string{"--format=%(refname:lstrip=2)", "refs/heads"}})
 	if err != nil {
 		return nil, err
 	}

@@ -508,3 +508,21 @@ func TestRemoveCursorStaysVisible(t *testing.T) {
 		t.Errorf("Cursorzeile nicht in der Tabelle:\n%s", m.View())
 	}
 }
+
+func TestRemoveWithTagOfSameNameAsBranch(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	clone := f.clone(t, "r")
+	gitIn(t, clone, "branch", "rel")
+	gitIn(t, clone, "tag", "rel")
+	gitIn(t, clone, "tag", "main")
+
+	m, _ := send(t, f.openRemove(t), keyEnter)
+	if remv(m).phase != remConfirm || strings.Contains(m.View(), "Warning") {
+		t.Fatalf("Nachfrage ohne Warnung erwartet:\n%s", m.View())
+	}
+	m, _ = send(t, m, runes("1"))
+	if remv(m).phase != remRepos || exists(clone) || listDirs(t, f.cfg.WorkDir) != "" {
+		t.Error("Ordner und Eintrag sollen entfernt sein")
+	}
+}
