@@ -12,7 +12,7 @@ Implement GitHub issue #{{ISSUE}} of this repository. You run unattended in CI: 
 1. Work only on this issue, on the branch that is checked out. Meet every acceptance criterion.
 2. Call the Skill tool with `mattpocock-skills:tdd` and build test-first where possible. The issue and the existing tests define the seams; do not wait for confirmation.
 3. Run single tests often. Before you finish, `scripts/check.sh` must pass.
-4. Update `README.md`, `docs/spec.md` and `GLOSSARY.md` where the change makes them wrong.
+4. Update `README.md`, `docs/usage.md`, `docs/configuration.md`, `docs/spec.md` and `GLOSSARY.md` where the change makes them wrong.
 5. Commit in the style of the existing history (`fix: ...`, `feat(tui): ...`). Leave no uncommitted changes. End each commit message with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
 
 Do not weaken, skip or delete a test to make it pass. Do not change `.github/`, `scripts/`, `docs/agents/` or `AGENTS.md`; those control this factory.
@@ -25,5 +25,5 @@ Where the agreements say "ask the user", stop: if the issue is ambiguous in a wa
 
 Do not push, open pull requests or comment; the workflow does that from these files:
 
-- `{{OUT}}/pr-title.txt`: one line in the style of a commit subject.
+- `{{OUT}}/pr-title.txt`: one line in the style of a commit subject (Conventional Commits). It decides the next release: `feat` raises the minor version, `fix` and `perf` the patch version, `!` marks a breaking change, other types release nothing.
 - `{{OUT}}/pr.md`: the pull request body. Call the Skill tool with `mattpocock-skills:pr` for its format.

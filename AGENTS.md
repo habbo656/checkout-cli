@@ -27,4 +27,4 @@ Labelling an issue `ready-for-agent` starts agents in GitHub Actions that implem
 
 ### Releases
 
-Publishing a GitHub release builds the binaries and updates the Homebrew tap. See `docs/agents/release.md`.
+Merging a `feat`, `fix`, `perf` or breaking (`!`) pull request publishes a release, builds the binaries and updates the Homebrew tap. The PR title decides the version, so it must follow Conventional Commits. See `docs/agents/release.md`.

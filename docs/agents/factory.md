@@ -22,7 +22,7 @@ label ready-for-agent ──> gate ──> implement ──> review ──> veri
 | land | Opens the pull request and squash-merges it, which closes the issue |
 | report | Comments on the issue if an agent has questions or a job failed |
 
-Setting `ready-for-agent` is the only approval. **After that, a change can reach `main` without a human looking at it.** The factory leaves the pull request open and sets `ready-for-human` instead if:
+Setting `ready-for-agent` is the only approval. **After that, a change can reach `main` without a human looking at it.** If its title is a `feat`, `fix` or `perf`, it is also released to Homebrew users (see `release.md`). The factory leaves the pull request open and sets `ready-for-human` instead if:
 
 - the review agent does not approve,
 - the checks fail or the branch conflicts with `main`,
