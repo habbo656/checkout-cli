@@ -1,0 +1,9 @@
+# Synthetic test values, not real secrets.
+# Findings in the git history (commit:file:rule:line)
+8188b65a8a1dcf7c049db119e5131395fe9b61ce:internal/provider/gitlab_test.go:gitlab-pat:14
+a7de730f19ae37d6f9ffe54d0eebe92f4544a8f2:internal/git/git_test.go:generic-api-key:125
+a7de730f19ae37d6f9ffe54d0eebe92f4544a8f2:internal/git/git_test.go:generic-api-key:126
+# The same values when scanning the working tree (file:rule:line)
+internal/git/git_test.go:generic-api-key:125
+internal/git/git_test.go:generic-api-key:126
+internal/provider/gitlab_test.go:gitlab-pat:14
