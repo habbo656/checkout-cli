@@ -10,6 +10,24 @@ The maintainer publishes a GitHub release. `.github/workflows/release.yml` then 
 
 The version comes from the tag and is stored nowhere in the repo. `checkout --version` prints it; local builds print `dev`.
 
+## Release notes
+
+GitHub generates them from the pull requests merged since the last release and groups them by label (`.github/release.yml`). The workflow `release-label.yml` sets the label from the PR title, again whenever the title changes:
+
+| Title | Group |
+|---|---|
+| `type!: …`, `type(scope)!: …` | Breaking Changes |
+| `type(security): …`, e.g. `fix(security): …` | Security |
+| `feat` | Features |
+| `fix` | Bug Fixes |
+| `perf` | Performance |
+| `docs` | Documentation |
+| anything else (`ci`, `chore`, `build`, `refactor`, `test`) | Other Changes |
+
+The first matching row wins. To move a pull request to another group before a release, change its title, even after the merge.
+
+Pull requests from forks, and those the factory opens without the Claude app, are not labelled automatically. Label them by hand: `GH_REPO=habbo656/checkout-cli .github/release/label-pr.sh <number> "<title>"`.
+
 ## Homebrew tap
 
 `brew install habbo656/tap/checkout-cli` installs the command `checkout` from the public repo `habbo656/homebrew-tap`.

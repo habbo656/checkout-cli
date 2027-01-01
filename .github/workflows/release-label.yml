@@ -1,0 +1,38 @@
+name: Release notes label
+
+# Labels a pull request by its title, so that the generated release notes are grouped. See docs/agents/release.md.
+on:
+  # Not pull_request_target: GitHub blocks it on public repositories by default.
+  pull_request:
+    types: [opened, edited, reopened]
+
+permissions: {}
+
+concurrency:
+  group: release-label-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  label:
+    name: Label for the release notes
+    # Pull requests from forks get no write access; the maintainer labels them by hand.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && (github.event.action != 'edited' || github.event.changes.title)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: .github/release/label-pr.sh "$NUMBER" "$TITLE"
