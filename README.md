@@ -114,7 +114,11 @@ go build ./cmd/checkout
 ./checkout
 ```
 
-More for developers: [AGENTS.md](AGENTS.md). Found a bug or missing something? [Open an issue](https://github.com/habbo656/checkout-cli/issues).
+More for developers: [AGENTS.md](AGENTS.md).
+
+## Feedback
+
+Found a bug or missing something? [Open an issue](https://github.com/habbo656/checkout-cli/issues). Pull requests from outside are not accepted, see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities [privately](SECURITY.md), not in an issue.
 
 ## License
 
