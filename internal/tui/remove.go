@@ -60,8 +60,11 @@ type removeView struct {
 	cfg *config.Config
 	git *git.Runner
 
+	deleteDir func(path string) error // os.RemoveAll; tests replace it
+
 	ctx    context.Context
 	cancel context.CancelFunc
+	work   workTracker // the removal in progress
 
 	blocked error // LoadRepos failed: only Esc
 	repos   []removeRepo
@@ -79,7 +82,7 @@ type removeView struct {
 
 func newRemoveView(cfg *config.Config, id viewID) *removeView {
 	ctx, cancel := context.WithCancel(context.Background())
-	v := &removeView{id: id, cfg: cfg, git: git.New(), ctx: ctx, cancel: cancel, width: 80, height: 24}
+	v := &removeView{id: id, cfg: cfg, git: git.New(), deleteDir: os.RemoveAll, ctx: ctx, cancel: cancel, width: 80, height: 24}
 	repos, err := config.LoadRepos(cfg.WorkDir)
 	if err != nil {
 		v.blocked = err
@@ -102,9 +105,16 @@ func newRemoveView(cfg *config.Config, id viewID) *removeView {
 
 func (v *removeView) Init() tea.Cmd { return nil }
 
-// Close cancels the check in progress. The menu calls it when the view is left
-// and before quitting.
-func (v *removeView) Close() { v.cancel() }
+// Close cancels the check in progress; a removal that has begun goes on (see
+// Wait). The menu calls it when the view is left and before quitting.
+func (v *removeView) Close() {
+	v.work.close()
+	v.cancel()
+}
+
+// Wait waits after Close until a removal that has begun is finished, and
+// returns a note if it failed and the view has not shown that (see Run).
+func (v *removeView) Wait() []string { return v.work.wait() }
 
 func (v *removeView) leave() (tea.Model, tea.Cmd) { return v, backCmd(v.id) }
 
@@ -135,6 +145,9 @@ func (v *removeView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return v, nil
 		}
 		if msg.delErr != nil || msg.saveErr != nil {
+			if v.ctx.Err() == nil {
+				v.work.settle(msg.idx) // the view shows it now
+			}
 			v.removed = &msg
 			v.phase = remResult
 			return v, nil
@@ -232,20 +245,46 @@ func (v *removeView) keyRepos(s string) (tea.Model, tea.Cmd) {
 }
 
 // remove deletes the directory (if it exists) and then removes the entry from
-// the repo list. If the deletion fails, the entry is kept.
+// the repo list. If the deletion fails, the entry is kept. Once begun, it is
+// finished even if the program quits; after Close it does not begin any more.
 func (v *removeView) remove() tea.Cmd {
 	v.phase = remRemoving
 	idx, r, path, workDir := v.repo, v.repos[v.repo], v.path(), v.cfg.WorkDir
+	deleteDir := v.deleteDir
 	return wrapCmd(v.id, func() tea.Msg {
+		if !v.work.begin() {
+			return nil
+		}
+		defer v.work.end("")
 		msg := removedMsg{idx: idx}
 		if !r.missing {
-			if msg.delErr = os.RemoveAll(path); msg.delErr != nil {
-				return msg
-			}
+			msg.delErr = deleteDir(path)
 		}
-		msg.saveErr = removeEntry(workDir, r.entry)
+		if msg.delErr == nil {
+			msg.saveErr = removeEntry(workDir, r.entry)
+		}
+		// Held until the view shows the error: the program may end before the
+		// result reaches the view.
+		if note := msg.note(r); note != "" {
+			v.work.hold(idx, note)
+		}
 		return msg
 	})
+}
+
+// note describes the failed step of the removal of r for the terminal, "" if
+// the removal succeeded.
+func (m removedMsg) note(r removeRepo) string {
+	name := safeText(r.entry.Path)
+	switch {
+	case m.delErr != nil:
+		return name + ": the directory could not be deleted: " + errText(m.delErr) + "; the entry stays in the repo list"
+	case m.saveErr != nil && r.missing:
+		return name + ": the entry could not be removed from the repo list: " + errText(m.saveErr)
+	case m.saveErr != nil:
+		return name + ": the directory was deleted, but the entry could not be removed from the repo list: " + errText(m.saveErr)
+	}
+	return ""
 }
 
 // removeEntry removes entry from the repo list in the start directory.

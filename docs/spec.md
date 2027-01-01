@@ -77,6 +77,7 @@ A small terminal tool. In a directory of my choice I pick the repositories that 
 - The provider's `protocol` decides how new clones are made. Existing clones are updated with the protocol of their `origin`, which is never rewritten.
 - The default branch is read locally from `origin/HEAD` and refreshed on every fetch.
 - A repository whose remote has no branches stays unchanged in a run. Once the remote has its first commit, the next run updates the empty clone; if its branch does not exist on the remote, it moves to the default branch.
+- Quitting waits until a removal that has begun is finished, and prints a note if deleting the directory or removing the entry fails.
 - Branches are deleted within one repository only, never across repositories.
 - All views share the same layout building blocks. Text from external sources is escaped before it is displayed.
 - User-facing text, documentation and issues are English.

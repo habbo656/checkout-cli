@@ -16,7 +16,8 @@ type waiter interface{ Wait() []string }
 
 // Run starts the TUI and blocks until it ends. If the user quits the program
 // while work is in progress (Ctrl+C), Run waits until steps that have begun are
-// finished: otherwise stashed changes, for example, would be left behind.
+// finished: otherwise stashed changes or a half-deleted directory, for example,
+// would be left behind.
 func Run(cfg *config.Config) error {
 	m, err := tea.NewProgram(newModel(cfg), tea.WithAltScreen()).Run()
 	if last, ok := m.(model); ok {

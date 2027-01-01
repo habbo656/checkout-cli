@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -525,5 +526,145 @@ func TestRemoveWithTagOfSameNameAsBranch(t *testing.T) {
 	m, _ = send(t, m, runes("1"))
 	if remv(m).phase != remRepos || exists(clone) || listDirs(t, f.cfg.WorkDir) != "" {
 		t.Error("directory and entry should be removed")
+	}
+}
+
+// startRemoval confirms the removal of the first entry and returns while its
+// directory is being deleted. finish lets the deletion end: with err, or if err
+// is nil by really deleting the directory. done delivers the result.
+func startRemoval(t *testing.T, f *checkoutFixture, err error) (m tea.Model, finish func(), done chan tea.Msg) {
+	t.Helper()
+	m, _ = send(t, f.openRemove(t), keyEnter)
+	begun, release := make(chan struct{}), make(chan struct{})
+	remv(m).deleteDir = func(path string) error {
+		close(begun)
+		<-release
+		if err != nil {
+			return err
+		}
+		return os.RemoveAll(path)
+	}
+	m, cmd := m.Update(runes("1"))
+	if remv(m).phase != remRemoving || cmd == nil {
+		t.Fatalf("want the removal, phase = %v", remv(m).phase)
+	}
+	done = make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	<-begun
+	return m, func() { close(release) }, done
+}
+
+// quitRemoval presses Ctrl+C, calls then, and returns the notes that Run prints
+// once the work that has begun is finished.
+func quitRemoval(t *testing.T, m tea.Model, then func()) []string {
+	t.Helper()
+	m, quit := send(t, m, tea.KeyMsg{Type: tea.KeyCtrlC})
+	if !quit {
+		t.Fatal("Ctrl+C should quit")
+	}
+	m.(model).closeActive() // Run closes the view once more
+	then()
+	w, ok := m.(model).active.(waiter)
+	if !ok {
+		t.Fatal("the program does not wait for the removal")
+	}
+	return w.Wait()
+}
+
+func TestRemoveCtrlCFinishesRemoval(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	clone := f.clone(t, "r")
+	m, finish, _ := startRemoval(t, f, nil)
+
+	if notes := quitRemoval(t, m, finish); len(notes) != 0 {
+		t.Errorf("notes = %q; a success prints nothing", notes)
+	}
+	if exists(clone) || listDirs(t, f.cfg.WorkDir) != "" {
+		t.Error("directory and entry should be removed")
+	}
+}
+
+func TestRemoveCtrlCReportsFailedDeletion(t *testing.T) {
+	const want = `grp/r: the directory could not be deleted: disk \x1b[31m error; the entry stays in the repo list`
+	failure := errors.New("disk \x1b[31m\nerror")
+	for name, quit := range map[string]func(*testing.T, tea.Model, func(), chan tea.Msg) []string{
+		"deletion ends after Ctrl+C": func(t *testing.T, m tea.Model, finish func(), _ chan tea.Msg) []string {
+			return quitRemoval(t, m, finish)
+		},
+		"result arrives after Ctrl+C": func(t *testing.T, m tea.Model, finish func(), done chan tea.Msg) []string {
+			finish()
+			msg := <-done
+			return quitRemoval(t, m, func() { m.Update(msg) })
+		},
+		"result never arrives": func(t *testing.T, m tea.Model, finish func(), done chan tea.Msg) []string {
+			finish()
+			<-done
+			return quitRemoval(t, m, func() {})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCheckoutFixture(t)
+			f.remote(t, "r")
+			f.clone(t, "r")
+			m, finish, done := startRemoval(t, f, failure)
+			if notes := quit(t, m, finish, done); len(notes) != 1 || notes[0] != want {
+				t.Errorf("notes = %q, want %q", notes, want)
+			}
+			if got := listDirs(t, f.cfg.WorkDir); got != "r" {
+				t.Errorf("repo list = %q; the entry must be kept", got)
+			}
+		})
+	}
+}
+
+// An error the view has already shown is not repeated in the terminal.
+func TestRemoveCtrlCDoesNotRepeatShownError(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	f.clone(t, "r")
+	m, finish, done := startRemoval(t, f, errors.New("disk error"))
+	finish()
+	m, _ = send(t, m, <-done)
+	if remv(m).phase != remResult {
+		t.Fatalf("expected the error result:\n%s", m.View())
+	}
+	if notes := quitRemoval(t, m, func() {}); len(notes) != 0 {
+		t.Errorf("notes = %q", notes)
+	}
+}
+
+func TestRemoveCtrlCReportsFailedSave(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	clone := f.clone(t, "r")
+	m, finish, _ := startRemoval(t, f, nil)
+	// The repo list becomes invalid while the directory is being deleted.
+	if err := os.WriteFile(filepath.Join(f.cfg.WorkDir, config.LocalFile), []byte("repos:\n  - provider: p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	notes := quitRemoval(t, m, finish)
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], "grp/r: the directory was deleted, but the entry could not be removed from the repo list: ") {
+		t.Errorf("notes = %q; want one about the entry", notes)
+	}
+	if exists(clone) {
+		t.Error("the directory should be deleted")
+	}
+}
+
+func TestRemoveCtrlCBeforeRemovalBeginsKeepsRepo(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	clone := f.clone(t, "r")
+	m, _ := send(t, f.openRemove(t), keyEnter)
+	m, cmd := m.Update(runes("1"))
+
+	// The command is only run after the view has been closed.
+	if notes := quitRemoval(t, m, func() { cmd() }); len(notes) != 0 {
+		t.Errorf("notes = %q", notes)
+	}
+	if !exists(filepath.Join(clone, ".git")) || listDirs(t, f.cfg.WorkDir) != "r" {
+		t.Error("nothing may be removed")
 	}
 }
