@@ -19,9 +19,12 @@ echo "$*" >>"$GH_LOG"
 case "$1 $2" in
   "pr create") echo "https://github.com/owner/repo/pull/1" ;;
   "issue comment") cat >>"$GH_LOG" ;;
+  "pr merge") exit "${MERGE_STATUS:-0}" ;;
 esac
 STUB
 chmod +x "$tmp/bin/gh"
+printf '#!/bin/sh\n' >"$tmp/bin/sleep" # do not wait between the attempts to merge
+chmod +x "$tmp/bin/sleep"
 
 mkdir "$tmp/in"
 echo '{"approved": true, "summary": "ok"}' >"$tmp/in/verdict.json"
@@ -52,18 +55,18 @@ expect() { # expect <merged|pr|held> <name> <command that changes the repo...>
   git commit -qm change
 
   if ! env PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" GH_TOKEN=stub PR_TOKEN='' GH_REPO=owner/repo \
-    ISSUE=1 BRANCH=factory/issue-1 CHECKS=success VERIFIED_MAIN="$(git rev-parse main)" \
+    ISSUE=1 BRANCH=factory/issue-1 CHECKS="${checks:-success}" VERIFIED_MAIN="${verified:-$(git rev-parse main)}" \
     IN="$tmp/in" RUN_URL=https://github.com/owner/repo/actions/runs/42 "$here/land.sh" >"$tmp/land.log" 2>&1; then
     got="an error"
-  elif grep -q '^pr merge .*--admin' "$tmp/gh.log"; then
+  elif grep -q '^pr merge .*--admin' "$tmp/gh.log" && ! grep -q -- '--add-label' "$tmp/gh.log"; then
     got=merged
   elif ! grep -q -- '--add-label ready-for-human' "$tmp/gh.log"; then
     got="no label"
   elif grep -q '^pr create ' "$tmp/gh.log" && pushed; then
-    got=pr
+    got="pr"
   elif ! grep -q '^pr ' "$tmp/gh.log" && ! pushed &&
     grep -q 'files that control the factory' "$tmp/gh.log" && grep -q 'gh run download 42 ' "$tmp/gh.log" &&
-    grep -q 'artifact `review` .* or it is lost' "$tmp/gh.log"; then
+    grep -q 'artifact .review. .* or it is lost' "$tmp/gh.log"; then
     got=held
   else
     got="something else"
@@ -99,6 +102,11 @@ echo '{"approved": false, "summary": "no"}' >"$tmp/in/verdict.json"
 expect pr "change an ordinary file without approval" append internal/code.go
 expect held "change a protected file without approval" append scripts/check.sh
 echo '{"approved": true, "summary": "ok"}' >"$tmp/in/verdict.json"
+
+checks=failure expect pr "change an ordinary file with failed checks" append internal/code.go
+checks=skipped expect pr "change an ordinary file without checks" append internal/code.go
+verified=0000 expect pr "change an ordinary file after main moved" append internal/code.go
+MERGE_STATUS=1 expect pr "change an ordinary file when GitHub refuses the merge" append internal/code.go
 
 expect pr "change go.mod" append go.mod
 expect pr "add go.sum" add go.sum

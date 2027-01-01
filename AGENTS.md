@@ -6,6 +6,7 @@
 - Write all documentation, code comments, test names and issues in English.
 - All user-facing text in the TUI is English, no German.
 - Run `scripts/check.sh` before you commit. CI and the factory run the same script.
+- If you change shell scripts, workflows or dependencies, also run `scripts/lint.sh`. CI runs it too.
 
 ## Agent skills
 
