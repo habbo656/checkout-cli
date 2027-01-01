@@ -4,7 +4,7 @@
 
 - Don't make assumptions. Ask the user when something is unclear.
 - Write all documentation and issues in English.
-- All user-facing text in the TUI is English, no German. The existing German text is still to be migrated; write new or changed text in English.
+- All user-facing text in the TUI is English, no German.
 - Run `scripts/check.sh` before you commit. CI and the factory run the same script.
 
 ## Agent skills
