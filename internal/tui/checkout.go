@@ -214,6 +214,7 @@ type checkoutItem struct {
 	info  repoInfo
 	state itemState
 	out   outcome
+	note  string // why there was nothing to pull, "" otherwise
 	err   error
 
 	actions []action // actions carried out, in chronological order
@@ -258,17 +259,21 @@ func (it checkoutItem) baseStatus() string {
 		}
 		return "Error"
 	case stateDone:
+		note := ""
+		if it.note != "" {
+			note = " · " + it.note
+		}
 		switch it.out {
 		case outCloned:
 			return "cloned"
 		case outUpdated:
-			return "updated"
+			return "updated" + note
 		case outSkipped:
 			return "skipped"
 		case outAborted:
 			return "aborted"
 		}
-		return "unchanged"
+		return "unchanged" + note
 	}
 	return it.info.text()
 }
@@ -280,6 +285,7 @@ type infoMsg struct{ infos []repoInfo }
 // entry is not finished yet: the user has to decide.
 type syncResult struct {
 	out     outcome
+	note    string // see checkoutItem.note
 	actions []action
 	ask     *askInfo
 	err     error
@@ -441,6 +447,7 @@ func (v *checkoutView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case syncDoneMsg:
 		it := &v.items[msg.idx]
 		it.actions = append(it.actions, msg.actions...)
+		it.note = msg.note
 		v.running--
 		if v.stopping {
 			if err := msg.leftover(); err != nil {
@@ -914,7 +921,9 @@ func resumeEntry(ctx context.Context, g *git.Runner, cfg *config.Config, e confi
 // restore, or Update only (on the current branch). The actions carried out are
 // in the result, even on an error. The switch of a clone that is still empty
 // (git.Runner.CheckoutFirstBranch) is not among them: there is no branch to
-// switch back to.
+// switch back to. If the branch has nothing to pull (no upstream, or it is gone
+// on the remote), the rest continues as after a pull and the result carries a
+// note.
 //
 // From the first step that changes something, cancelling ctx no longer has an
 // effect (for the pull only after pullGrace), so that stashed changes are not
@@ -999,6 +1008,13 @@ func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p confi
 	pullCtx, cancel := graceContext(ctx, pullGrace)
 	err = provider.PullRepo(pullCtx, g, cfg.WorkDir, p, e)
 	cancel()
+	note := ""
+	switch {
+	case errors.Is(err, git.ErrNoUpstream):
+		note, err = "branch has no upstream", nil
+	case errors.Is(err, git.ErrUpstreamGone):
+		note, err = "upstream branch is gone", nil
+	}
 	if err != nil {
 		res.err = err
 		switch {
@@ -1030,7 +1046,7 @@ func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p confi
 		res.err = err
 		return res
 	}
-	res.out = outUnchanged
+	res.out, res.note = outUnchanged, note
 	if switched || after != before {
 		res.out = outUpdated
 	}

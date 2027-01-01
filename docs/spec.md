@@ -77,6 +77,7 @@ A small terminal tool. In a directory of my choice I pick the repositories that 
 - The provider's `protocol` decides how new clones are made. Existing clones are updated with the protocol of their `origin`, which is never rewritten.
 - The default branch is read locally from `origin/HEAD` and refreshed on every fetch.
 - A repository whose remote has no branches stays unchanged in a run. Once the remote has its first commit, the next run updates the empty clone; if its branch does not exist on the remote, it moves to the default branch.
+- A current branch without an upstream, or whose upstream branch no longer exists on the remote it follows, has nothing to pull. That is a normal result with a note, not an error. Whether the branch is gone is decided by asking that remote after a failed pull, never by the local remote-tracking ref; if the remote cannot be asked, the pull error stays.
 - Quitting waits until a removal that has begun is finished, and prints a note if deleting the directory or removing the entry fails.
 - Branches are deleted within one repository only, never across repositories.
 - A branch is merged if its work is in `origin/<default branch>`: it contains the branch, or a local patch comparison finds a squash or rebase merge. The branch's upstream plays no role, and in doubt the branch is kept. Deleting branches and the check for unsecured work use the same definition, without network access.

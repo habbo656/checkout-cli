@@ -108,6 +108,8 @@ func FetchRepo(ctx context.Context, g *git.Runner, startDir string, p config.Pro
 // PullRepo runs `pull --rebase --autostash` in <startDir>/<repo.Dir>
 // (git.Runner.Pull). Transport and token as for FetchRepo, but matching the
 // remote of the current branch, because that is what git contacts for a pull.
+// Without anything to pull, the error is git.ErrNoUpstream or
+// git.ErrUpstreamGone.
 func PullRepo(ctx context.Context, g *git.Runner, startDir string, p config.Provider, repo config.Repo) error {
 	dir := filepath.Join(startDir, repo.Dir)
 	remote, err := g.PullRemote(ctx, dir)
