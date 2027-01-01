@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -107,20 +106,13 @@ func newBranchesView(cfg *config.Config, id viewID) *branchesView {
 		v.blocked = err
 		return v
 	}
-	labels := map[string]string{}
-	for i, p := range cfg.Providers {
-		labels[p.Name] = p.Label(i + 1)
-	}
+	labels := configLabels(cfg)
 	for _, r := range repos {
 		// Without its own .git, git would find a repo further up.
 		if _, err := os.Stat(filepath.Join(cfg.WorkDir, r.Dir, ".git")); err != nil {
 			continue
 		}
-		label, ok := labels[r.Provider]
-		if !ok {
-			label = "(unknown provider)"
-		}
-		v.repos = append(v.repos, branchRepo{entry: r, label: label})
+		v.repos = append(v.repos, branchRepo{entry: r, label: labels.of(r.Provider)})
 	}
 	return v
 }
@@ -381,16 +373,7 @@ func (v *branchesView) listHeight() int {
 }
 
 func (v *branchesView) scroll() {
-	lh := v.listHeight()
-	if v.cursor < v.offset {
-		v.offset = v.cursor
-	}
-	if v.cursor >= v.offset+lh {
-		v.offset = v.cursor - lh + 1
-	}
-	if v.offset < 0 {
-		v.offset = 0
-	}
+	v.offset = scrollOffset(v.cursor, v.offset, v.listHeight())
 }
 
 var (
@@ -408,12 +391,7 @@ func (v *branchesView) View() string {
 	l := newLayout(v.width, v.height)
 
 	if v.blocked != nil {
-		body := []string{"", l.text(mcErr, "The repo list cannot be read:")}
-		for _, s := range strings.Split(v.blocked.Error(), "\n") {
-			body = append(body, l.text(mcBase, "  "+safeText(s)))
-		}
-		body = append(body, "", l.text(mcDim, "Fix the config file and open this view again."))
-		return l.render(title, body, keysBack)
+		return l.blockedScreen(title, v.blocked)
 	}
 
 	switch v.phase {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -88,17 +87,10 @@ func newRemoveView(cfg *config.Config, id viewID) *removeView {
 		v.blocked = err
 		return v
 	}
-	labels := map[string]string{}
-	for i, p := range cfg.Providers {
-		labels[p.Name] = p.Label(i + 1)
-	}
+	labels := configLabels(cfg)
 	for _, r := range repos {
-		label, ok := labels[r.Provider]
-		if !ok {
-			label = "(unknown provider)"
-		}
 		_, err := os.Lstat(filepath.Join(cfg.WorkDir, r.Dir))
-		v.repos = append(v.repos, removeRepo{entry: r, label: label, missing: errors.Is(err, os.ErrNotExist)})
+		v.repos = append(v.repos, removeRepo{entry: r, label: labels.of(r.Provider), missing: errors.Is(err, os.ErrNotExist)})
 	}
 	return v
 }
@@ -311,16 +303,7 @@ func (v *removeView) listHeight() int {
 }
 
 func (v *removeView) scroll() {
-	lh := v.listHeight()
-	if v.cursor < v.offset {
-		v.offset = v.cursor
-	}
-	if v.cursor >= v.offset+lh {
-		v.offset = v.cursor - lh + 1
-	}
-	if v.offset < 0 {
-		v.offset = 0
-	}
+	v.offset = scrollOffset(v.cursor, v.offset, v.listHeight())
 }
 
 func commits(n int) string {
@@ -344,12 +327,7 @@ func (v *removeView) View() string {
 	l := newLayout(v.width, v.height)
 
 	if v.blocked != nil {
-		body := []string{"", l.text(mcErr, "The repo list cannot be read:")}
-		for _, s := range strings.Split(v.blocked.Error(), "\n") {
-			body = append(body, l.textLines(mcBase, "  "+safeText(s))...)
-		}
-		body = append(body, "", l.text(mcDim, "Fix the config file and open this view again."))
-		return l.render(title, body, keysRemBack)
+		return l.blockedScreen(title, v.blocked)
 	}
 	if len(v.repos) == 0 {
 		body := []string{"", l.text(mcBase, "The repo list is empty.")}

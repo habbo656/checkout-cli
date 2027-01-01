@@ -129,7 +129,7 @@ func (v *repoListView) merge(results []provider.Result) {
 	for _, s := range v.saved {
 		savedBy[repoKey(s)] = append(savedBy[repoKey(s)], s)
 	}
-	labels := map[string]string{}
+	labels := providerLabels{}
 	failed := map[string]bool{}
 	seen := map[string]bool{}
 	for _, res := range results {
@@ -175,10 +175,7 @@ func (v *repoListView) merge(results []provider.Result) {
 	}
 	for i := range v.items {
 		it := &v.items[i]
-		it.label = "(unknown provider)"
-		if l, ok := labels[it.entry.Provider]; ok {
-			it.label = l
-		}
+		it.label = labels.of(it.entry.Provider)
 		e := it.entry
 		it.hay = strings.ToLower(it.label + "\n" + e.Path + "\n" + e.Path[strings.LastIndex(e.Path, "/")+1:])
 	}
@@ -278,16 +275,7 @@ func (v *repoListView) listHeight() int {
 }
 
 func (v *repoListView) scroll() {
-	lh := v.listHeight()
-	if v.cursor < v.offset {
-		v.offset = v.cursor
-	}
-	if v.cursor >= v.offset+lh {
-		v.offset = v.cursor - lh + 1
-	}
-	if v.offset < 0 {
-		v.offset = 0
-	}
+	v.offset = scrollOffset(v.cursor, v.offset, v.listHeight())
 }
 
 func (v *repoListView) say(msg string, isErr bool) { v.msg, v.msgErr = msg, isErr }
@@ -532,7 +520,7 @@ func (v *repoListView) save() bool {
 // Key bars of the view. The list needs more keys than fit into 80 columns; A
 // and F are therefore in the status area.
 var (
-	keysRepoBack   = []keyHint{{"Esc", "back"}}
+	keysRepoBack   = keysBack // shown by blockedScreen
 	keysRepoLoad   = []keyHint{{"Esc", "abort and go back"}}
 	keysRepoList   = []keyHint{{"↑↓", "move"}, {"Space", "on/off"}, {"a/n", "all on/off"}, {"/", "search"}, {"s", "save"}, {"Esc", "back"}}
 	keysRepoSearch = []keyHint{{"Enter", "apply filter"}, {"Esc", "clear and close search"}}
@@ -545,12 +533,7 @@ func (v *repoListView) View() string {
 	l := newLayout(v.width, v.height)
 
 	if v.blocked != nil {
-		body := []string{"", l.text(mcErr, "The repo list cannot be read:")}
-		for _, s := range strings.Split(v.blocked.Error(), "\n") {
-			body = append(body, l.textLines(mcBase, "  "+safeText(s))...)
-		}
-		body = append(body, "", l.text(mcDim, "Fix the config file and open this view again."))
-		return l.render(title, body, keysRepoBack)
+		return l.blockedScreen(title, v.blocked)
 	}
 	if v.loading {
 		return l.render(title, []string{"", l.text(mcBase, "Loading repos from the providers…")}, keysRepoLoad)
