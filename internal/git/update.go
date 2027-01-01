@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -24,6 +27,13 @@ var ErrEmptyRemote = errors.New("the remote has no branches")
 // conflict state stays in the repo; the error also wraps git's *ExitError (if
 // git failed), whose Details return the text from git.
 var ErrConflict = errors.New("conflict")
+
+// ErrPullStopped reports a pull that was stopped because its context ended and
+// that left something behind in the repo (a rebase in progress, an autostash,
+// a conflict), or whose state afterwards could not be checked. The message says
+// what is left and which git command helps. The error does not wrap the context
+// error.
+var ErrPullStopped = errors.New("git pull was stopped")
 
 // ErrStashMissing reports that the requested stash does not exist (any more).
 var ErrStashMissing = errors.New("the stash created by this tool no longer exists")
@@ -186,7 +196,12 @@ func (r *Runner) Stash(ctx context.Context, dir string) (string, error) {
 
 // topStash returns the commit of the topmost stash, "" without a stash.
 func (r *Runner) topStash(ctx context.Context, dir string) (string, error) {
-	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "rev-parse", Args: []string{"--verify", "--quiet", "refs/stash"}})
+	return r.refCommit(ctx, dir, "refs/stash")
+}
+
+// refCommit returns the commit ref points to, "" if ref does not exist.
+func (r *Runner) refCommit(ctx context.Context, dir, ref string) (string, error) {
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "rev-parse", Args: []string{"--verify", "--quiet", ref}})
 	var ee *ExitError
 	if errors.As(err, &ee) && ee.ExitCode == 1 {
 		return "", nil
@@ -234,10 +249,18 @@ func (r *Runner) DiscardConflict(ctx context.Context, dir string) error {
 // a conflict (from the rebase or from restoring the autostash), the error is
 // ErrConflict and the conflict state stays in the repo; the tool does not abort
 // the rebase.
+//
+// If ctx ends while git is running and git leaves something behind, the error
+// is ErrPullStopped (with unresolved files also ErrConflict) instead of the
+// context error; nothing is repaired.
 func (r *Runner) Pull(ctx context.Context, dir string, tr Transport, cred Credential) error {
 	global, env, err := cred.httpsAuth(tr)
 	if err != nil {
 		return err
+	}
+	before, beforeErr := r.pullState(ctx, dir)
+	if ctx.Err() != nil && beforeErr != nil {
+		return beforeErr
 	}
 	_, err = r.Run(ctx, Command{
 		Dir:        dir,
@@ -247,18 +270,119 @@ func (r *Runner) Pull(ctx context.Context, dir string, tr Transport, cred Creden
 		Transport:  tr,
 		Env:        env,
 	})
+	if err != nil && ctx.Err() != nil {
+		// A failed check before the pull only matters here.
+		if beforeErr != nil {
+			return uncheckedPull(beforeErr)
+		}
+		return r.stoppedPull(context.WithoutCancel(ctx), dir, before, err)
+	}
 	return r.asConflict(ctx, dir, err)
+}
+
+// pullState is what an unfinished pull can leave behind in a repo.
+type pullState struct {
+	rebase         bool   // the state directory of a rebase exists
+	rebaseBegun    bool   // ... and git can continue or abort the rebase
+	rebaseStash    bool   // ... and holds an autostash
+	mergeAutostash string // commit of the autostash of a fast-forward, "" without one
+	conflict       bool   // unresolved files
+}
+
+// pullState reads the current state of dir.
+func (r *Runner) pullState(ctx context.Context, dir string) (pullState, error) {
+	var s pullState
+	// .git can be a file, so only git knows the directory.
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "rev-parse", Args: []string{"--absolute-git-dir"}})
+	if err != nil {
+		return s, err
+	}
+	gitDir := strings.TrimSuffix(res.Stdout, "\n")
+	// Which of the two git uses depends on rebase.backend.
+	for _, name := range []string{"rebase-merge", "rebase-apply"} {
+		state := filepath.Join(gitDir, name)
+		for path, found := range map[string]*bool{
+			state:                             &s.rebase,
+			filepath.Join(state, "head-name"): &s.rebaseBegun,
+			filepath.Join(state, "autostash"): &s.rebaseStash,
+		} {
+			switch _, err := os.Stat(path); {
+			case err == nil:
+				*found = true
+			case !errors.Is(err, fs.ErrNotExist):
+				return s, errors.New("the state of the rebase cannot be read")
+			}
+		}
+	}
+	if s.mergeAutostash, err = r.refCommit(ctx, dir, "MERGE_AUTOSTASH"); err != nil {
+		return s, err
+	}
+	s.conflict, err = r.hasConflict(ctx, dir)
+	return s, err
+}
+
+// stoppedPull returns the error for a pull that was stopped with the context
+// error err: ErrPullStopped if the pull left something behind that was not
+// there before, otherwise err. ctx must still be valid.
+func (r *Runner) stoppedPull(ctx context.Context, dir string, before pullState, err error) error {
+	after, checkErr := r.pullState(ctx, dir)
+	if checkErr != nil {
+		return uncheckedPull(checkErr)
+	}
+	var left []string
+	// git does not begin a rebase while another one is open.
+	if after.rebase && !before.rebase {
+		text := "rebase in progress"
+		if after.rebaseStash {
+			text += ", local changes in its autostash"
+		}
+		switch {
+		case after.rebaseBegun:
+			text += "; run “git rebase --continue” or “git rebase --abort”"
+		case after.rebaseStash:
+			// Without head-name, --continue and --abort fail.
+			text += "; run “git rebase --quit” to move them to the stash"
+		default:
+			text += "; run “git rebase --quit”"
+		}
+		left = append(left, text)
+	}
+	if after.mergeAutostash != "" && after.mergeAutostash != before.mergeAutostash {
+		left = append(left, "local changes in git's autostash; run “git merge --quit” to move them to the stash")
+	}
+	conflict := after.conflict && !before.conflict
+	if len(left) == 0 && !conflict {
+		return err
+	}
+	stopped := ErrPullStopped
+	if len(left) > 0 {
+		stopped = fmt.Errorf("%w: %s", ErrPullStopped, strings.Join(left, "; "))
+	}
+	if conflict {
+		return fmt.Errorf("%w: %w", ErrConflict, stopped)
+	}
+	return stopped
+}
+
+// uncheckedPull is the error for a stopped pull after which it is not known what
+// it left behind, because of err.
+func uncheckedPull(err error) error {
+	return fmt.Errorf("%w: what it left behind could not be checked: %w", ErrPullStopped, err)
+}
+
+// hasConflict reports whether dir has unresolved files.
+func (r *Runner) hasConflict(ctx context.Context, dir string) (bool, error) {
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "diff", Args: []string{"--name-only", "--diff-filter=U"}})
+	return strings.TrimSpace(res.Stdout) != "", err
 }
 
 // asConflict turns err into ErrConflict if dir has unresolved files. This also
 // applies when err == nil: if restoring the autostash fails after a pull, git
-// ends without an error but leaves conflicts behind.
+// ends without an error but leaves conflicts behind. It also applies when ctx
+// has ended in the meantime.
 func (r *Runner) asConflict(ctx context.Context, dir string, err error) error {
-	if ctx.Err() != nil {
-		return err
-	}
-	res, uerr := r.Run(ctx, Command{Dir: dir, Subcommand: "diff", Args: []string{"--name-only", "--diff-filter=U"}})
-	if uerr != nil || strings.TrimSpace(res.Stdout) == "" {
+	conflict, cerr := r.hasConflict(context.WithoutCancel(ctx), dir)
+	if cerr != nil || !conflict {
 		return err
 	}
 	if err == nil {
