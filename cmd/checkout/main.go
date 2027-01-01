@@ -11,9 +11,18 @@ import (
 	"checkout-cli/internal/tui"
 )
 
+// version is set by .github/release/build.sh.
+var version = "dev"
+
 func main() {
 	configPath := flag.String("config", "", "path to a config file; replaces the local and root config")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println("checkout", version)
+		return
+	}
 
 	if err := run(*configPath); err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)

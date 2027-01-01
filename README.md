@@ -4,22 +4,31 @@ Terminal tool for checking out and updating local Git repositories from GitHub a
 
 > Status: in development. Implemented so far: loading the configuration, the main menu, "Manage repo list", "Check out / update", "Manage branches" (first version: deleting branches) and "Remove repository". The repos live in the directory the tool is started in (start directory).
 
-## Requirements
+## Installation
 
-- Go 1.27 or newer
-- `git` in the `PATH`
+With [Homebrew](https://brew.sh) on macOS or Linux:
+
+```sh
+brew install habbo656/tap/checkout-cli
+```
+
+The tool needs `git` in the `PATH`.
 
 ## Starting
 
+The command is `checkout`. Run it in the directory your repos belong to:
+
 ```sh
-go run ./cmd/checkout-cli
+checkout
 ```
 
-Or build a binary:
+`checkout --version` prints the version.
+
+To build it from source, you need Go 1.27 or newer:
 
 ```sh
-go build -o checkout-cli ./cmd/checkout-cli
-./checkout-cli
+go build ./cmd/checkout
+./checkout
 ```
 
 ## Usage
@@ -246,7 +255,7 @@ All five fields are required. `dir` must be unique (ignoring case; Σ, σ and ς
 ### `--config`
 
 ```sh
-checkout-cli --config /path/to/config.yaml
+checkout --config /path/to/config.yaml
 ```
 
 With `--config` only the given file is used. The root config and the local config are ignored, and no example config is created. The repo list still belongs to the start directory: with `--config` it is also read from and written to the local config `<start directory>/.checkout-cli/config.yaml`, not the given file.
