@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 )
@@ -21,6 +22,20 @@ func checkSize(t *testing.T, view string, w, h int) {
 			t.Errorf("Zeile %d ist %d Zellen breit, erwartet %d: %q", i+1, got, w, l)
 		}
 	}
+}
+
+// checkSizes prüft die Ansicht wie checkSize bei w × h und dazu bei allen
+// Breiten von 0 bis 30 in niedrigen und normalen Terminals. Danach gilt wieder
+// w × h.
+func checkSizes(t *testing.T, m tea.Model, w, h int) {
+	t.Helper()
+	for sw := 0; sw <= 30; sw++ {
+		for _, sh := range []int{0, 1, minHeight, 12, 24} {
+			m = resize(t, m, sw, sh)
+			checkSize(t, m.View(), max(sw, minWidth), max(sh, minHeight))
+		}
+	}
+	checkSize(t, resize(t, m, w, h).View(), w, h)
 }
 
 func TestLayoutRenderFillsTerminal(t *testing.T) {
@@ -182,6 +197,39 @@ func TestLayoutTableSmallTerminalKeepsSize(t *testing.T) {
 	l := newLayout(1, 1)
 	footer := []string{"a", "b", "c", "d"}
 	checkSize(t, l.renderTable("T", sampleTable(), footer, []keyHint{{"Esc", "back"}}), minWidth, minHeight)
+}
+
+// Auch in sehr schmalen Terminals behält die Tabelle ihre Größe und alle
+// Spalten; die Trenner münden weiter in den Rahmen.
+func TestLayoutTableFitsNarrowTerminals(t *testing.T) {
+	cols := []string{"Select", "Repo", "Provider", "Note"}
+	rows := []tableRow{
+		{cells: []string{"[x]", "group/some-long-repo-name", "gitlab", "archived, fork"}},
+		{cells: []string{"[ ]", "漢字漢字漢字", "漢字漢字", "漢字漢字"}},
+		{cells: []string{"", "a", "", ""}},
+	}
+	for n := 1; n <= len(cols); n++ {
+		spec := tableSpec{cols: cols[:n]}
+		for _, r := range rows {
+			spec.rows = append(spec.rows, tableRow{cells: r.cells[:n]})
+		}
+		for w := 0; w <= 30; w++ {
+			for _, footer := range [][]string{nil, {"Status"}} {
+				view := newLayout(w, 24).renderTable("Title", spec, footer, []keyHint{{"Esc", "back"}})
+				checkSize(t, view, max(w, minWidth), 24)
+				lines := strings.Split(view, "\n")
+				seps := runeCols(lines[2], '┼')
+				if len(seps) != n-1 {
+					t.Errorf("%d Spalten, Breite %d: %d Trenner erwartet: %q", n, w, n-1, lines[2])
+				}
+				for _, i := range []int{1, 3, 4, 5} {
+					if got := runeCols(lines[i], '│'); fmt.Sprint(got) != fmt.Sprint(seps) {
+						t.Errorf("%d Spalten, Breite %d, Zeile %d: Trenner bei %v, erwartet %v", n, w, i, got, seps)
+					}
+				}
+			}
+		}
+	}
 }
 
 func TestLayoutKeyBarIsLeftAligned(t *testing.T) {

@@ -970,14 +970,14 @@ func TestRepoListLayoutFillsTerminal(t *testing.T) {
 			&fakeProv{name: "gl", repos: []provider.Repo{prepo("o", "tool"), prepo("o", "a", "archived", "fork", "empty")}},
 		)
 		m, _ = send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
-		checkSize(t, m.View(), w, h) // Liste mit Provider-Fehler
-		m = press(t, m, keySpace)    // Namenskollision: Rückfrage
-		checkSize(t, m.View(), w, h)
+		checkSizes(t, m, w, h)    // Liste mit Provider-Fehler
+		m = press(t, m, keySpace) // Namenskollision: Rückfrage
+		checkSizes(t, m, w, h)
 		m = press(t, m, keyEsc, runes("/"))
 		m = typeText(t, m, "zzz")
-		checkSize(t, m.View(), w, h) // Suche ohne Treffer
+		checkSizes(t, m, w, h) // Suche ohne Treffer
 		m = press(t, m, keyEnter)
-		checkSize(t, m.View(), w, h) // Filter ohne Treffer übernommen
+		checkSizes(t, m, w, h) // Filter ohne Treffer übernommen
 	}
 
 	// Laden und Fehleransicht.
@@ -987,7 +987,7 @@ func TestRepoListLayoutFillsTerminal(t *testing.T) {
 	menuItems = []menuItem{{"x", func(c *config.Config, id viewID) tea.Model { return newRepoListView(c, id, nil) }}}
 	m, _ := newModel(cfg).Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = m.Update(runes("1"))
-	checkSize(t, m.View(), 80, 24)
+	checkSizes(t, m, 80, 24)
 }
 
 func TestRepoListLeavePromptFillsTerminal(t *testing.T) {
@@ -997,7 +997,7 @@ func TestRepoListLeavePromptFillsTerminal(t *testing.T) {
 	if !rv(m).confirm {
 		t.Fatal("Rückfrage erwartet")
 	}
-	checkSize(t, m.View(), 80, 24)
+	checkSizes(t, m, 80, 24)
 }
 
 // Die Tastenleisten der Ansicht passen bei 80 Spalten vollständig.

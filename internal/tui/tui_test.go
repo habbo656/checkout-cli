@@ -86,6 +86,7 @@ func TestMenuViewFillsTerminal(t *testing.T) {
 	}
 	// Ohne Größenmeldung gilt 80×24.
 	checkSize(t, newTestModel().View(), 80, 24)
+	checkSizes(t, newTestModel(), 80, 24)
 
 	// Der Auswahlbalken folgt dem Cursor, auch in einem kleinen Terminal.
 	var m tea.Model = newTestModel()

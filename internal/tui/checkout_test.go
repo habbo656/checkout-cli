@@ -1187,33 +1187,33 @@ func TestCheckoutLayoutFillsTerminal(t *testing.T) {
 
 		f := newCheckoutFixture(t)
 		m := resize(t, f.open(t), w, h)
-		checkSize(t, m.View(), w, h) // leere Liste
+		checkSizes(t, m, w, h) // leere Liste
 
 		f = newCheckoutFixture(t)
 		for i := range 40 {
 			f.list(t, f.entry(fmt.Sprintf("r%02d", i)))
 		}
 		m = resize(t, f.open(t), w, h)
-		checkSize(t, m.View(), w, h) // Übersicht, Liste länger als der Bildschirm
+		checkSizes(t, m, w, h) // Übersicht, Liste länger als der Bildschirm
 
 		f = newCheckoutFixture(t)
 		f.dirty(t, "r")
 		m = resize(t, f.asked(t), w, h)
-		checkSize(t, m.View(), w, h) // Nachfrage
+		checkSizes(t, m, w, h) // Nachfrage
 
 		f = newCheckoutFixture(t)
 		m, _ = f.conflicted(t, "r")
 		m = resize(t, m, w, h)
-		checkSize(t, m.View(), w, h) // Frage zum Konflikt
+		checkSizes(t, m, w, h) // Frage zum Konflikt
 		m = answerFor(t, m, "r", "1")
-		checkSize(t, m.View(), w, h) // Ergebnis mit Fehler
+		checkSizes(t, m, w, h) // Ergebnis mit Fehler
 		m, _ = send(t, m, runes("d"))
-		checkSize(t, m.View(), w, h) // Details
+		checkSizes(t, m, w, h) // Details
 
 		f = newCheckoutFixture(t)
 		m, _, _ = abortedWithWork(t, f)
 		m = resize(t, m, w, h)
-		checkSize(t, m.View(), w, h) // Frage Belassen / Zurücksetzen
+		checkSizes(t, m, w, h) // Frage Belassen / Zurücksetzen
 	}
 
 	// Fehleransicht.
@@ -1223,7 +1223,7 @@ func TestCheckoutLayoutFillsTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestFile(t, dir, "config.yaml", "repos:\n  - provider: p\n")
-	checkSize(t, f.open(t).View(), 100, 30)
+	checkSizes(t, f.open(t), 100, 30)
 }
 
 // Die Tastenleisten der Ansicht passen bei 80 Spalten vollständig.
