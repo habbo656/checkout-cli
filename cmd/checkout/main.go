@@ -31,7 +31,7 @@ func main() {
 }
 
 func run(configPath string) error {
-	// Der Startordner gilt auch bei --config als Ordner für die Repos.
+	// The start directory is the directory for the repos even with --config.
 	workDir, err := os.Getwd()
 	if err != nil {
 		return err
@@ -55,8 +55,8 @@ func run(configPath string) error {
 	return tui.Run(cfg)
 }
 
-// resolveOptions ermittelt die Config-Optionen. Mit --config (configPath)
-// werden für das Laden weder Arbeitsverzeichnis noch Root-Pfad gebraucht.
+// resolveOptions determines the config options. With --config (configPath),
+// neither the working directory nor the root path is needed for loading.
 func resolveOptions(configPath string, getwd, rootPath func() (string, error)) (config.Options, error) {
 	if configPath != "" {
 		return config.Options{ExplicitPath: configPath}, nil
@@ -72,16 +72,16 @@ func resolveOptions(configPath string, getwd, rootPath func() (string, error)) (
 	return config.Options{WorkDir: workDir, RootPath: root}, nil
 }
 
-// checkConfigFlag lehnt ein --config ab, das auf die lokale Config des
-// Startordners zeigt: Sie enthält die Repo-Liste und gehört nicht als
-// alleinige Config angegeben (repos: ist in einer --config-Datei nicht erlaubt).
+// checkConfigFlag rejects a --config that points to the local config of the
+// start directory: that file holds the repo list and must not be given as the
+// only config (repos: is not allowed in a --config file).
 func checkConfigFlag(configPath, workDir string) error {
 	if configPath == "" {
 		return nil
 	}
 	given, err := os.Stat(configPath)
 	if err != nil {
-		return nil // Load meldet die nicht lesbare Datei
+		return nil // Load reports the unreadable file
 	}
 	local, err := os.Stat(filepath.Join(workDir, config.LocalFile))
 	if err == nil && os.SameFile(given, local) {
