@@ -71,8 +71,8 @@ var errStashLeft = errors.New("the changes are still in the stash (git stash lis
 var errResetStopped = errors.New("not reset because of the abort")
 
 // pullGrace is the time a pull in progress still gets after an abort: ending it
-// immediately could leave a half-finished rebase behind.
-const pullGrace = 10 * time.Second
+// immediately could leave a half-finished rebase behind. Tests shorten it.
+var pullGrace = 10 * time.Second
 
 // graceContext returns a context that only ends d after ctx.
 func graceContext(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
@@ -246,14 +246,16 @@ type syncResult struct {
 }
 
 // leftover returns the error if the repo was left in a state the user has to
-// take care of (changes in the stash, conflict, remains of a clone), otherwise
-// nil.
+// take care of (changes in the stash, conflict, remains of a stopped pull or of
+// a clone), otherwise nil.
 func (r syncResult) leftover() error {
 	if r.ask != nil {
 		return r.ask.conflict
 	}
-	if errors.Is(r.err, errStashLeft) || errors.Is(r.err, git.ErrConflict) || errors.Is(r.err, git.ErrPartialClone) {
-		return r.err
+	for _, left := range []error{errStashLeft, git.ErrConflict, git.ErrPullStopped, git.ErrPartialClone} {
+		if errors.Is(r.err, left) {
+			return r.err
+		}
 	}
 	return nil
 }
@@ -488,8 +490,8 @@ func (v *checkoutView) stop() tea.Cmd {
 }
 
 // stopDone leaves the view as soon as nothing is in progress any more after
-// stop. If something was left behind in a repo (stash, conflict), the view
-// stays open and shows it.
+// stop. If something was left behind in a repo (stash, conflict, rebase), the
+// view stays open and shows it.
 func (v *checkoutView) stopDone() tea.Cmd {
 	if v.busy() {
 		return nil
@@ -944,9 +946,10 @@ func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p confi
 		res.err = err
 		switch {
 		case stash == "":
-		case errors.Is(err, git.ErrConflict) || (dec == decStash && ctx.Err() == nil):
-			// In a conflict it is not possible to switch back; with "Stash" the
-			// stash should be kept.
+		case errors.Is(err, git.ErrConflict), errors.Is(err, git.ErrPullStopped), dec == decStash && ctx.Err() == nil:
+			// In a conflict it is not possible to switch back, and the rebase of
+			// a stopped pull must not stay open behind the user's back; with
+			// "Stash" the stash should be kept.
 			res.err = fmt.Errorf("%w; %w", err, errStashLeft)
 		default:
 			undoStash(local, g, path, &res)
@@ -1110,7 +1113,8 @@ func (v *checkoutView) keys() []keyHint {
 
 // footer is the status area below the table: summary, toggle and, below them,
 // the prompt or the error message of the entry under the cursor (one line,
-// empty if there is none; `d` shows the whole text).
+// empty if there is none; `d` shows the whole text). If the view stays open after
+// an abort, the message is wrapped instead: it says how to get the changes back.
 func (v *checkoutView) footer(l layout) []string {
 	box := "[ ]"
 	if v.toDefault {
@@ -1150,7 +1154,9 @@ func (v *checkoutView) footer(l layout) []string {
 		}
 		ask(q, options...)
 	default:
-		if it := v.items[v.cursor]; it.shownErr() != nil {
+		if it := v.items[v.cursor]; it.shownErr() != nil && v.stopped {
+			f = append(f, l.textLines(mcErr, "! "+errText(it.shownErr()))...)
+		} else if it.shownErr() != nil {
 			f = append(f, l.text(mcErr, "! "+errText(it.shownErr())))
 		} else {
 			f = append(f, "")

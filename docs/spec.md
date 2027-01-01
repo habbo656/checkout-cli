@@ -72,6 +72,7 @@ A small terminal tool. In a directory of my choice I pick the repositories that 
 - A local provider with the same name replaces the root entry completely; fields are not merged.
 - A run always covers the whole repo list, with at most 8 repositories at a time. An error in one repository does not stop the others.
 - On an abort, git is asked to end and is killed only after a short grace period. The directory of an aborted clone is removed; a directory that existed before the clone is never deleted.
+- After a pull that was stopped by an abort, the repository is checked for what this pull left behind (a rebase in progress, an autostash, a detached HEAD, conflicts). That is reported with the git command that helps, and not repaired.
 - The provider's `protocol` decides how new clones are made. Existing clones are updated with the protocol of their `origin`, which is never rewritten.
 - The default branch is read locally from `origin/HEAD` and refreshed on every fetch.
 - A repository whose remote has no branches stays unchanged in a run. Once the remote has its first commit, the next run updates the empty clone; if its branch does not exist on the remote, it moves to the default branch.
