@@ -1113,7 +1113,8 @@ func (v *checkoutView) keys() []keyHint {
 
 // footer is the status area below the table: summary, toggle and, below them,
 // the prompt or the error message of the entry under the cursor (one line,
-// empty if there is none; `d` shows the whole text).
+// empty if there is none; `d` shows the whole text). If the view stays open after
+// an abort, the message is wrapped instead: it says how to get the changes back.
 func (v *checkoutView) footer(l layout) []string {
 	box := "[ ]"
 	if v.toDefault {
@@ -1153,7 +1154,9 @@ func (v *checkoutView) footer(l layout) []string {
 		}
 		ask(q, options...)
 	default:
-		if it := v.items[v.cursor]; it.shownErr() != nil {
+		if it := v.items[v.cursor]; it.shownErr() != nil && v.stopped {
+			f = append(f, l.textLines(mcErr, "! "+errText(it.shownErr()))...)
+		} else if it.shownErr() != nil {
 			f = append(f, l.text(mcErr, "! "+errText(it.shownErr())))
 		} else {
 			f = append(f, "")

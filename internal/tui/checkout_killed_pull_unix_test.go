@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // behind creates a clone on main whose remote has a new commit (b.txt). With
@@ -121,10 +122,16 @@ func checkLeftover(t *testing.T, f *checkoutFixture, m tea.Model, status string,
 			t.Errorf("message %q must not contain %q", text, secret)
 		}
 	}
-	if !strings.Contains(m.View(), "Aborted") || !strings.Contains(m.View(), text[:40]) {
-		t.Errorf("the view should show the message:\n%s", m.View())
+	// The whole message is visible, wrapped to the width of the view.
+	if view := m.View(); !strings.Contains(view, "Aborted") || !strings.Contains(unwrapped(view), unwrapped(text)) {
+		t.Errorf("the view should show the whole message:\n%s", view)
 	}
 	return text
+}
+
+// unwrapped removes everything that wrapping and the frame add to a text.
+func unwrapped(s string) string {
+	return strings.NewReplacer(" ", "", "\n", "", "║", "").Replace(ansi.Strip(s))
 }
 
 func TestCheckoutKilledRebaseShowsAutostash(t *testing.T) {
@@ -182,6 +189,47 @@ func TestCheckoutKilledBeforeRebaseBeginsShowsAutostash(t *testing.T) {
 	gitIn(t, clone, "stash", "pop")
 	if got := readTestFile(t, clone, "a.txt"); got != "local\n" {
 		t.Errorf("a.txt = %q after the recovery", got)
+	}
+}
+
+// With rebase.backend=apply, git does not record the branch until the rebase
+// ends: a killed pull leaves a detached HEAD, without local changes even without
+// any rebase state.
+func TestCheckoutKilledApplyRebaseShowsDetachedHead(t *testing.T) {
+	for _, dirty := range []bool{false, true} {
+		name := "clean"
+		if dirty {
+			name = "local changes"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newCheckoutFixture(t)
+			_, clone := f.behind(t, "r", true)
+			gitIn(t, clone, "config", "rebase.backend", "apply")
+			want := []string{"no branch is checked out", "git checkout <branch>"}
+			if dirty {
+				writeTestFile(t, clone, "a.txt", "local\n")
+				want = append(want, "local changes", "autostash", "git rebase --quit")
+			}
+			mark := hangHook(t, clone, "post-checkout", "true")
+
+			m, msgs := pressUntil(t, f.open(t), keyEnter, mark)
+			m = abortAndLeave(t, m, msgs)
+			checkLeftover(t, f, m, "Error", want...)
+			unhook(t, clone, "post-checkout")
+			if dirty {
+				gitIn(t, clone, "rebase", "--quit")
+			}
+			gitIn(t, clone, "checkout", "main")
+			if got := readTestFile(t, clone, "l.txt"); got != "l\n" {
+				t.Errorf("l.txt = %q; want the local commit", got)
+			}
+			if dirty {
+				gitIn(t, clone, "stash", "pop")
+				if got := readTestFile(t, clone, "a.txt"); got != "local\n" {
+					t.Errorf("a.txt = %q after the recovery", got)
+				}
+			}
+		})
 	}
 }
 
@@ -244,6 +292,26 @@ func TestCheckoutKilledPullWithConflict(t *testing.T) {
 	m, msgs := pressUntil(t, m, keyEnter, mark)
 	m = abortAndLeave(t, m, msgs)
 	checkLeftover(t, f, m, "Conflict", "conflict", "rebase in progress")
+}
+
+// If git cannot restore the autostash, it moves it to the stash; the message
+// says so.
+func TestCheckoutKilledPullWithAutostashConflict(t *testing.T) {
+	f := newCheckoutFixture(t)
+	remote, clone := f.behind(t, "r", false)
+	writeTestFile(t, clone, "a.txt", "local\n")
+	writeTestFile(t, remote, "a.txt", "remote\n")
+	gitIn(t, remote, "commit", "-am", "remote")
+	m := f.open(t)
+	mark := filepath.Join(t.TempDir(), "hangs")
+	f.script(t, `for a in "$@"; do [ "$a" = pull ] && { git "$@"; touch "`+mark+`"; sleep 40; }; done`)
+
+	m, msgs := pressUntil(t, m, keyEnter, mark)
+	m = abortAndLeave(t, m, msgs)
+	checkLeftover(t, f, m, "Conflict", "local changes in the stash", "git stash list")
+	if got := gitIn(t, clone, "show", "stash@{0}:a.txt"); got != "local\n" {
+		t.Errorf("a.txt in the stash = %q", got)
+	}
 }
 
 // Ctrl+C prints the same message as the view.

@@ -30,7 +30,7 @@ var ErrConflict = errors.New("conflict")
 
 // ErrPullStopped reports a pull that was stopped because its context ended and
 // that left something behind in the repo (a rebase in progress, an autostash,
-// a conflict), or whose state afterwards could not be checked. The message says
+// a detached HEAD, a conflict), or whose state afterwards could not be checked. The message says
 // what is left and which git command helps. The error does not wrap the context
 // error.
 var ErrPullStopped = errors.New("git pull was stopped")
@@ -286,6 +286,8 @@ type pullState struct {
 	rebaseBegun    bool   // ... and git can continue or abort the rebase
 	rebaseStash    bool   // ... and holds an autostash
 	mergeAutostash string // commit of the autostash of a fast-forward, "" without one
+	stash          string // commit of the topmost stash, "" without a stash
+	detached       bool   // no branch is checked out
 	conflict       bool   // unresolved files
 }
 
@@ -315,6 +317,14 @@ func (r *Runner) pullState(ctx context.Context, dir string) (pullState, error) {
 		}
 	}
 	if s.mergeAutostash, err = r.refCommit(ctx, dir, "MERGE_AUTOSTASH"); err != nil {
+		return s, err
+	}
+	if s.stash, err = r.topStash(ctx, dir); err != nil {
+		return s, err
+	}
+	_, err = r.CurrentBranch(ctx, dir)
+	s.detached = errors.Is(err, ErrDetachedHEAD)
+	if err != nil && !s.detached {
 		return s, err
 	}
 	s.conflict, err = r.hasConflict(ctx, dir)
@@ -349,6 +359,15 @@ func (r *Runner) stoppedPull(ctx context.Context, dir string, before pullState, 
 	}
 	if after.mergeAutostash != "" && after.mergeAutostash != before.mergeAutostash {
 		left = append(left, "local changes in git's autostash; run “git merge --quit” to move them to the stash")
+	}
+	// If git cannot restore an autostash, it moves it to the stash itself.
+	if after.stash != "" && after.stash != before.stash {
+		left = append(left, "local changes in the stash (git stash list)")
+	}
+	// With rebase.backend=apply, git records the branch only at the end of the
+	// rebase, so nothing but the user can switch back to it.
+	if after.detached && !before.detached && !after.rebaseBegun {
+		left = append(left, "no branch is checked out; run “git checkout <branch>” to go back to your branch")
 	}
 	conflict := after.conflict && !before.conflict
 	if len(left) == 0 && !conflict {
