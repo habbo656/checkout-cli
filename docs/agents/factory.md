@@ -52,11 +52,14 @@ Issues run one at a time, in the order they were labelled, so that each builds o
 1. Run `claude setup-token` and store the result: `gh secret set CLAUDE_CODE_OAUTH_TOKEN`. The runs count against that Claude subscription. Renew the token when it expires.
 2. Allow workflows to open pull requests (Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests").
 
+3. Install the [Claude GitHub App](https://github.com/apps/claude) for this repo, so that `claude[bot]` is the author of the pull requests.
+
 Runs use the Actions minutes of the account, because the repo is private.
 
 ## Design notes
 
 - Agents run with all permissions on a throwaway VM, but without a GitHub token. They pass commits on as a git bundle. Only `land` can write to the repo, and it runs neither an agent nor code from the branch.
-- Pull requests opened with the workflow token do not trigger `ci.yml`. The `verify` job runs the same checks instead. `ci.yml` covers pushes and pull requests by humans.
+- `land` pushes, opens and merges pull requests with a short-lived token of the Claude app (`claude-token.sh`), and the merge commit names Claude as co-author. The token comes from the same exchange that `anthropics/claude-code-action` uses, which is not a documented interface. If it fails, `land` uses the workflow token and the author is `github-actions[bot]`.
+- The `verify` job runs the checks for the factory's pull requests, so `ci.yml` skips those. It covers pull requests by humans and every push to `main`, except merges made with the workflow token.
 - Claude Code, the skills and all actions are pinned. Update them in `.github/actions/setup-agent/action.yml` and the workflows. The model is set in `.github/factory/run-agent.sh`.
 - The prompts are in `.github/factory/prompts/`.

@@ -2,7 +2,11 @@
 # Opens the pull request for $BRANCH and merges it if nothing speaks against it.
 # Runs no agent and no code from the branch, because this job can write to the repo.
 # Needs: ISSUE BRANCH CHECKS(success|failure|...) VERIFIED_MAIN IN(dir) GH_TOKEN GH_REPO RUN_URL
+# Optional: PR_TOKEN of the Claude app. It pushes, opens and merges, which makes claude[bot] the
+# author. Issues are always edited with GH_TOKEN: fetch-issue.sh trusts only that bot's comments.
 set -euo pipefail
+pr_token=${PR_TOKEN:-$GH_TOKEN}
+as_author() { GH_TOKEN=$pr_token "$@"; }
 
 reasons=()
 [ "$CHECKS" = success ] || reasons+=("The checks failed on the branch merged with the latest \`main\`, or the merge had conflicts.")
@@ -24,19 +28,21 @@ body=$(mktemp)
   printf '\n\nCloses #%s\n\n[Factory run](%s)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$ISSUE" "$RUN_URL"
 } >"$body"
 
-git push "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" "$BRANCH:refs/heads/$BRANCH"
+git push "https://x-access-token:$pr_token@github.com/$GH_REPO.git" "$BRANCH:refs/heads/$BRANCH"
 pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
 if [ -z "$pr" ]; then
-  url=$(gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$body")
+  url=$(as_author gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$body")
   pr=${url##*/}
 fi
 
 if [ ${#reasons[@]} -eq 0 ]; then
   # GitHub needs a moment to work out whether a new pull request can be merged.
   for _ in 1 2 3 4 5 6; do
-    if gh pr merge "$pr" --squash --match-head-commit "$(git rev-parse "$BRANCH")" \
-      --subject "$title (#$pr)" --body "Closes #$ISSUE"; then
-      gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$BRANCH" || true
+    if as_author gh pr merge "$pr" --squash --match-head-commit "$(git rev-parse "$BRANCH")" \
+      --subject "$title (#$pr)" --body "Closes #$ISSUE
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"; then
+      as_author gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$BRANCH" || true
       gh issue close "$ISSUE" || true
       exit 0
     fi
