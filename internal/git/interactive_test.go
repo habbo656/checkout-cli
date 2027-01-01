@@ -13,8 +13,8 @@ import (
 	"testing"
 )
 
-// authServer fordert immer Basic-Authentifizierung an und merkt sich die
-// Authorization-Header der Anfragen.
+// authServer always demands basic authentication and records the Authorization
+// headers of the requests.
 type authServer struct {
 	*httptest.Server
 	mu      sync.Mutex
@@ -58,17 +58,17 @@ func writeScript(t *testing.T, dir, name, body string) string {
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-// Geerbte Askpass-Programme und Credential-Helper dürfen nie aufgerufen
-// werden. Ein Kontrollaufruf ohne Schutz zeigt, dass das Szenario die Abfrage
-// sonst tatsächlich auslöst.
+// Inherited askpass programs and credential helpers must never be called. A
+// control call without protection shows that the scenario would otherwise
+// really trigger the prompt.
 func TestInheritedPromptsAreNotUsed(t *testing.T) {
 	srv := newAuthServer(t)
 	url := srv.URL + "/repo.git"
 
 	cases := []struct {
 		name string
-		// setup richtet den Mechanismus ein: Umgebungsvariablen (env) und
-		// Inhalt der globalen Config (cfg); script ist das Marker-Skript.
+		// setup sets up the mechanism: environment variables (env) and contents
+		// of the global config (cfg); script is the marker script.
 		setup func(script string) (env []string, cfg string)
 	}{
 		{"GIT_ASKPASS", func(s string) ([]string, string) { return []string{"GIT_ASKPASS=" + s}, "" }},
@@ -90,34 +90,35 @@ func TestInheritedPromptsAreNotUsed(t *testing.T) {
 			}
 			base := append([]string{"GIT_CONFIG_GLOBAL=" + cfgPath, "GIT_CONFIG_NOSYSTEM=1", "DISPLAY=:0"}, env...)
 
-			// Kontrolle: ohne Schutz wird der Mechanismus benutzt.
+			// Control: without protection the mechanism is used.
 			ctl := exec.Command("git", "ls-remote", url)
 			ctl.Env = append(os.Environ(), base...)
 			ctl.Env = append(ctl.Env, "GIT_TERMINAL_PROMPT=0")
 			_ = ctl.Run()
 			if !exists(marker) {
-				t.Skipf("Kontrollaufruf löst %s nicht aus (andere git-Version?)", tc.name)
+				t.Skipf("control call does not trigger %s (different git version?)", tc.name)
 			}
 			_ = os.Remove(marker)
 
 			r := &Runner{Path: "git"}
-			// Alles wird aus der Programmumgebung geerbt.
+			// Everything is inherited from the program's environment.
 			for _, e := range base {
 				k, v, _ := strings.Cut(e, "=")
 				t.Setenv(k, v)
 			}
 			if _, err := r.Run(context.Background(), Command{Subcommand: "ls-remote", Args: []string{url}}); err == nil {
-				t.Fatal("Fehler erwartet (Server verlangt Anmeldung)")
+				t.Fatal("expected an error (the server requires a login)")
 			}
 			if exists(marker) {
-				t.Errorf("%s wurde aufgerufen", tc.name)
+				t.Errorf("%s was called", tc.name)
 			}
 		})
 	}
 }
 
-// Der dokumentierte Token-Mechanismus: eigener Helper über Args, Token über
-// eine frei benannte Variable in Env. Ein geerbter Helper bleibt unbenutzt.
+// The documented token mechanism: our own helper through the arguments, the
+// token through a freely named variable in Env. An inherited helper stays
+// unused.
 func TestTokenViaCredentialHelper(t *testing.T) {
 	srv := newAuthServer(t)
 	dir := t.TempDir()
@@ -137,32 +138,32 @@ func TestTokenViaCredentialHelper(t *testing.T) {
 		Env:        []string{"CHECKOUT_CLI_TOKEN=" + token},
 	})
 	if err == nil {
-		t.Fatal("Fehler erwartet (Server antwortet immer 401)")
+		t.Fatal("expected an error (the server always answers 401)")
 	}
 	if strings.Contains(err.Error(), token) {
-		t.Errorf("Fehler enthält den Token: %s", err)
+		t.Errorf("error contains the token: %s", err)
 	}
 	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("ci-user:"+token))
 	got := srv.authHeaders()
 	if len(got) == 0 || got[0] != want {
-		t.Errorf("Authorization-Header = %v, erwartet %q", got, want)
+		t.Errorf("Authorization headers = %v, want %q", got, want)
 	}
 	if exists(marker) {
-		t.Error("geerbter Credential-Helper wurde aufgerufen")
+		t.Error("inherited credential helper was called")
 	}
 }
 
 func TestCredentialHelperResetIsFirstArgument(t *testing.T) {
 	r := fakeGit(t, `printf '%s|%s|%s|%s|%s' "$1" "$2" "$3" "$4" "$5"`)
 	res, err := r.Run(context.Background(), Command{
-		GlobalArgs: []string{"-c", "credential.helper=!eigener"},
+		GlobalArgs: []string{"-c", "credential.helper=!custom"},
 		Subcommand: "show",
 		Args:       []string{"x"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Stdout != "-c|credential.helper=|-c|credential.helper=!eigener|show" {
-		t.Errorf("Argumente = %q", res.Stdout)
+	if res.Stdout != "-c|credential.helper=|-c|credential.helper=!custom|show" {
+		t.Errorf("arguments = %q", res.Stdout)
 	}
 }

@@ -10,8 +10,8 @@ const (
 	optNoHang = unix.WNOHANG
 )
 
-// waitid ruft waitid(P_PID, pid, ...) auf. Mit optNoWait bleibt der beendete
-// Kindprozess als Zombie bestehen.
+// waitid calls waitid(P_PID, pid, ...). With optNoWait the ended child process
+// remains as a zombie.
 func waitid(pid, options int) error {
 	var info unix.Siginfo
 	return unix.Waitid(unix.P_PID, pid, &info, options, nil)

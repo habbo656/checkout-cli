@@ -16,11 +16,10 @@ const (
 	pPID      = 1   // P_PID
 )
 
-// waitid ruft waitid(P_PID, pid, ...) auf. golang.org/x/sys/unix stellt es
-// unter macOS nicht bereit. Mit optNoWait bleibt der beendete Kindprozess als
-// Zombie bestehen.
+// waitid calls waitid(P_PID, pid, ...). golang.org/x/sys/unix does not provide
+// it on macOS. With optNoWait the ended child process remains as a zombie.
 func waitid(pid, options int) error {
-	var info [128]byte // siginfo_t (104 Bytes)
+	var info [128]byte // siginfo_t (104 bytes)
 	_, _, errno := syscall.Syscall6(sysWaitid, pPID, uintptr(pid), uintptr(unsafe.Pointer(&info[0])), uintptr(options), 0, 0)
 	if errno != 0 {
 		return errno

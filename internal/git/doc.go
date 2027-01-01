@@ -1,98 +1,98 @@
-// Package git kapselt Aufrufe der lokalen git-CLI.
+// Package git wraps calls to the local git CLI.
 //
-// # Nicht-interaktive Ausführung
+// # Non-interactive execution
 //
-// Runner.Run startet git so, dass es nie nach Eingaben fragt und die Ausgabe
-// stabil ist. Dafür gelten feste Regeln, die Aufrufer nicht ändern können:
+// Runner.Run starts git so that it never asks for input and its output is
+// stable. This follows fixed rules that callers cannot change:
 //
-//   - Umgebung: GIT_TERMINAL_PROMPT=0, GIT_PAGER=cat, LC_ALL=C,
-//     GIT_ASKPASS= (leer, das schaltet auch core.askPass und den Rückfall auf
-//     SSH_ASKPASS ab) und SSH_ASKPASS_REQUIRE=never. SSH_ASKPASS, DISPLAY und
-//     WAYLAND_DISPLAY werden aus der Umgebung des Kindprozesses entfernt.
-//     Diese Namen sind "geschützte Variablen". Geerbte Werte aus der
-//     Programmumgebung werden still entfernt bzw. überschrieben. Setzt
-//     Runner.Env oder Command.Env eine geschützte Variable ausdrücklich, ist
-//     das ein Fehler (ErrProtectedEnv, nennt nur den Namen); alle anderen
-//     Namen werden übernommen.
-//   - Repo: Geerbte Variablen, die git auf ein anderes Repo lenken (GIT_DIR,
-//     GIT_WORK_TREE, GIT_INDEX_FILE usw.), werden entfernt. Maßgeblich ist
-//     Command.Dir.
-//   - Credential-Helper: Jedem Aufruf wird `-c credential.helper=` vorangestellt.
-//     Das leert die Liste der Helper aus System-, Nutzer- und Repo-Config
-//     (z. B. osxkeychain, Git Credential Manager). Es werden also keine
-//     gespeicherten Zugangsdaten des Systems benutzt.
-//   - SSH: Bei Command.Subcommand clone, fetch, pull, push, ls-remote, remote
-//     und submodule wird GIT_SSH_COMMAND gesetzt, sodass `-o BatchMode=yes`
-//     direkt hinter dem ssh-Programm und vor allen Nutzeroptionen steht. Bei
-//     OpenSSH gewinnt der erste Wert einer Option, ein `-o BatchMode=no` des
-//     Nutzers bleibt damit wirkungslos. Die Basis ist, in dieser Reihenfolge,
-//     GIT_SSH_COMMAND aus der Umgebung (Runner.Env/Command.Env oder
-//     Programmumgebung), `core.sshCommand` aus der git-Config, sonst `ssh`;
-//     ~/.ssh/config bleibt wirksam. Wer einen eigenen ssh-Aufruf braucht,
-//     setzt ihn über GIT_SSH_COMMAND in Command.Env bzw. Runner.Env (nicht
-//     über `-c core.sshCommand=`, das GIT_SSH_COMMAND nicht überstimmen
-//     könnte). Fehlerfälle siehe "SSH: fail-closed".
-//   - Transport: Command.Transport kann TransportHTTPS sein. Dann entfällt die
-//     SSH-Absicherung (auch ein gesetztes GIT_SSH stört nicht), und für den
-//     Aufruf sind alle Protokolle außer https verboten. Verbindlich ist
-//     GIT_ALLOW_PROTOCOL=https: Laut git-Doku hat die Variable Vorrang vor
-//     allen protocol.*.allow-Einstellungen (auch `protocol.ssh.allow=always`
-//     in der Nutzer-Config oder in GlobalArgs) und überschreibt einen
-//     geerbten Wert. Zusätzlich stehen `-c protocol.allow=never -c
-//     protocol.https.allow=always` nach GlobalArgs. So kann z. B.
-//     `url.<neu>.insteadOf` kein ssh starten, auch Klartext-http ist
-//     ausgeschlossen. GIT_ALLOW_PROTOCOL ist eine geschützte Variable:
-//     ausdrücklich in Runner.Env/Command.Env gesetzt ist sie immer ein Fehler
-//     (ErrProtectedEnv). Ein geerbter Wert bleibt bei TransportUnknown,
-//     TransportSSH und Unterkommandos ohne Remote unverändert. Bei TransportUnknown (Standard) und
-//     TransportSSH gilt die SSH-Absicherung samt "SSH: fail-closed". Beim
-//     Klonen (provider.CloneRepo) kommt der Transport aus dem konfigurierten
-//     `protocol` des Providers (`https` oder `ssh`), beim Aktualisieren
-//     (FetchRepo, PullRepo) aus der URL, die git für das Remote benutzt:
-//     `origin` beim Fetch, das Remote des aktuellen Branches beim Pull.
-//   - Prozess: git läuft in einer eigenen Sitzung ohne Kontrollterminal. Beim
-//     Abbruch bekommt die Prozessgruppe SIGTERM und nach einer kurzen Frist
-//     SIGKILL; nach dem Ende von git werden übrige Hilfsprozesse beendet. Die
-//     Gruppe wird nur signalisiert, solange git noch nicht eingesammelt ist
-//     (siehe runProcess), damit nie eine wiederverwendete Gruppen-ID eines
-//     fremden Prozesses getroffen wird.
+//   - Environment: GIT_TERMINAL_PROMPT=0, GIT_PAGER=cat, LC_ALL=C, GIT_ASKPASS=
+//     (empty, which also turns off core.askPass and the fallback to
+//     SSH_ASKPASS) and SSH_ASKPASS_REQUIRE=never. SSH_ASKPASS, DISPLAY and
+//     WAYLAND_DISPLAY are removed from the environment of the child process.
+//     These names are "protected variables". Values inherited from the
+//     program's environment are silently removed or overwritten. If Runner.Env
+//     or Command.Env sets a protected variable explicitly, that is an error
+//     (ErrProtectedEnv, which gives only the name); all other names are passed
+//     on.
+//   - Repo: Inherited variables that point git to another repo (GIT_DIR,
+//     GIT_WORK_TREE, GIT_INDEX_FILE etc.) are removed. Command.Dir is what
+//     counts.
+//   - Credential helpers: Every call is prefixed with `-c credential.helper=`.
+//     This clears the list of helpers from the system, user and repo config
+//     (e.g. osxkeychain, Git Credential Manager), so no credentials stored on
+//     the system are used.
+//   - SSH: If Command.Subcommand is clone, fetch, pull, push, ls-remote, remote
+//     or submodule, GIT_SSH_COMMAND is set so that `-o BatchMode=yes` comes
+//     directly after the ssh program and before all user options. In OpenSSH
+//     the first value of an option wins, so a `-o BatchMode=no` from the user
+//     has no effect. The base is, in this order, GIT_SSH_COMMAND from the
+//     environment (Runner.Env/Command.Env or the program's environment),
+//     `core.sshCommand` from the git config, otherwise `ssh`; ~/.ssh/config
+//     stays in effect. Callers that need their own ssh call set it through
+//     GIT_SSH_COMMAND in Command.Env or Runner.Env (not through `-c
+//     core.sshCommand=`, which could not override GIT_SSH_COMMAND). For error
+//     cases see "SSH: fail closed".
+//   - Transport: Command.Transport can be TransportHTTPS. Then ssh is not
+//     secured (a GIT_SSH that is set does no harm either), and all protocols
+//     except https are forbidden for the call. What enforces this is
+//     GIT_ALLOW_PROTOCOL=https: according to the git documentation, the
+//     variable takes precedence over all protocol.*.allow settings (including
+//     `protocol.ssh.allow=always` in the user config or in GlobalArgs), and it
+//     overwrites an inherited value. In addition, `-c protocol.allow=never -c
+//     protocol.https.allow=always` follows GlobalArgs. This way
+//     `url.<new>.insteadOf`, for example, cannot start ssh, and plain-text http
+//     is ruled out too. GIT_ALLOW_PROTOCOL is a protected variable: setting it
+//     explicitly in Runner.Env/Command.Env is always an error
+//     (ErrProtectedEnv). An inherited value stays unchanged for
+//     TransportUnknown, TransportSSH and subcommands without a remote. With
+//     TransportUnknown (the default) and TransportSSH, ssh is secured,
+//     including "SSH: fail closed". When cloning (provider.CloneRepo), the
+//     transport comes from the provider's configured `protocol` (`https` or
+//     `ssh`); when updating (FetchRepo, PullRepo), it comes from the URL git
+//     uses for the remote: `origin` for a fetch, the remote of the current
+//     branch for a pull.
+//   - Process: git runs in its own session without a controlling terminal. On
+//     an abort the process group gets SIGTERM and, after a short grace period,
+//     SIGKILL; once git has ended, remaining helper processes are killed. The
+//     group is only signalled as long as git has not been reaped (see
+//     runProcess), so that a reused group ID of an unrelated process is never
+//     hit.
 //
-// # SSH: fail-closed
+// # SSH: fail closed
 //
-// Lässt sich BatchMode nicht sicher setzen, wird der Befehl nicht gestartet
-// und Run liefert ErrSSHSetup (nur bei Unterkommandos mit Remote und nicht bei
-// TransportHTTPS). Ein Abbruch des Kontexts währenddessen bleibt ein
-// Kontextfehler (errors.Is(err, context.Canceled) bzw. DeadlineExceeded):
+// If BatchMode cannot be set reliably, the command is not started and Run
+// returns ErrSSHSetup (only for subcommands with a remote and not for
+// TransportHTTPS). If the context is cancelled in the meantime, the error
+// remains a context error (errors.Is(err, context.Canceled) or
+// DeadlineExceeded):
 //
-//   - Nur GIT_SSH ist gesetzt (weder GIT_SSH_COMMAND noch core.sshCommand).
-//     GIT_SSH wird nicht unterstützt, stattdessen GIT_SSH_COMMAND verwenden.
-//   - core.sshCommand lässt sich nicht lesen (anderer Fehler als "nicht
-//     gesetzt").
-//   - Das erste Shell-Wort der Basis ist nicht eindeutig bestimmbar:
-//     Anführungszeichen ohne Ende, Expansionen wie `$VAR` oder Backticks,
-//     Variablenzuweisung wie `FOO=bar ssh`, Wrapper wie `env`, `exec`, `sudo`
-//     oder Shell-Operatoren wie `;`, `|`, `&&`, `>`. Gültig ist ein Programm
-//     (ggf. in Anführungszeichen oder mit `~/`) gefolgt von Optionen. Es muss
-//     `-o`-Optionen wie OpenSSH verstehen.
+//   - Only GIT_SSH is set (neither GIT_SSH_COMMAND nor core.sshCommand).
+//     GIT_SSH is not supported; use GIT_SSH_COMMAND instead.
+//   - core.sshCommand cannot be read (an error other than "not set").
+//   - The first shell word of the base cannot be determined unambiguously:
+//     quotes without an end, expansions such as `$VAR` or backticks, a variable
+//     assignment such as `FOO=bar ssh`, wrappers such as `env`, `exec`, `sudo`,
+//     or shell operators such as `;`, `|`, `&&`, `>`. Valid is a program
+//     (possibly quoted or with `~/`) followed by options. It must understand
+//     `-o` options the way OpenSSH does.
 //
-// # Befehle
+// # Commands
 //
-// Ein Aufruf besteht aus `git [GlobalArgs] Subcommand Args` (Command). Das
-// Unterkommando steht ausdrücklich in Command.Subcommand und muss dem Muster
-// `^[a-z][a-z-]*$` entsprechen. Es wird nicht aus den Argumenten erraten.
-// Nur dieses Feld erscheint in Fehlermeldungen und entscheidet über die
-// SSH-Absicherung. Globale Optionen mit Wert (`--git-dir <wert>`, `-C <pfad>`,
-// `-c k=v`) gehören in GlobalArgs und tauchen nie in Meldungen auf.
+// A call consists of `git [GlobalArgs] Subcommand Args` (Command). The
+// subcommand is given explicitly in Command.Subcommand and must match the
+// pattern `^[a-z][a-z-]*$`. It is not guessed from the arguments. Only this
+// field appears in error messages and decides whether ssh is secured. Global
+// options with a value (`--git-dir <value>`, `-C <path>`, `-c k=v`) belong in
+// GlobalArgs and never show up in messages.
 //
-// # Token für HTTPS
+// # Token for HTTPS
 //
-// Runner.Clone, Runner.Fetch und Runner.Pull übergeben den Token bei HTTPS,
-// ohne ihn zu speichern und ohne ihn in Argumente zu schreiben (Credential).
-// Dafür hängen sie nach dem geleerten
-// Helper-Eintrag einen eigenen Helper an und liefern den Token über eine frei
-// benannte Variable in Command.Env. Der Helper gilt nur für Schema und Host
-// der `base_url` des Providers (`credential.<schema>://<host>.helper`). Das
-// Prinzip:
+// Runner.Clone, Runner.Fetch and Runner.Pull pass on the token for HTTPS
+// without storing it and without writing it into arguments (Credential). To do
+// so, they append their own helper after the cleared helper entry and supply
+// the token through a freely named variable in Command.Env. The helper applies
+// only to the scheme and host of the provider's `base_url`
+// (`credential.<scheme>://<host>.helper`). The principle:
 //
 //	Command{
 //		GlobalArgs: []string{
@@ -102,12 +102,12 @@
 //		Env:        []string{"CHECKOUT_CLI_TOKEN=" + token},
 //	}
 //
-// Git wertet `-c`-Einträge in der Reihenfolge der Argumente aus. Der
-// vorangestellte leere Eintrag gilt daher zuerst und der eigene Helper danach.
-// GIT_ASKPASS ist dafür nicht verfügbar: Es ist geschützt und bleibt leer.
+// Git evaluates `-c` entries in the order of the arguments. The empty entry at
+// the front therefore applies first and our own helper after it. GIT_ASKPASS is
+// not available for this: it is protected and stays empty.
 //
-// # Fehlermeldungen
+// # Error messages
 //
-// Fehler nennen höchstens das Unterkommando und den Exit-Code, nie Argumente,
-// Umgebung oder die Ausgabe von git (siehe ExitError.Details).
+// Errors name at most the subcommand and the exit code, never arguments, the
+// environment or git's output (see ExitError.Details).
 package git

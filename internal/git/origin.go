@@ -6,9 +6,9 @@ import (
 	"strings"
 )
 
-// OriginURL liefert die URL des Remotes `origin` aus der Config des Repos in
-// dir (ohne Netzwerkzugriff). Hat das Repo kein origin, ist der Fehler ein
-// *ExitError mit Exit-Code 1.
+// OriginURL returns the URL of the remote `origin` from the config of the repo
+// in dir (without network access). If the repo has no origin, the error is an
+// *ExitError with exit code 1.
 func (r *Runner) OriginURL(ctx context.Context, dir string) (string, error) {
 	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "config", Args: []string{"--local", "--get", "remote.origin.url"}})
 	if err != nil {
@@ -17,11 +17,12 @@ func (r *Runner) OriginURL(ctx context.Context, dir string) (string, error) {
 	return strings.TrimSpace(res.Stdout), nil
 }
 
-// EffectiveRemoteURL liefert die URL, die git für remote (Name oder URL) in dir
-// tatsächlich benutzt, also nach `url.<neu>.insteadOf` (ohne Netzwerkzugriff).
+// EffectiveRemoteURL returns the URL git actually uses for remote (a name or a
+// URL) in dir, that is, after `url.<new>.insteadOf` (without network access).
 func (r *Runner) EffectiveRemoteURL(ctx context.Context, dir, remote string) (string, error) {
-	// `ls-remote --get-url` spricht kein Remote an. TransportHTTPS vermeidet nur
-	// die SSH-Absicherung, die sonst vor jedem `ls-remote` liefe und scheitern kann.
+	// `ls-remote --get-url` does not contact a remote. TransportHTTPS only
+	// avoids securing ssh, which would otherwise happen before every
+	// `ls-remote` and can fail.
 	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "ls-remote", Args: []string{"--get-url", "--", remote}, Transport: TransportHTTPS})
 	if err != nil {
 		return "", err
@@ -29,8 +30,8 @@ func (r *Runner) EffectiveRemoteURL(ctx context.Context, dir, remote string) (st
 	return strings.TrimSpace(res.Stdout), nil
 }
 
-// PullRemote liefert das Remote, das `git pull` in dir anspricht: das des
-// aktuellen Branches, sonst `origin`.
+// PullRemote returns the remote that `git pull` contacts in dir: that of the
+// current branch, otherwise `origin`.
 func (r *Runner) PullRemote(ctx context.Context, dir string) (string, error) {
 	branch, err := r.CurrentBranch(ctx, dir)
 	if errors.Is(err, ErrDetachedHEAD) {
