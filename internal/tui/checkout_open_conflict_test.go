@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -270,4 +271,50 @@ func TestCheckoutQuitNotesDroppedConflict(t *testing.T) {
 	m, _ = send(t, m, work())
 	checkNotes(t, quitNotes(t, m))
 	checkConflictLeft(t, clone)
+}
+
+// A conflict whose "Discard + report" is still in progress has been answered:
+// it neither keeps the view open nor is it noted after Ctrl+C.
+func TestCheckoutLeaveDuringDiscard(t *testing.T) {
+	t.Run("abort", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		m, _ := f.conflicted(t, "r")
+		m, discard := m.Update(runes("2"))
+		m, _ = send(t, m, keyEsc)
+		m, _ = send(t, m, runes("2"))
+		if m, _ = send(t, m, discard()); inSubview(m) {
+			t.Errorf("the view should close:\n%s", m.View())
+		}
+	})
+	t.Run("quit", func(t *testing.T) {
+		f := newCheckoutFixture(t)
+		m, _ := f.conflicted(t, "r")
+		mark := filepath.Join(t.TempDir(), "reset")
+		f.script(t, `for a in "$@"; do [ "$a" = reset ] && { touch "`+mark+`"; sleep 1; }; done`)
+		m, discard := m.Update(runes("2"))
+		go discard()
+		waitForFile(t, mark)
+		checkNotes(t, quitNotes(t, m))
+	})
+}
+
+// A question that only arrives during the abort takes the cursor from a repo in
+// which something else was left behind, here by a discard that failed.
+func TestCheckoutStopPrefersConflictArrivingLate(t *testing.T) {
+	f := newCheckoutFixture(t)
+	c1, c2 := f.conflicting(t, "r1"), f.conflicting(t, "r2")
+	m := answerFor(t, f.asked(t), "r1", "3")
+	m, pop := m.Update(runes("3")) // r2
+	m, discard := m.Update(runes("2"))
+	late := pop()
+	m, _ = send(t, m, keyEsc)
+	m, _ = send(t, m, runes("2"))
+	writeTestFile(t, c1, ".git/index.lock", "")
+	m, _ = send(t, m, discard())
+	m, _ = send(t, m, late)
+	if it := cv(m).item(t, "r1"); it.err == nil || !strings.Contains(it.err.Error(), "discarding the conflict failed") {
+		t.Errorf("r1: %v", it.err)
+	}
+	checkStaysOnConflict(t, m, "r2")
+	checkConflictLeft(t, c2)
 }

@@ -68,6 +68,10 @@ type action struct {
 // the stash.
 var errStashLeft = errors.New("the changes are still in the stash (git stash list)")
 
+// errDiscarded is added to the conflict the user has answered with "Discard +
+// report", once it is discarded.
+var errDiscarded = errors.New("conflict discarded")
+
 // errResetStopped reports a repo that was not reset any more because the view
 // was left.
 var errResetStopped = errors.New("not reset because of the abort")
@@ -282,10 +286,14 @@ type syncResult struct {
 
 // leftover returns the error if the repo was left in a state the user has to
 // take care of (changes in the stash, conflict, remains of a stopped pull or of
-// a clone), otherwise nil.
+// a clone), otherwise nil. A conflict discarded on request is not one of them:
+// the user has already dealt with it.
 func (r syncResult) leftover() error {
 	if r.ask != nil {
 		return r.ask.conflict
+	}
+	if errors.Is(r.err, errDiscarded) {
+		return nil
 	}
 	for _, left := range []error{errStashLeft, git.ErrConflict, git.ErrPullStopped, git.ErrPartialClone} {
 		if errors.Is(r.err, left) {
@@ -442,7 +450,8 @@ func (v *checkoutView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		v.running--
 		if v.stopping {
 			if err := msg.leftover(); err != nil {
-				if v.kept < 0 {
+				// A question the user has never seen takes precedence.
+				if v.kept < 0 || msg.ask != nil {
 					v.kept = msg.idx
 				}
 				v.finish(msg.idx, outUpdated, err)
@@ -689,7 +698,7 @@ func (v *checkoutView) answerConflict(discard bool) (tea.Model, tea.Cmd) {
 	v.running++
 	path, ctx, g := filepath.Join(v.cfg.WorkDir, it.entry.Dir), v.ctx, v.git
 	return v, wrapCmd(v.id, v.sync(idx, func() syncResult {
-		res := syncResult{out: outUpdated, err: fmt.Errorf("%w; conflict discarded", cerr)}
+		res := syncResult{out: outUpdated, err: fmt.Errorf("%w; %w", cerr, errDiscarded)}
 		if err := g.DiscardConflict(context.WithoutCancel(ctx), path); err != nil {
 			res.err = fmt.Errorf("%w; discarding the conflict failed: %w", cerr, err)
 		}
