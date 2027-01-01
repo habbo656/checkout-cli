@@ -38,7 +38,7 @@ providers:
 |---|---|---|
 | `providers[].name` | yes | Unique name of the provider, 1–40 characters: letters, digits, `-` and `_` (no token prefix such as `ghp_`). The config rejects other names ("provider #N: name must be 1–40 characters: letters, digits, - and _"). The name appears in messages, in the views and in the repo list. |
 | `providers[].type` | yes | `github` or `gitlab`. |
-| `providers[].base_url` | yes | Address of the server (web URL), without an API path for both providers: GitHub `https://github.com`, or for GitHub Enterprise Server e.g. `https://github.example.com`; GitLab `https://gitlab.com` or your own server. A trailing `/` is removed. |
+| `providers[].base_url` | yes | Address of the server (web URL), without an API path for both providers: GitHub `https://github.com`, for GitHub Enterprise Cloud with data residency `https://<name>.ghe.com`, or for GitHub Enterprise Server e.g. `https://github.example.com`; GitLab `https://gitlab.com` or your own server. A trailing `/` is removed. |
 | `providers[].token_env` | yes | Name of the environment variable that holds the personal access token. |
 | `providers[].protocol` | yes | Protocol for new clones: `ssh` or `https`. Existing clones keep the protocol of their `origin`. |
 | `providers[].orgs` | no | GitHub only: only repos of these organisations are loaded. |
@@ -61,12 +61,19 @@ Error messages do not repeat values from the config, so that tokens entered by m
 | Provider | `base_url` | API address (derived) |
 |---|---|---|
 | GitHub | `https://github.com` | `https://api.github.com` |
+| GitHub Enterprise Cloud with data residency | `https://<name>.ghe.com` | `https://api.<name>.ghe.com` |
 | GitHub Enterprise Server | `https://github.example.com` | `https://github.example.com/api/v3` |
 | GitLab | `https://gitlab.com` or your own server | `<base_url>/api/v4` |
 
 **Always use an `https://` address for real tokens.** With `http://` the tool sends the token unencrypted over the network. The tool also does not follow HTTP redirects of the API (a redirect is reported as an error), so that the token never goes to another server; an `http://` server that redirects to `https://` must therefore be configured with `https://` directly.
 
-`https://api.github.com` is not allowed as `base_url` (not for other providers either); use `https://github.com`. A trailing `/` is removed. Paths without an `api` segment, e.g. GitLab at `https://example.com/gitlab`, are allowed.
+`https://api.github.com` is not allowed as `base_url` (not for other providers either); use `https://github.com`. A trailing `/` is removed. Paths without an `api` segment, e.g. GitLab at `https://example.com/gitlab`, are allowed, but not for `https://github.com` and `https://<name>.ghe.com`.
+
+For GitHub Enterprise Cloud with data residency, `base_url` has the form `https://<name>.ghe.com`, with exactly one subdomain. The tool rejects:
+
+- `https://ghe.com` itself and addresses with more than one subdomain, including the API address `https://api.<name>.ghe.com`
+- an address with a path
+- an address with a port other than 443
 
 ## Start directory
 
