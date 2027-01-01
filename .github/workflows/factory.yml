@@ -135,19 +135,38 @@ jobs:
           path: ${{ runner.temp }}/out
           overwrite: true
 
-  # Checks what will be on main after the merge. No agent takes part.
-  verify:
+  # Picks the commit of main for verify, so that all systems check the same one.
+  base:
     needs: review
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
       main: ${{ steps.main.outputs.sha }}
     steps:
+      - id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  # Checks what will be on main after the merge. No agent takes part.
+  verify:
+    needs: base
+    strategy:
+      fail-fast: false # show the result of both systems
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ needs.base.outputs.main }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -158,8 +177,6 @@ jobs:
         with:
           name: review
           path: ${{ runner.temp }}/out
-      - id: main
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Merge into the latest main and run the checks from main
         run: |
           cp scripts/check.sh "$RUNNER_TEMP/check.sh"
@@ -170,7 +187,7 @@ jobs:
           "$RUNNER_TEMP/check.sh"
 
   land:
-    needs: [review, verify]
+    needs: [review, base, verify]
     if: ${{ !cancelled() && needs.review.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -197,7 +214,7 @@ jobs:
           PR_TOKEN: ${{ steps.claude.outputs.token }}
           IN: ${{ runner.temp }}/out
           CHECKS: ${{ needs.verify.result }}
-          VERIFIED_MAIN: ${{ needs.verify.outputs.main }}
+          VERIFIED_MAIN: ${{ needs.base.outputs.main }}
           GH_TOKEN: ${{ github.token }}
 
       - name: Revoke the token of the Claude app

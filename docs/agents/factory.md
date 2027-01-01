@@ -18,7 +18,7 @@ label ready-for-agent ──> gate ──> implement ──> review ──> veri
 | gate | Stops if whoever started the run has no write access to the repo, or if the issue is closed, blocked by an open issue, or already has a branch |
 | implement | An agent builds the issue test-first and commits. If the issue is unclear, it asks and stops |
 | review | A second agent with fresh context reviews against the standards and the issue, fixes real problems and gives a verdict |
-| verify | Merges the branch into the latest `main` and runs `scripts/check.sh`, without an agent |
+| verify | Merges the branch into the latest `main` and runs `scripts/check.sh` on Linux and macOS, without an agent |
 | land | Opens the pull request and squash-merges it, which closes the issue |
 | report | Comments on the issue if an agent has questions or a job failed |
 

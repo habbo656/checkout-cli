@@ -1,6 +1,6 @@
 # Releases
 
-Merging a pull request into `main` publishes a release if its title calls for one. `.github/workflows/auto-release.yml` chooses the version, runs `scripts/check.sh` and publishes the GitHub release. It then calls `release.yml`, which builds the binaries for macOS and Linux (arm64 and amd64), attaches them and updates the Homebrew tap.
+Merging a pull request into `main` publishes a release if its title calls for one. `.github/workflows/auto-release.yml` chooses the version, runs `scripts/check.sh` on Linux and macOS and publishes the GitHub release. It then calls `release.yml`, which builds the binaries for macOS and Linux (arm64 and amd64), attaches them and updates the Homebrew tap.
 
 **This includes merges by the factory**: such a change reaches Homebrew users without a human looking at it. To pause this, run `gh workflow disable auto-release.yml`.
 
