@@ -43,6 +43,7 @@ expect() { # expect <merged|pr|held> <name> <command that changes the repo...>
   seq 101 150 >docs/agents/factory.md
   seq 151 200 >AGENTS.md
   seq 201 250 >internal/code.go
+  echo "module example.com/repo" >go.mod
   git add -A
   git commit -qm base
   git switch -qc factory/issue-1
@@ -79,7 +80,10 @@ add() { # add <path>
   case "$1" in */*) mkdir -p "${1%/*}" ;; esac
   echo new >"$1"
 }
-append() { echo more >>"$1"; }
+append() { # append <path...>
+  local path
+  for path in "$@"; do echo more >>"$path"; done
+}
 move() { # move <from> <to>
   mkdir -p "$(dirname "$2")"
   git mv "$1" "$2"
@@ -94,6 +98,11 @@ echo '{"approved": false, "summary": "no"}' >"$tmp/in/verdict.json"
 expect pr "change an ordinary file without approval" append internal/code.go
 expect held "change a protected file without approval" append scripts/check.sh
 echo '{"approved": true, "summary": "ok"}' >"$tmp/in/verdict.json"
+
+expect pr "change go.mod" append go.mod
+expect pr "add go.sum" add go.sum
+expect pr "add a nested go.mod" add internal/tool/go.mod
+expect held "change go.mod and a protected file" append go.mod scripts/check.sh
 
 expect held "add a protected file" add .github/workflows/new.yml
 expect held "change a protected file" append scripts/check.sh

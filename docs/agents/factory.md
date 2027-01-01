@@ -26,7 +26,8 @@ Setting `ready-for-agent` is the only approval. **After that, a change can reach
 
 - the review agent does not approve,
 - the checks fail or the branch conflicts with `main`,
-- `main` moved after the checks ran.
+- `main` moved after the checks ran,
+- the change touches the Go modules (`go.mod`, `go.sum`, `go.work`, `vendor/`). Agents may add modules, but you decide whether to trust them.
 
 If the change touches files that control the factory (`.github/`, `.claude/`, `scripts/`, `docs/agents/`, `AGENTS.md`, `CLAUDE.md`), it also sets `ready-for-human`, but does not push the branch or open a pull request: a changed workflow could start with the push and read the repo's secrets. A comment on the issue says how to get the change from the run's artifact. Read the diff before you push it.
 
@@ -37,7 +38,7 @@ Text by others does not reach the agents, because it could carry instructions fo
 - `fetch-issue.sh` copies the issue before an agent starts. Comments by people without write access, and parent issues they opened, are left out. To pass on something useful from such a comment, write it in a comment of your own.
 - The agents get that copy and no GitHub token.
 - The issue itself is the exception: **setting the label approves its title and text, so read them first.** If an author without write access changes them later, the run stops and asks for a new label.
-- Not covered: agents have internet access and the Claude token. Before making this repo public, restrict their network access, because anyone could then read the comments on the web.
+- Not covered: agents have internet access, because they need documentation and Go modules. Text on the web, including the comments left out above, can influence the code they write. Only the review agent and the checks stand between that and a release.
 
 Issues run one at a time, in the order they were labelled, so that each builds on the one before. Up to 100 can wait.
 
@@ -56,12 +57,12 @@ Issues run one at a time, in the order they were labelled, so that each builds o
 3. Install the [Claude GitHub App](https://github.com/apps/claude) for this repo, so that `claude[bot]` is the author of the pull requests.
 4. If a ruleset for `main` requires approvals, add the Claude app to its bypass list (Settings > Rules > Rulesets). `land` merges with `--admin`. Without the bypass, or when it falls back to the workflow token, the pull request stays open for you.
 
-Runs use the Actions minutes of the account, because the repo is private.
-
 ## Design notes
 
-- Agents run with all permissions on a throwaway VM, but without a GitHub token. They pass commits on as a git bundle. Only `land` can write to the repo, and it runs neither an agent nor code from the branch.
+- Agents run with all permissions of a Linux user of their own on a throwaway VM, without a GitHub token and without the Claude token. `sandbox.sh` keeps them from becoming root, from writing outside `/home/agent`, and from seeing the runner's files and processes. `token_proxy.py` runs outside the sandbox, adds the Claude token to model requests and sends them only to `api.anthropic.com`. An agent can therefore use the subscription while its job runs, but cannot take the token with it.
+- An agent works in a copy of the repo. Nothing runs git in that copy outside the sandbox, and the agent jobs stay on `main`, because the agent controls the copy's git config and scripts.
+- Agents pass commits on as a git bundle. Only `land` can write to the repo, and it runs neither an agent nor code from the branch.
 - `land` pushes, opens and merges pull requests with a short-lived token of the Claude app (`claude-token.sh`), and the merge commit names Claude as co-author. The token comes from the same exchange that `anthropics/claude-code-action` uses, which is not a documented interface. If it fails, `land` uses the workflow token and the author is `github-actions[bot]`.
 - The `verify` job runs the checks for the factory's pull requests, so `ci.yml` skips those. It covers pull requests by humans and every push to `main`, except merges made with the workflow token.
-- Claude Code, the skills and all actions are pinned. Update them in `.github/actions/setup-agent/action.yml` and the workflows. The model is set in `.github/factory/run-agent.sh`.
+- Claude Code, the skills and all actions are pinned. Update them in `.github/actions/setup-agent/action.yml` and the workflows. The models are set in `.github/factory/run-agent.sh`: Opus implements and reviews, because their result can reach users without a human; Sonnet does the triage, which only recommends.
 - The prompts are in `.github/factory/prompts/`.

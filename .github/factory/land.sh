@@ -26,13 +26,16 @@ jq -e '.approved == true' "$IN/verdict.json" >/dev/null || reasons+=("The review
 changed=$(mktemp)
 git diff --no-renames -z --name-only "main...$BRANCH" >"$changed"
 protected=()
+modules=()
 while IFS= read -r -d '' path; do
   case "$path" in
     .github | .github/* | .claude | .claude/* | scripts | scripts/* | docs/agents | docs/agents/* | \
       AGENTS.md | */AGENTS.md | CLAUDE.md | */CLAUDE.md) protected+=("$(printf '%q' "$path")") ;;
+    go.mod | */go.mod | go.sum | */go.sum | go.work | go.work.sum | vendor/* | */vendor/*) modules+=("$(printf '%q' "$path")") ;;
   esac
 done <"$changed"
 [ ${#protected[@]} -eq 0 ] || reasons+=("It changes files that control the factory: ${protected[*]}")
+[ ${#modules[@]} -eq 0 ] || reasons+=("It changes the Go modules, so check that you trust them: ${modules[*]}")
 if [ "$CHECKS" = success ] && [ "$(git rev-parse main)" != "$VERIFIED_MAIN" ]; then
   reasons+=("\`main\` moved after the checks ran.")
 fi

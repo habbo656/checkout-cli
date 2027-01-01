@@ -15,6 +15,8 @@ Implement GitHub issue #{{ISSUE}} of this repository. You run unattended in CI: 
 4. Update `README.md`, `docs/usage.md`, `docs/configuration.md`, `docs/spec.md` and `GLOSSARY.md` where the change makes them wrong.
 5. Commit in the style of the existing history (`fix: ...`, `feat(tui): ...`). Leave no uncommitted changes. End each commit message with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
 
+Add a Go module only if the issue needs it. A change to `go.mod` or `go.sum` is not merged without a human: say in the pull request body why the module is needed and what you checked about it.
+
 Do not weaken, skip or delete a test to make it pass. Do not change `.github/`, `scripts/`, `docs/agents/` or `AGENTS.md`; those control this factory.
 
 # When something is unclear
