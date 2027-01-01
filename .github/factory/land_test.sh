@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests which changes land.sh merges and which it leaves to a human.
+# Tests which changes land.sh merges, which it opens as a pull request, and which it does not push.
 # Runs land.sh in throwaway repos, with a stub for gh and a local directory instead of GitHub.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -27,8 +27,10 @@ mkdir "$tmp/in"
 echo '{"approved": true, "summary": "ok"}' >"$tmp/in/verdict.json"
 echo "fix: something" >"$tmp/in/pr-title.txt"
 
+pushed() { [ -n "$(git -C "$tmp/remote.git" for-each-ref)" ]; }
+
 failed=0
-expect() { # expect <merged|human> <name> <command that changes the repo...>
+expect() { # expect <merged|pr|held> <name> <command that changes the repo...>
   local want=$1 name=$2 got
   shift 2
   rm -rf "$tmp/repo" "$tmp/remote.git" "$tmp/gh.log"
@@ -50,15 +52,19 @@ expect() { # expect <merged|human> <name> <command that changes the repo...>
 
   if ! env PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" GH_TOKEN=stub PR_TOKEN='' GH_REPO=owner/repo \
     ISSUE=1 BRANCH=factory/issue-1 CHECKS=success VERIFIED_MAIN="$(git rev-parse main)" \
-    IN="$tmp/in" RUN_URL=https://example.com "$here/land.sh" >"$tmp/land.log" 2>&1; then
+    IN="$tmp/in" RUN_URL=https://github.com/owner/repo/actions/runs/42 "$here/land.sh" >"$tmp/land.log" 2>&1; then
     got="an error"
   elif grep -q '^pr merge ' "$tmp/gh.log"; then
     got=merged
-  elif grep -q -- '--add-label ready-for-human' "$tmp/gh.log" &&
-    grep -q 'files that control the factory' "$tmp/gh.log"; then
-    got=human
+  elif ! grep -q -- '--add-label ready-for-human' "$tmp/gh.log"; then
+    got="no label"
+  elif grep -q '^pr create ' "$tmp/gh.log" && pushed; then
+    got=pr
+  elif ! grep -q '^pr ' "$tmp/gh.log" && ! pushed &&
+    grep -q 'files that control the factory' "$tmp/gh.log" && grep -q 'gh run download 42 ' "$tmp/gh.log"; then
+    got=held
   else
-    got="neither"
+    got="something else"
   fi
   if [ "$got" = "$want" ]; then
     echo "ok    $name"
@@ -84,20 +90,25 @@ expect merged "move an ordinary file" move internal/code.go internal/other.go
 expect merged "add an ordinary file with a non-ASCII name" add $'internal/\303\251.go'
 expect merged "add a file whose name only resembles a protected one" add internal/scripts/NOT-AGENTS.md
 
-expect human "add a protected file" add .github/workflows/new.yml
-expect human "change a protected file" append scripts/check.sh
-expect human "delete a protected file" git rm -q docs/agents/factory.md
-expect human "move a protected file away" move scripts/check.sh tools/check.sh
-expect human "move a file to a protected path" move internal/code.go scripts/code.go
-expect human "move AGENTS.md" move AGENTS.md docs/notes.md
-expect human "add a nested AGENTS.md" add internal/AGENTS.md
-expect human "add a nested CLAUDE.md" add internal/CLAUDE.md
-expect human "add .claude as a symlink" ln -s internal .claude
+echo '{"approved": false, "summary": "no"}' >"$tmp/in/verdict.json"
+expect pr "change an ordinary file without approval" append internal/code.go
+expect held "change a protected file without approval" append scripts/check.sh
+echo '{"approved": true, "summary": "ok"}' >"$tmp/in/verdict.json"
 
-expect human "add a protected path with a non-ASCII name" add $'.github/workflows/\303\251.yml'
-expect human "add a protected path with quotes" add '.github/workflows/a"b.yml'
-expect human "add a protected path with a line break" add $'.github/workflows/a\nb.yml'
-expect human "add AGENTS.md below a non-ASCII directory" add $'\303\251/AGENTS.md'
-expect human "add AGENTS.md below a directory with a line break" add $'a\nb/AGENTS.md'
+expect held "add a protected file" add .github/workflows/new.yml
+expect held "change a protected file" append scripts/check.sh
+expect held "delete a protected file" git rm -q docs/agents/factory.md
+expect held "move a protected file away" move scripts/check.sh tools/check.sh
+expect held "move a file to a protected path" move internal/code.go scripts/code.go
+expect held "move AGENTS.md" move AGENTS.md docs/notes.md
+expect held "add a nested AGENTS.md" add internal/AGENTS.md
+expect held "add a nested CLAUDE.md" add internal/CLAUDE.md
+expect held "add .claude as a symlink" ln -s internal .claude
+
+expect held "add a protected path with a non-ASCII name" add $'.github/workflows/\303\251.yml'
+expect held "add a protected path with quotes" add '.github/workflows/a"b.yml'
+expect held "add a protected path with a line break" add $'.github/workflows/a\nb.yml'
+expect held "add AGENTS.md below a non-ASCII directory" add $'\303\251/AGENTS.md'
+expect held "add AGENTS.md below a directory with a line break" add $'a\nb/AGENTS.md'
 
 exit "$failed"
