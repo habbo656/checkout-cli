@@ -263,9 +263,9 @@ func (r *Runner) DiscardConflict(ctx context.Context, dir string) error {
 // the rebase.
 //
 // If the current branch has no upstream, the error is ErrNoUpstream and git
-// pull is not called. If the remote does not have the upstream branch, git
-// changes nothing in the branch and the working directory, and the error is
-// ErrUpstreamGone.
+// pull is not called; unresolved files that are already there are ErrConflict.
+// If the remote does not have the upstream branch, git changes nothing in the
+// branch and the working directory, and the error is ErrUpstreamGone.
 //
 // If ctx ends while git is running and git leaves something behind, the error
 // is ErrPullStopped (with unresolved files also ErrConflict) instead of the
@@ -276,6 +276,12 @@ func (r *Runner) Pull(ctx context.Context, dir string, tr Transport, cred Creden
 		return err
 	}
 	up, err := r.upstream(ctx, dir)
+	if errors.Is(err, ErrNoUpstream) {
+		// A conflict that is already there must not look like a normal result.
+		if conflict := r.asConflict(ctx, dir, nil); conflict != nil {
+			return conflict
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -291,12 +297,15 @@ func (r *Runner) Pull(ctx context.Context, dir string, tr Transport, cred Creden
 		Transport:  tr,
 		Env:        env,
 	})
-	if err != nil && ctx.Err() != nil {
+	stopped := func(err error) error {
 		// A failed check before the pull only matters here.
 		if beforeErr != nil {
 			return uncheckedPull(beforeErr)
 		}
 		return r.stoppedPull(context.WithoutCancel(ctx), dir, before, err)
+	}
+	if err != nil && ctx.Err() != nil {
+		return stopped(err)
 	}
 	err = r.asConflict(ctx, dir, err)
 	var ee *ExitError
@@ -314,7 +323,8 @@ func (r *Runner) Pull(ctx context.Context, dir string, tr Transport, cred Creden
 	})
 	switch {
 	case ctx.Err() != nil && lsErr != nil:
-		return lsErr
+		// The failed pull can have left something behind as well.
+		return stopped(lsErr)
 	case lsErr == nil && !up.in(res.Stdout):
 		return ErrUpstreamGone
 	}

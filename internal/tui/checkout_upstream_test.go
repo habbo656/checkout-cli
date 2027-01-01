@@ -239,3 +239,27 @@ func TestCheckoutGoneUpstreamOverHTTPS(t *testing.T) {
 		t.Errorf("status=%q err=%v", it.status(), it.err)
 	}
 }
+
+// A conflict that is already in the repo is not hidden by the missing upstream.
+func TestCheckoutConflictWithoutUpstream(t *testing.T) {
+	f := newCheckoutFixture(t)
+	f.remote(t, "r")
+	clone := f.clone(t, "r")
+	gitIn(t, clone, "checkout", "-b", "feat")
+	writeTestFile(t, clone, "a.txt", "stashed\n")
+	gitIn(t, clone, "stash")
+	writeTestFile(t, clone, "a.txt", "own\n")
+	gitIn(t, clone, "commit", "-am", "own")
+	if err := f.g.StashPop(t.Context(), clone, strings.TrimSpace(gitIn(t, clone, "rev-parse", "refs/stash"))); !errors.Is(err, git.ErrConflict) {
+		t.Fatalf("err = %v; want a conflict", err)
+	}
+	before := repoState(t, clone)
+
+	m, _ := send(t, f.open(t), keyEnter)
+	if it := cv(m).item(t, "r"); it.status() != "Conflict" {
+		t.Errorf("status=%q err=%v; want Conflict", it.status(), it.err)
+	}
+	if after := repoState(t, clone); after != before {
+		t.Errorf("the repo changed:\n%s\nbefore:\n%s", after, before)
+	}
+}

@@ -426,3 +426,21 @@ func TestCheckoutKilledUpstreamCheckUndoesSwitch(t *testing.T) {
 		t.Errorf("the repo changed:\n%s\nbefore:\n%s", after, before)
 	}
 }
+
+// If the failed pull has left a rebase behind, an abort during the check must
+// say so like an abort during the pull.
+func TestCheckoutKilledUpstreamCheckShowsRebase(t *testing.T) {
+	f := newCheckoutFixture(t)
+	_, clone := f.behind(t, "r", true)
+	writeTestFile(t, clone, "a.txt", "local\n")
+	// The rebase fails without a conflict: it cannot sign the commit.
+	gitIn(t, clone, "config", "commit.gpgsign", "true")
+	gitIn(t, clone, "config", "gpg.program", "false")
+	mark := filepath.Join(t.TempDir(), "hangs")
+	m := f.open(t)
+	f.script(t, `for a in "$@"; do [ "$a" = refs/heads/main ] && { touch "`+mark+`"; sleep 40; }; done`)
+
+	m, msgs := pressUntil(t, m, keyEnter, mark)
+	m = abortAndLeave(t, m, msgs)
+	checkLeftover(t, f, m, "Error", "rebase in progress", "local changes", "autostash", "git rebase --abort")
+}
