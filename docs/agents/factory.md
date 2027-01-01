@@ -29,7 +29,7 @@ Setting `ready-for-agent` is the only approval. **After that, a change can reach
 - `main` moved after the checks ran,
 - the change touches the Go modules (`go.mod`, `go.sum`, `go.work`, `vendor/`). Agents may add modules, but you decide whether to trust them.
 
-If the change touches files that control the factory (`.github/`, `.claude/`, `scripts/`, `docs/agents/`, `AGENTS.md`, `CLAUDE.md`), it also sets `ready-for-human`, but does not push the branch or open a pull request: a changed workflow could start with the push and read the repo's secrets. A comment on the issue says how to get the change from the run's artifact. Read the diff before you push it.
+If the change touches files that control the factory (`.github/`, `.claude/`, `scripts/`, `docs/agents/`, `AGENTS.md`, `CLAUDE.md`), it also sets `ready-for-human`, but does not push the branch or open a pull request: a changed workflow could start with the push and read the repo's secrets. A comment on the issue says how to get the change from the run's artifact. Read the diff before you push it. **The change is lost when GitHub deletes the artifact.** How long it is kept is set under Settings > Actions > General > Artifact and log retention.
 
 Only people with write access to the repo can start an agent, in the factory and in triage (`.github/factory/may-start.sh`). The triage role can set labels, but that starts nothing. An issue opened by someone else gets no triage comment.
 

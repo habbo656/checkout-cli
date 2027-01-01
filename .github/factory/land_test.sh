@@ -62,7 +62,8 @@ expect() { # expect <merged|pr|held> <name> <command that changes the repo...>
   elif grep -q '^pr create ' "$tmp/gh.log" && pushed; then
     got=pr
   elif ! grep -q '^pr ' "$tmp/gh.log" && ! pushed &&
-    grep -q 'files that control the factory' "$tmp/gh.log" && grep -q 'gh run download 42 ' "$tmp/gh.log"; then
+    grep -q 'files that control the factory' "$tmp/gh.log" && grep -q 'gh run download 42 ' "$tmp/gh.log" &&
+    grep -q 'artifact `review` .* or it is lost' "$tmp/gh.log"; then
     got=held
   else
     got="something else"
