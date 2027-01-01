@@ -53,9 +53,12 @@ Issues run one at a time, in the order they were labelled, so that each builds o
 
 1. Run `claude setup-token` and store the result: `gh secret set CLAUDE_CODE_OAUTH_TOKEN --env factory`. The environment `factory` must allow only the branch `main` (Settings > Environments), so that no workflow on another branch can read the token. The runs count against that Claude subscription. Renew the token when it expires.
 2. Allow workflows to open pull requests (Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests").
-
 3. Install the [Claude GitHub App](https://github.com/apps/claude) for this repo, so that `claude[bot]` is the author of the pull requests.
-4. If a ruleset for `main` requires approvals, add the Claude app to its bypass list (Settings > Rules > Rulesets). `land` merges with `--admin`. Without the bypass, or when it falls back to the workflow token, the pull request stays open for you.
+4. Add two rulesets (Settings > Rules > Rulesets):
+   - **`main`**, for the default branch: block deletion and force pushes, and require a pull request with an approval. On the bypass list are the repository admins and the Claude app, both *For pull requests only*. They can merge without an approval, but not push directly. `land` merges with `--admin`. Without the bypass, or when it falls back to the workflow token, the pull request stays open for you.
+   - **`version tags`**, for `v*`: block updates, deletion and force pushes, without a bypass. New tags are allowed, because releases create them.
+
+   Do not require status checks without trying a factory pull request first: `ci.yml` skips those.
 
 ## Design notes
 
