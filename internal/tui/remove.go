@@ -14,47 +14,47 @@ import (
 	"checkout-cli/internal/git"
 )
 
-// removePhase ist der Schritt der Ansicht „Repository entfernen“.
+// removePhase is the step of the view "Remove repository".
 type removePhase int
 
 const (
-	remRepos    removePhase = iota // Repo aus der Repo-Liste wählen
-	remChecking                    // ungesicherte Arbeit wird ermittelt
-	remConfirm                     // Nachfrage vor dem Entfernen
-	remRemoving                    // Entfernen läuft
-	remResult                      // Ergebnis
+	remRepos    removePhase = iota // choose a repo from the repo list
+	remChecking                    // unsecured work is being determined
+	remConfirm                     // prompt before the removal
+	remRemoving                    // the removal is in progress
+	remResult                      // result
 )
 
-// errNotRepo meldet einen Ordner, der kein eigenes Git-Repo ist. Er wird nicht
-// gelöscht: Es ließe sich nicht prüfen, ob etwas verloren ginge.
+// errNotRepo reports a directory that is not a git repo of its own. It is not
+// deleted: there would be no way to check whether something would be lost.
 var errNotRepo = errors.New("the directory is not a git repo")
 
-// removeRepo ist ein Eintrag der Repo-Liste.
+// removeRepo is an entry of the repo list.
 type removeRepo struct {
 	entry   config.Repo
-	label   string // Bezeichnung des Providers
-	missing bool   // der Ordner existiert nicht
+	label   string // label of the provider
+	missing bool   // the directory does not exist
 }
 
-// removeCheckedMsg trägt die ungesicherte Arbeit von Repo idx.
+// removeCheckedMsg carries the unsecured work of repo idx.
 type removeCheckedMsg struct {
 	idx       int
 	unsecured git.Unsecured
 	err       error
 }
 
-// removedMsg meldet das Ende des Entfernens von Repo idx. delErr: der Ordner
-// ließ sich nicht löschen (der Eintrag bleibt dann). saveErr: der Eintrag ließ
-// sich nicht aus der Repo-Liste nehmen.
+// removedMsg reports the end of the removal of repo idx. delErr: the directory
+// could not be deleted (the entry is then kept). saveErr: the entry could not
+// be removed from the repo list.
 type removedMsg struct {
 	idx     int
 	delErr  error
 	saveErr error
 }
 
-// removeView ist die Ansicht „Repository entfernen“: Repo wählen, ungesicherte
-// Arbeit prüfen, nach Bestätigung den Ordner löschen und den Eintrag aus der
-// Repo-Liste nehmen.
+// removeView is the view "Remove repository": choose a repo, check for
+// unsecured work, and after confirmation delete the directory and remove the
+// entry from the repo list.
 type removeView struct {
 	id  viewID
 	cfg *config.Config
@@ -63,15 +63,15 @@ type removeView struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	blocked error // LoadRepos ist gescheitert: nur Esc
+	blocked error // LoadRepos failed: only Esc
 	repos   []removeRepo
 	phase   removePhase
-	repo    int // gewähltes Repo (Index in repos)
+	repo    int // chosen repo (index in repos)
 
-	unsecured git.Unsecured // Ergebnis der Prüfung des gewählten Repos
-	checkErr  error         // die Prüfung ist gescheitert: nichts wird gelöscht
-	removed   *removedMsg   // Ergebnis des Entfernens (nur bei einem Fehler)
-	notice    string        // Erfolgsmeldung in der Repo-Auswahl, bis zur nächsten Taste
+	unsecured git.Unsecured // result of the check of the chosen repo
+	checkErr  error         // the check failed: nothing is deleted
+	removed   *removedMsg   // result of the removal (only on an error)
+	notice    string        // success message in the repo selection, until the next key press
 
 	cursor, offset int
 	width, height  int
@@ -102,8 +102,8 @@ func newRemoveView(cfg *config.Config, id viewID) *removeView {
 
 func (v *removeView) Init() tea.Cmd { return nil }
 
-// Close bricht die laufende Prüfung ab. Das Menü ruft es beim Verlassen der
-// Ansicht und vor dem Beenden auf.
+// Close cancels the check in progress. The menu calls it when the view is left
+// and before quitting.
 func (v *removeView) Close() { v.cancel() }
 
 func (v *removeView) leave() (tea.Model, tea.Cmd) { return v, backCmd(v.id) }
@@ -114,7 +114,7 @@ func (v *removeView) path() string {
 
 func (v *removeView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m, cmd := v.update(msg)
-	// Der Statusbereich ändert seine Höhe mit dem Schritt.
+	// The status area changes its height with the step.
 	v.scroll()
 	return m, cmd
 }
@@ -124,7 +124,7 @@ func (v *removeView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		v.width, v.height = msg.Width, msg.Height
 	case removeCheckedMsg:
-		// Ergebnis eines Repos, das der Nutzer inzwischen verlassen hat.
+		// Result of a repo the user has left in the meantime.
 		if v.phase != remChecking || msg.idx != v.repo {
 			return v, nil
 		}
@@ -139,7 +139,7 @@ func (v *removeView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			v.phase = remResult
 			return v, nil
 		}
-		// Erfolg: direkt zurück zur Auswahl ohne den entfernten Eintrag.
+		// Success: straight back to the selection without the removed entry.
 		v.notice = safeText(v.repos[v.repo].entry.Path) + " removed"
 		v.repos = append(v.repos[:v.repo], v.repos[v.repo+1:]...)
 		v.toRepos()
@@ -179,8 +179,8 @@ func (v *removeView) key(s string) (tea.Model, tea.Cmd) {
 	return v, nil
 }
 
-// toRepos kehrt zur Repo-Auswahl zurück. Der Cursor bleibt auf Index v.repo,
-// also auf dem Nachbarn eines entfernten Eintrags, und innerhalb der Liste.
+// toRepos returns to the repo selection. The cursor stays at index v.repo, that
+// is, on the neighbour of a removed entry, and within the list.
 func (v *removeView) toRepos() {
 	v.phase = remRepos
 	v.unsecured, v.checkErr, v.removed = git.Unsecured{}, nil, nil
@@ -205,13 +205,13 @@ func (v *removeView) keyRepos(s string) (tea.Model, tea.Cmd) {
 		}
 		v.repo = v.cursor
 		if v.repos[v.repo].missing {
-			v.phase = remConfirm // nichts zu prüfen
+			v.phase = remConfirm // nothing to check
 			return v, nil
 		}
 		v.phase = remChecking
 		idx, path, ctx, g := v.repo, v.path(), v.ctx, v.git
 		return v, wrapCmd(v.id, func() tea.Msg {
-			// Ohne eigenes .git würde git ein Repo weiter oben finden.
+			// Without its own .git, git would find a repo further up.
 			if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
 				return removeCheckedMsg{idx: idx, err: errNotRepo}
 			}
@@ -231,8 +231,8 @@ func (v *removeView) keyRepos(s string) (tea.Model, tea.Cmd) {
 	return v, nil
 }
 
-// remove löscht den Ordner (falls vorhanden) und nimmt den Eintrag danach aus
-// der Repo-Liste. Scheitert das Löschen, bleibt der Eintrag erhalten.
+// remove deletes the directory (if it exists) and then removes the entry from
+// the repo list. If the deletion fails, the entry is kept.
 func (v *removeView) remove() tea.Cmd {
 	v.phase = remRemoving
 	idx, r, path, workDir := v.repo, v.repos[v.repo], v.path(), v.cfg.WorkDir
@@ -248,7 +248,7 @@ func (v *removeView) remove() tea.Cmd {
 	})
 }
 
-// removeEntry nimmt entry aus der Repo-Liste im Startordner.
+// removeEntry removes entry from the repo list in the start directory.
 func removeEntry(workDir string, entry config.Repo) error {
 	repos, err := config.LoadRepos(workDir)
 	if err != nil {
@@ -263,8 +263,8 @@ func removeEntry(workDir string, entry config.Repo) error {
 	return config.SaveRepos(workDir, kept)
 }
 
-// listHeight ist die Zahl der Tabellenzeilen, die auf den Bildschirm passen.
-// Der Statusbereich unter der Tabelle ist je Schritt verschieden hoch.
+// listHeight is the number of table rows that fit on the screen. The status
+// area below the table has a different height in each step.
 func (v *removeView) listHeight() int {
 	l := newLayout(v.width, v.height)
 	footer, _ := v.footer(l)
@@ -291,7 +291,7 @@ func commits(n int) string {
 	return fmt.Sprintf("%d commits", n)
 }
 
-// Tastenleisten der Ansicht.
+// Key bars of the view.
 var (
 	keysRemBack   = []keyHint{{"Esc", "back"}}
 	keysRemRepos  = []keyHint{keysMove, {"Enter", "remove repo"}, {"Esc", "back"}}
@@ -320,8 +320,8 @@ func (v *removeView) View() string {
 		return l.render(title, body, keysRemBack)
 	}
 
-	// Die Auswahl bleibt in allen Schritten sichtbar, der Cursor steht auf dem
-	// gewählten Repo.
+	// The selection stays visible in all steps; the cursor is on the chosen
+	// repo.
 	rows := make([]tableRow, len(v.repos))
 	for i, r := range v.repos {
 		status := "checked out"
@@ -334,8 +334,8 @@ func (v *removeView) View() string {
 	return l.renderTable(title, tableSpec{[]string{"Repo", "Provider", "Status"}, rows, v.cursor, v.offset}, footer, keys)
 }
 
-// footer liefert den Statusbereich unter der Tabelle und die Tastenleiste des
-// aktuellen Schritts.
+// footer returns the status area below the table and the key bar of the current
+// step.
 func (v *removeView) footer(l layout) ([]string, []keyHint) {
 	if v.phase == remRepos {
 		footer := []string{l.text(mcDim, fmt.Sprintf("Choose a repo (%d in the repo list)", len(v.repos)))}
@@ -357,9 +357,9 @@ func (v *removeView) footer(l layout) ([]string, []keyHint) {
 	return v.resultFooter(l, footer, r)
 }
 
-// confirmFooter ergänzt die Nachfrage, bei ungesicherter Arbeit mit rot
-// hinterlegter Warnung und Auflistung. Passen nicht alle Branches in den
-// Statusbereich, werden sie gekürzt; die Nachfrage bleibt sichtbar.
+// confirmFooter adds the prompt, and for unsecured work a warning on a red
+// background and a list. If not all branches fit into the status area, the list
+// is shortened; the prompt stays visible.
 func (v *removeView) confirmFooter(l layout, footer []string, r removeRepo) ([]string, []keyHint) {
 	if v.checkErr != nil {
 		footer = append(footer, l.textLines(mcErr, "! Unsecured work cannot be checked: "+errText(v.checkErr))...)
@@ -401,8 +401,8 @@ func (v *removeView) confirmFooter(l layout, footer []string, r removeRepo) ([]s
 	return append(footer, ask...), keysRemAsk
 }
 
-// resultFooter ergänzt den Fehler beim Entfernen; ein Erfolg zeigt keine
-// Ergebnisansicht, sondern die Auswahl mit Meldung.
+// resultFooter adds the error from the removal; a success shows no result view,
+// but the selection with a message.
 func (v *removeView) resultFooter(l layout, footer []string, r removeRepo) ([]string, []keyHint) {
 	res := v.removed
 	switch {

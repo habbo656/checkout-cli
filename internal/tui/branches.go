@@ -15,44 +15,44 @@ import (
 	"checkout-cli/internal/git"
 )
 
-// branchPhase ist der Schritt der Ansicht „Branches pflegen“.
+// branchPhase is the step of the view "Manage branches".
 type branchPhase int
 
 const (
-	phaseRepos    branchPhase = iota // Repo aus der Repo-Liste wählen
-	phaseLoading                     // Branches des Repos werden geladen
-	phaseBranches                    // Branches ankreuzen
-	phaseConfirm                     // Nachfrage vor dem Löschen
-	phaseDeleting                    // Löschen läuft
-	phaseResult                      // Ergebnis pro Branch
+	phaseRepos    branchPhase = iota // choose a repo from the repo list
+	phaseLoading                     // the repo's branches are being loaded
+	phaseBranches                    // check branches
+	phaseConfirm                     // prompt before deleting
+	phaseDeleting                    // deleting is in progress
+	phaseResult                      // result per branch
 )
 
-// branchRepo ist ein ausgechecktes Repo der Repo-Liste.
+// branchRepo is a checked-out repo of the repo list.
 type branchRepo struct {
 	entry config.Repo
-	label string // Bezeichnung des Providers
+	label string // label of the provider
 
-	counted  bool  // die Branch-Anzahl ist geladen (oder gescheitert)
-	count    int   // lokale Branches ohne geschützte
-	countErr error // die Anzahl ließ sich nicht ermitteln
+	counted  bool  // the branch count is loaded (or failed)
+	count    int   // local branches without protected ones
+	countErr error // the count could not be determined
 }
 
-// branchItem ist ein lokaler Branch. protect nennt den Grund, warum er
-// gesperrt ist ("" = löschbar).
+// branchItem is a local branch. protect gives the reason why it is protected
+// ("" = can be deleted).
 type branchItem struct {
 	name    string
 	protect string
 	checked bool
 }
 
-// branchResult ist das Ergebnis des Löschens eines Branches.
+// branchResult is the result of deleting a branch.
 type branchResult struct {
 	name string
 	err  error
 }
 
-// branchesLoadedMsg trägt die Branches von Repo idx. detached ist gesetzt,
-// wenn das Repo auf keinem Branch steht.
+// branchesLoadedMsg carries the branches of repo idx. detached is set if the
+// repo is not on any branch.
 type branchesLoadedMsg struct {
 	idx      int
 	items    []branchItem
@@ -60,8 +60,8 @@ type branchesLoadedMsg struct {
 	err      error
 }
 
-// branchCountMsg trägt die Zahl der löschbaren Branches von Repo idx. refresh
-// ist gesetzt, wenn nur dieses Repo neu geladen wurde (nach dem Löschen).
+// branchCountMsg carries the number of deletable branches of repo idx. refresh
+// is set if only this repo was reloaded (after deleting).
 type branchCountMsg struct {
 	idx     int
 	count   int
@@ -69,11 +69,11 @@ type branchCountMsg struct {
 	refresh bool
 }
 
-// branchesDeletedMsg meldet das Ende des Löschens.
+// branchesDeletedMsg reports the end of deleting.
 type branchesDeletedMsg struct{ results []branchResult }
 
-// branchesView ist die Ansicht „Branches pflegen“: Repo wählen, gemergte
-// lokale Branches ankreuzen und mit `git branch -d` löschen.
+// branchesView is the view "Manage branches": choose a repo, check merged local
+// branches and delete them with `git branch -d`.
 type branchesView struct {
 	id  viewID
 	cfg *config.Config
@@ -82,19 +82,19 @@ type branchesView struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	blocked error // LoadRepos ist gescheitert: nur Esc
+	blocked error // LoadRepos failed: only Esc
 	repos   []branchRepo
 	phase   branchPhase
-	repo    int // gewähltes Repo (Index in repos)
+	repo    int // chosen repo (index in repos)
 
-	items    []branchItem   // Branches des gewählten Repos
-	detached bool           // das Repo steht auf keinem Branch
-	loadErr  error          // Branches ließen sich nicht laden
-	results  []branchResult // Ergebnis des Löschens
+	items    []branchItem   // branches of the chosen repo
+	detached bool           // the repo is not on any branch
+	loadErr  error          // the branches could not be loaded
+	results  []branchResult // result of deleting
 
 	cursor     int
 	offset     int
-	repoCursor int // gemerkter Cursor der Repo-Auswahl
+	repoCursor int // remembered cursor of the repo selection
 
 	width, height int
 }
@@ -112,7 +112,7 @@ func newBranchesView(cfg *config.Config, id viewID) *branchesView {
 		labels[p.Name] = p.Label(i + 1)
 	}
 	for _, r := range repos {
-		// Ohne eigenes .git würde git ein Repo weiter oben finden.
+		// Without its own .git, git would find a repo further up.
 		if _, err := os.Stat(filepath.Join(cfg.WorkDir, r.Dir, ".git")); err != nil {
 			continue
 		}
@@ -125,11 +125,11 @@ func newBranchesView(cfg *config.Config, id viewID) *branchesView {
 	return v
 }
 
-// Init lädt die Branch-Anzahlen der Repos nacheinander im Hintergrund.
+// Init loads the repos' branch counts one after the other in the background.
 func (v *branchesView) Init() tea.Cmd { return v.countCmd(0, false) }
 
-// countCmd lädt die Branch-Anzahl von Repo idx; nil, wenn es keines mehr gibt.
-// Mit refresh stößt das Ergebnis kein weiteres Repo an.
+// countCmd loads the branch count of repo idx; nil if there is no such repo any
+// more. With refresh, the result does not trigger another repo.
 func (v *branchesView) countCmd(idx int, refresh bool) tea.Cmd {
 	if v.blocked != nil || idx >= len(v.repos) {
 		return nil
@@ -147,8 +147,8 @@ func (v *branchesView) countCmd(idx int, refresh bool) tea.Cmd {
 	})
 }
 
-// Close bricht laufende Arbeit ab. Das Menü ruft es beim Verlassen der Ansicht
-// und vor dem Beenden auf.
+// Close stops work in progress. The menu calls it when the view is left and
+// before quitting.
 func (v *branchesView) Close() { v.cancel() }
 
 func (v *branchesView) leave() (tea.Model, tea.Cmd) { return v, backCmd(v.id) }
@@ -170,7 +170,7 @@ func (v *branchesView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return v, v.countCmd(msg.idx+1, false)
 	case branchesLoadedMsg:
-		// Ergebnis eines Repos, das der Nutzer inzwischen verlassen hat.
+		// Result of a repo the user has left in the meantime.
 		if v.phase != phaseLoading || msg.idx != v.repo {
 			return v, nil
 		}
@@ -180,7 +180,7 @@ func (v *branchesView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		v.results = msg.results
 		v.phase = phaseResult
 		v.cursor, v.offset = 0, 0
-		// Nur das Repo, in dem gelöscht wurde, bekommt eine neue Anzahl.
+		// Only the repo in which branches were deleted gets a new count.
 		return v, v.countCmd(v.repo, true)
 	case tea.KeyMsg:
 		return v.key(msg.String())
@@ -222,7 +222,7 @@ func (v *branchesView) key(s string) (tea.Model, tea.Cmd) {
 	return v, nil
 }
 
-// move bewegt den Cursor in einer Liste mit n Zeilen.
+// move moves the cursor in a list with n rows.
 func (v *branchesView) move(s string, n int) {
 	switch s {
 	case "up", "k":
@@ -237,7 +237,7 @@ func (v *branchesView) move(s string, n int) {
 	v.scroll()
 }
 
-// toRepos kehrt zur Repo-Auswahl zurück.
+// toRepos returns to the repo selection.
 func (v *branchesView) toRepos() {
 	v.phase = phaseRepos
 	v.items, v.results, v.loadErr = nil, nil, nil
@@ -282,7 +282,7 @@ func (v *branchesView) keyBranches(s string) (tea.Model, tea.Cmd) {
 	return v, nil
 }
 
-// checked ist die Zahl der angekreuzten Branches.
+// checked is the number of checked branches.
 func (v *branchesView) checked() int {
 	n := 0
 	for _, it := range v.items {
@@ -293,8 +293,8 @@ func (v *branchesView) checked() int {
 	return n
 }
 
-// deleteChecked löscht die angekreuzten Branches nacheinander mit
-// `git branch -d`; ein Fehler stoppt die übrigen nicht.
+// deleteChecked deletes the checked branches one after the other with `git
+// branch -d`; an error does not stop the others.
 func (v *branchesView) deleteChecked() tea.Cmd {
 	v.phase = phaseDeleting
 	var names []string
@@ -313,9 +313,9 @@ func (v *branchesView) deleteChecked() tea.Cmd {
 	})
 }
 
-// loadBranches liest die Branches von path und markiert den aktuellen und den
-// Default-Branch als gesperrt. Lässt sich der Default-Branch nicht ermitteln,
-// ist das ein Fehler: Ohne ihn wäre dessen Schutz nicht möglich.
+// loadBranches reads the branches of path and marks the current branch and the
+// default branch as protected. If the default branch cannot be determined, that
+// is an error: without it, it could not be protected.
 func loadBranches(ctx context.Context, g *git.Runner, idx int, path string) branchesLoadedMsg {
 	msg := branchesLoadedMsg{idx: idx}
 	names, err := g.Branches(ctx, path)
@@ -350,7 +350,7 @@ func loadBranches(ctx context.Context, g *git.Runner, idx int, path string) bran
 	return msg
 }
 
-// countText ist die Anzeige der Branch-Anzahl in der Repo-Auswahl.
+// countText is how the branch count is shown in the repo selection.
 func (r branchRepo) countText() string {
 	switch {
 	case !r.counted:
@@ -361,14 +361,14 @@ func (r branchRepo) countText() string {
 	return strconv.Itoa(r.count)
 }
 
-// Zeilen unter der Tabelle in den Phasen (siehe View).
+// Lines below the table in the phases (see View).
 const (
-	reposFooter    = 1 // „Repo wählen …“
-	branchesFooter = 4 // Repo, Zähler, Nachfrage, Hinweis
-	resultFooter   = 2 // Repo, Zusammenfassung
+	reposFooter    = 1 // "Choose a repo …"
+	branchesFooter = 4 // repo, counter, prompt, note
+	resultFooter   = 2 // repo, summary
 )
 
-// listHeight ist die Zahl der Tabellenzeilen, die auf den Bildschirm passen.
+// listHeight is the number of table rows that fit on the screen.
 func (v *branchesView) listHeight() int {
 	footer := branchesFooter
 	switch v.phase {
@@ -436,7 +436,7 @@ func (v *branchesView) View() string {
 		return v.resultView(l, title)
 	}
 
-	// Branches ankreuzen, Nachfrage und Löschen (die Liste bleibt sichtbar).
+	// Check branches, prompt and deleting (the list stays visible).
 	r := v.repos[v.repo]
 	repoLine := l.text(mcDim, safeText(r.label)+" "+safeText(r.entry.Path))
 	if v.loadErr != nil {
@@ -475,7 +475,7 @@ func (v *branchesView) View() string {
 	return l.renderTable(title, tableSpec{[]string{"Select", "Branch", "Note"}, rows, v.cursor, v.offset}, footer, keys)
 }
 
-// resultView zeigt das Ergebnis pro Branch.
+// resultView shows the result per branch.
 func (v *branchesView) resultView(l layout, title string) string {
 	r := v.repos[v.repo]
 	var deleted, notMerged, failed int

@@ -17,38 +17,39 @@ import (
 	"checkout-cli/internal/provider"
 )
 
-// repoItem ist eine Zeile der Liste: ein Repo der Provider und/oder ein
-// gespeicherter Eintrag.
+// repoItem is a row of the list: a repo from the providers and/or a saved
+// entry.
 type repoItem struct {
-	// entry ist der Eintrag, der beim Speichern geschrieben wird.
+	// entry is the entry that is written when saving.
 	entry config.Repo
-	// Kennzeichen des Repos beim Provider.
+	// The repo's flags at the provider.
 	archived, fork, empty bool
-	// missing: gespeicherter Eintrag, der bei seinem Provider nicht (mehr) gefunden wurde.
+	// missing: a missing entry, that is, a saved entry that its provider no
+	// longer offers.
 	missing bool
 	checked bool
-	// label ist die Anzeige-Bezeichnung des Providers (Info.Label).
+	// label is the display label of the provider (Info.Label).
 	label string
-	// hay ist der kleingeschriebene Suchtext (Provider, Pfad, Name).
+	// hay is the search text in lower case (provider, path, name).
 	hay string
 }
 
-// repoKey identifiziert ein Repo bei einem Provider, itemKey einen Eintrag der
-// Liste (ein Repo kann mit verschiedenen dir mehrfach gespeichert sein).
+// repoKey identifies a repo at a provider, itemKey an entry of the list (a repo
+// can be saved more than once with different dirs).
 func repoKey(e config.Repo) string { return e.Provider + "\x00" + e.Path }
 func itemKey(e config.Repo) string { return repoKey(e) + "\x00" + e.Dir }
 
-// renameState ist die laufende Rückfrage nach einem anderen Verzeichnisnamen
-// für Item idx; reason ist der Grund der letzten Ablehnung.
+// renameState is the current prompt for another directory name for item idx;
+// reason is the reason for the last rejection.
 type renameState struct {
 	idx           int
 	input, reason string
 }
 
-// loadedMsg trägt das Ergebnis des Ladens aller Provider.
+// loadedMsg carries the result of loading all providers.
 type loadedMsg struct{ results []provider.Result }
 
-// repoListView ist die Ansicht „Repo-Liste pflegen“.
+// repoListView is the view "Manage repo list".
 type repoListView struct {
 	id  viewID
 	cfg *config.Config
@@ -58,21 +59,21 @@ type repoListView struct {
 	cancel    context.CancelFunc
 	ctx       context.Context
 
-	saved     []config.Repo // beim Öffnen gespeicherte Liste
-	blocked   error         // LoadRepos ist gescheitert: nur Esc
+	saved     []config.Repo // list as saved when the view was opened
+	blocked   error         // LoadRepos failed: only Esc
 	loading   bool
-	provErrs  []error // Ladefehler je Provider
+	provErrs  []error // loading errors per provider
 	items     []repoItem
-	baseline  map[string]bool // gespeicherte Auswahl, für „geändert“
-	vis       []int           // Indizes der sichtbaren Items
-	cursor    int             // Position in vis
-	offset    int             // erste angezeigte Position in vis
+	baseline  map[string]bool // saved selection, for "unsaved changes"
+	vis       []int           // indices of the visible items
+	cursor    int             // position in vis
+	offset    int             // first position shown in vis
 	showArch  bool
 	showFork  bool
 	filter    string
 	searching bool
-	confirm   bool         // Rückfrage beim Verlassen
-	rename    *renameState // Rückfrage nach anderem Verzeichnisnamen
+	confirm   bool         // prompt when leaving
+	rename    *renameState // prompt for another directory name
 	msg       string
 	msgErr    bool
 
@@ -100,8 +101,8 @@ func (v *repoListView) Init() tea.Cmd {
 	})
 }
 
-// Close bricht laufende Ladevorgänge ab. Das Menü ruft es beim Verlassen der
-// Ansicht und vor dem Beenden auf.
+// Close cancels loading in progress. The menu calls it when the view is left
+// and before quitting.
 func (v *repoListView) Close() { v.cancel() }
 
 func (v *repoListView) leave() (tea.Model, tea.Cmd) { return v, backCmd(v.id) }
@@ -119,9 +120,8 @@ func (v *repoListView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return v, nil
 }
 
-// merge baut die Liste aus den Ladeergebnissen und den gespeicherten Einträgen.
-// Mehrere gespeicherte Einträge zum selben Repo (verschiedene dir) bleiben
-// getrennte Zeilen.
+// merge builds the list from the loading results and the saved entries. Several
+// saved entries for the same repo (different dirs) stay separate rows.
 func (v *repoListView) merge(results []provider.Result) {
 	v.loading = false
 	savedBy := map[string][]config.Repo{}
@@ -153,7 +153,7 @@ func (v *repoListView) merge(results []provider.Result) {
 				continue
 			}
 			for _, s := range savedBy[key] {
-				// Gewählter dir bleibt; frische URLs nur, wenn sie speicherbar sind.
+				// The chosen dir stays; fresh URLs only if they can be saved.
 				e := s
 				if config.CheckSSHURL(fresh.SSHURL) == "" {
 					e.SSHURL = fresh.SSHURL
@@ -167,7 +167,8 @@ func (v *repoListView) merge(results []provider.Result) {
 	}
 	for _, s := range v.saved {
 		if !seen[repoKey(s)] {
-			// Fiel der Provider aus, ist unbekannt, ob das Repo noch existiert.
+			// If the provider failed, it is unknown whether the repo still
+			// exists.
 			v.items = append(v.items, repoItem{entry: s, checked: true, missing: !failed[s.Provider]})
 		}
 	}
@@ -224,8 +225,8 @@ func (v *repoListView) visible(it repoItem) bool {
 	return v.filter == "" || strings.Contains(it.hay, strings.ToLower(v.filter))
 }
 
-// refresh berechnet die sichtbaren Zeilen neu. keep ist der Index des Items,
-// auf dem der Cursor bleiben soll (-1: Position beibehalten).
+// refresh recalculates the visible rows. keep is the index of the item the
+// cursor should stay on (-1: keep the position).
 func (v *repoListView) refresh(keep int) {
 	v.vis = v.vis[:0]
 	for i, it := range v.items {
@@ -256,11 +257,11 @@ func (v *repoListView) current() int {
 	return -1
 }
 
-// Zeilen des Statusbereichs unter der Tabelle ohne Provider-Fehler: Zähler,
-// Suche/Filter bzw. Namensrückfrage, Meldung bzw. Nachfrage.
+// Lines of the status area below the table without provider errors: counters,
+// search/filter or name prompt, message or prompt.
 const repoStatusLines = 3
 
-// errLines liefert die Fehlerzeilen der Provider, auf die Breite umbrochen.
+// errLines returns the providers' error lines, wrapped to the width.
 func (v *repoListView) errLines(l layout) []string {
 	var out []string
 	for _, e := range v.provErrs {
@@ -269,7 +270,7 @@ func (v *repoListView) errLines(l layout) []string {
 	return out
 }
 
-// listHeight ist die Zahl der Tabellenzeilen, die auf den Bildschirm passen.
+// listHeight is the number of table rows that fit on the screen.
 func (v *repoListView) listHeight() int {
 	l := newLayout(v.width, v.height)
 	return l.tableRows(repoStatusLines + len(v.errLines(l)))
@@ -329,8 +330,8 @@ func (v *repoListView) keySearch(k tea.KeyMsg) {
 	}
 }
 
-// editInput wendet eine Taste (Zeichen, Leertaste, Backspace) auf einen
-// Eingabetext an und meldet, ob sich der Text geändert hat.
+// editInput applies a key (character, space, backspace) to an input text and
+// reports whether the text has changed.
 func editInput(s string, k tea.KeyMsg) (string, bool) {
 	switch k.Type {
 	case tea.KeyBackspace:
@@ -401,9 +402,9 @@ func (v *repoListView) keyConfirm(s string) (tea.Model, tea.Cmd) {
 	return v, nil
 }
 
-// dirProblem liefert den Grund, warum Item i den Verzeichnisnamen dir nicht
-// bekommen kann, sonst "": Ein anderer angehakter Eintrag nutzt ihn schon, oder
-// der Ordner existiert im Startordner und ist kein Klon dieses Repos.
+// dirProblem returns the reason why item i cannot get the directory name dir,
+// otherwise "": another checked entry already uses it, or the directory exists
+// in the start directory and is not a clone of this repo.
 func (v *repoListView) dirProblem(i int, dir string) string {
 	for j, o := range v.items {
 		if j != i && o.checked && strings.EqualFold(o.entry.Dir, dir) {
@@ -416,8 +417,9 @@ func (v *repoListView) dirProblem(i int, dir string) string {
 	return ""
 }
 
-// foreignDir meldet, ob <Startordner>/<dir> existiert und kein Klon des Repos e
-// ist (kein eigenes Git-Repo oder origin passt zu keiner der Klon-URLs).
+// foreignDir reports whether <start directory>/<dir> exists and is not a clone
+// of the repo e (not a git repo of its own, or origin matches neither of the
+// clone URLs).
 func (v *repoListView) foreignDir(e config.Repo, dir string) bool {
 	path := filepath.Join(v.cfg.WorkDir, dir)
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
@@ -426,8 +428,7 @@ func (v *repoListView) foreignDir(e config.Repo, dir string) bool {
 	return cloneProblem(context.Background(), v.git, path, e) != ""
 }
 
-// sameRemote vergleicht zwei Klon-URLs ohne Beachtung von Groß-/Kleinschreibung,
-// abschließendem „/“ und „.git“.
+// sameRemote compares two clone URLs, ignoring case, a trailing "/" and ".git".
 func sameRemote(a, b string) bool {
 	norm := func(u string) string {
 		return strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(u), "/"), ".git")
@@ -435,8 +436,8 @@ func sameRemote(a, b string) bool {
 	return strings.EqualFold(norm(a), norm(b))
 }
 
-// tryCheck hakt Item i an. Gelingt das nicht, liefert es den Grund; collision
-// ist gesetzt, wenn ein anderer Verzeichnisname helfen würde.
+// tryCheck checks item i. If that fails, it returns the reason; collision is
+// set if another directory name would help.
 func (v *repoListView) tryCheck(i int) (reason string, collision bool) {
 	e := v.items[i].entry
 	if config.ValidateRepos([]config.Repo{e}) != nil {
@@ -463,8 +464,8 @@ func (v *repoListView) toggle(i int) {
 	}
 }
 
-// checkVisible hakt alle sichtbaren (gefilterten) Einträge an oder ab.
-// Einträge mit Namenskollision werden dabei nicht angehakt (keine Rückfrage).
+// checkVisible checks or unchecks all visible (filtered) entries. Entries with
+// a name collision are not checked (no prompt).
 func (v *repoListView) checkVisible(on bool) {
 	refused := 0
 	for _, i := range v.vis {
@@ -482,9 +483,9 @@ func (v *repoListView) checkVisible(on bool) {
 	}
 }
 
-// keyRename bearbeitet die Eingabe eines anderen Verzeichnisnamens. Enter
-// prüft den Namen erneut; erst ein brauchbarer Name hakt das Repo an und wird
-// als dir gespeichert. Esc bricht ab, das Repo bleibt abgehakt.
+// keyRename handles the input of another directory name. Enter checks the name
+// again; only a usable name checks the repo and is saved as dir. Esc cancels,
+// and the repo stays unchecked.
 func (v *repoListView) keyRename(k tea.KeyMsg) {
 	r := v.rename
 	switch k.Type {
@@ -509,11 +510,11 @@ func (v *repoListView) keyRename(k tea.KeyMsg) {
 	}
 }
 
-// save schreibt die angehakten Einträge (sortiert nach Provider, Pfad) und
-// meldet, ob es geklappt hat.
+// save writes the checked entries (sorted by provider, path) and reports
+// whether that worked.
 func (v *repoListView) save() bool {
 	var entries []config.Repo
-	for _, it := range v.items { // v.items ist schon nach Provider, Pfad sortiert
+	for _, it := range v.items { // v.items is already sorted by provider, path
 		if it.checked {
 			entries = append(entries, it.entry)
 		}
@@ -527,8 +528,8 @@ func (v *repoListView) save() bool {
 	return true
 }
 
-// Tastenleisten der Ansicht. Die Liste braucht mehr Tasten, als bei 80 Spalten
-// Platz haben; A und F stehen deshalb im Statusbereich.
+// Key bars of the view. The list needs more keys than fit into 80 columns; A
+// and F are therefore in the status area.
 var (
 	keysRepoBack   = []keyHint{{"Esc", "back"}}
 	keysRepoLoad   = []keyHint{{"Esc", "abort and go back"}}
@@ -615,7 +616,7 @@ func (v *repoListView) View() string {
 	case v.confirm:
 		footer[2] = l.text(mcWarn, "? Unsaved changes: save or discard?")
 		keys = keysRepoLeave
-	case v.rename != nil: // die Zeile zeigt schon den Ablehnungsgrund
+	case v.rename != nil: // the line already shows the reason for the rejection
 	case v.msg != "" && v.msgErr:
 		footer[2] = l.text(mcErr, v.msg)
 	case v.msg != "":

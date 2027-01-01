@@ -1,4 +1,4 @@
-// Package tui enthält die interaktive Terminal-Oberfläche.
+// Package tui contains the interactive terminal interface.
 package tui
 
 import (
@@ -10,13 +10,13 @@ import (
 	"checkout-cli/internal/config"
 )
 
-// waiter ist die optionale Schnittstelle einer Ansicht, deren begonnene Arbeit
-// nach Close noch sauber enden muss. Wait liefert Hinweise für den Nutzer.
+// waiter is the optional interface of a view whose work that has begun must
+// still end cleanly after Close. Wait returns notes for the user.
 type waiter interface{ Wait() []string }
 
-// Run startet die TUI und blockiert, bis sie beendet wird. Beendet der Nutzer
-// das Programm bei laufender Arbeit (Ctrl+C), wartet Run, bis begonnene
-// Schritte beendet sind: Sonst blieben z. B. gestashte Änderungen liegen.
+// Run starts the TUI and blocks until it ends. If the user quits the program
+// while work is in progress (Ctrl+C), Run waits until steps that have begun are
+// finished: otherwise stashed changes, for example, would be left behind.
 func Run(cfg *config.Config) error {
 	m, err := tea.NewProgram(newModel(cfg), tea.WithAltScreen()).Run()
 	if last, ok := m.(model); ok {

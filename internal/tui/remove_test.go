@@ -15,7 +15,7 @@ import (
 	"checkout-cli/internal/config"
 )
 
-// openRemove öffnet die Ansicht „Repository entfernen“ über das echte Menü.
+// openRemove opens the view "Remove repository" through the real menu.
 func (f *checkoutFixture) openRemove(t *testing.T) tea.Model {
 	t.Helper()
 	orig := menuItems
@@ -29,14 +29,14 @@ func (f *checkoutFixture) openRemove(t *testing.T) tea.Model {
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
 	m, quit := send(t, m, runes("1"))
 	if quit || !inSubview(m) {
-		t.Fatal("Ansicht erwartet")
+		t.Fatal("expected a view")
 	}
 	return m
 }
 
 func remv(m tea.Model) *removeView { return m.(model).active.(*removeView) }
 
-// listDirs liefert die Verzeichnisnamen der gespeicherten Repo-Liste.
+// listDirs returns the directory names of the saved repo list.
 func listDirs(t *testing.T, workDir string) string {
 	t.Helper()
 	repos, err := config.LoadRepos(workDir)
@@ -64,37 +64,37 @@ func TestRemoveCleanRepo(t *testing.T) {
 
 	m := f.openRemove(t)
 	if !strings.Contains(flat(m.View()), "Choose a repo (2 in the repo list)") || !strings.Contains(m.View(), "grp/a") {
-		t.Fatalf("Repo-Auswahl erwartet:\n%s", m.View())
+		t.Fatalf("expected the repo selection:\n%s", m.View())
 	}
 	m, _ = send(t, m, keyEnter)
 	view := flat(m.View())
 	if remv(m).phase != remConfirm || !strings.Contains(view, "? Delete directory a and remove grp/a from the repo list?") || strings.Contains(view, "Warning") {
-		t.Fatalf("Nachfrage ohne Warnung erwartet:\n%s", view)
+		t.Fatalf("expected the prompt without a warning:\n%s", view)
 	}
-	// Enter bestätigt nicht, nur „1“.
+	// Enter does not confirm, only "1".
 	m, _ = send(t, m, keyEnter)
 	if remv(m).phase != remConfirm || !exists(clone) {
-		t.Fatal("Enter darf nichts entfernen")
+		t.Fatal("Enter must not remove anything")
 	}
 	m, _ = send(t, m, runes("1"))
 
 	if exists(clone) || !exists(filepath.Join(f.cfg.WorkDir, "b")) {
-		t.Error("nur der Ordner a soll gelöscht sein")
+		t.Error("only the directory a should be deleted")
 	}
 	if got := listDirs(t, f.cfg.WorkDir); got != "b" {
-		t.Errorf("Repo-Liste = %q, erwartet \"b\"", got)
+		t.Errorf("repo list = %q, want \"b\"", got)
 	}
-	// Direkt zurück in der Auswahl: der Eintrag ist weg, die Meldung steht da.
+	// Straight back in the selection: the entry is gone, the message is there.
 	if remv(m).phase != remRepos || len(remv(m).repos) != 1 || !strings.Contains(m.View(), "grp/b") || strings.Contains(m.View(), "grp/a │") {
-		t.Errorf("Auswahl ohne a erwartet:\n%s", m.View())
+		t.Errorf("expected the selection without a:\n%s", m.View())
 	}
 	if !strings.Contains(flat(m.View()), "grp/a removed") || !strings.Contains(flat(m.View()), "Choose a repo (1 in the repo list)") {
-		t.Errorf("Erfolgsmeldung erwartet:\n%s", m.View())
+		t.Errorf("expected the success message:\n%s", m.View())
 	}
-	// Die Meldung verschwindet mit der nächsten Taste.
+	// The message disappears with the next key press.
 	m, _ = send(t, m, keyDown)
 	if strings.Contains(m.View(), "removed") {
-		t.Errorf("Meldung soll verschwinden:\n%s", m.View())
+		t.Errorf("the message should disappear:\n%s", m.View())
 	}
 }
 
@@ -102,7 +102,8 @@ func TestRemoveWarnsAboutUnsecuredWork(t *testing.T) {
 	f := newCheckoutFixture(t)
 	f.remote(t, "r")
 	clone := f.clone(t, "r")
-	// Commit vor dem Upstream auf main, Branch ohne Upstream, untracked File.
+	// Commit ahead of the upstream on main, branch without an upstream,
+	// untracked file.
 	writeTestFile(t, clone, "m.txt", "m\n")
 	gitIn(t, clone, "add", ".")
 	gitIn(t, clone, "commit", "-m", "m")
@@ -110,7 +111,7 @@ func TestRemoveWarnsAboutUnsecuredWork(t *testing.T) {
 	writeTestFile(t, clone, "x.txt", "x\n")
 	gitIn(t, clone, "add", ".")
 	gitIn(t, clone, "commit", "-m", "x")
-	writeTestFile(t, clone, "neu.txt", "neu\n")
+	writeTestFile(t, clone, "new.txt", "new\n")
 
 	m, _ := send(t, f.openRemove(t), keyEnter)
 	view := flat(m.View())
@@ -122,62 +123,62 @@ func TestRemoveWarnsAboutUnsecuredWork(t *testing.T) {
 		"1 Remove 2 Cancel",
 	} {
 		if !strings.Contains(view, want) {
-			t.Errorf("Nachfrage enthält %q nicht:\n%s", want, view)
+			t.Errorf("prompt does not contain %q:\n%s", want, view)
 		}
 	}
 
-	// Abbrechen löscht nichts, die Auswahl bleibt.
+	// Cancel deletes nothing, the selection stays.
 	m, _ = send(t, m, runes("2"))
 	if remv(m).phase != remRepos || !exists(clone) || listDirs(t, f.cfg.WorkDir) != "r" {
-		t.Fatal("Abbrechen darf nichts entfernen")
+		t.Fatal("Cancel must not remove anything")
 	}
-	// Esc in der Nachfrage ebenso.
+	// Esc in the prompt does the same.
 	m, _ = send(t, m, keyEnter)
 	m, _ = send(t, m, keyEsc)
 	if remv(m).phase != remRepos || !exists(clone) {
-		t.Fatal("Esc darf nichts entfernen")
+		t.Fatal("Esc must not remove anything")
 	}
-	// Nach Bestätigung wird trotz Warnung entfernt.
+	// After confirmation the repo is removed despite the warning.
 	m, _ = send(t, m, keyEnter)
 	m, _ = send(t, m, runes("1"))
 	if remv(m).phase != remRepos || exists(clone) || listDirs(t, f.cfg.WorkDir) != "" {
-		t.Error("Ordner und Eintrag sollen entfernt sein")
+		t.Error("directory and entry should be removed")
 	}
 }
 
 func TestRemoveMissingFolderRemovesOnlyEntry(t *testing.T) {
 	f := newCheckoutFixture(t)
-	f.remote(t, "fehlt")
-	f.remote(t, "da")
-	f.clone(t, "da")
+	f.remote(t, "missing")
+	f.remote(t, "present")
+	f.clone(t, "present")
 
 	m := f.openRemove(t)
-	if !strings.Contains(m.View(), "grp/da") || !strings.Contains(flat(m.View()), "grp/fehlt p not checked out") {
-		t.Fatalf("Markierung erwartet:\n%s", m.View())
+	if !strings.Contains(m.View(), "grp/present") || !strings.Contains(flat(m.View()), "grp/missing p not checked out") {
+		t.Fatalf("expected the mark:\n%s", m.View())
 	}
-	m, _ = send(t, m, keyEnter) // der erste Eintrag ist „fehlt“
-	if remv(m).repos[remv(m).repo].entry.Dir != "fehlt" {
-		t.Fatalf("erster Eintrag sollte fehlt sein: %+v", remv(m).repos)
+	m, _ = send(t, m, keyEnter) // the first entry is "missing"
+	if remv(m).repos[remv(m).repo].entry.Dir != "missing" {
+		t.Fatalf("the first entry should be missing: %+v", remv(m).repos)
 	}
 	view := flat(m.View())
-	if remv(m).phase != remConfirm || !strings.Contains(view, "does not exist") || !strings.Contains(view, "? Remove entry grp/fehlt from the repo list?") {
-		t.Fatalf("Nachfrage für fehlenden Ordner erwartet:\n%s", view)
+	if remv(m).phase != remConfirm || !strings.Contains(view, "does not exist") || !strings.Contains(view, "? Remove entry grp/missing from the repo list?") {
+		t.Fatalf("expected the prompt for a missing directory:\n%s", view)
 	}
 	m, _ = send(t, m, runes("1"))
-	if got := listDirs(t, f.cfg.WorkDir); got != "da" {
-		t.Errorf("Repo-Liste = %q, erwartet \"da\"", got)
+	if got := listDirs(t, f.cfg.WorkDir); got != "present" {
+		t.Errorf("repo list = %q, want \"present\"", got)
 	}
-	if !exists(filepath.Join(f.cfg.WorkDir, "da")) {
-		t.Error("anderer Ordner darf nicht berührt werden")
+	if !exists(filepath.Join(f.cfg.WorkDir, "present")) {
+		t.Error("the other directory must not be touched")
 	}
-	if remv(m).phase != remRepos || !strings.Contains(flat(m.View()), "grp/fehlt removed") {
-		t.Errorf("Auswahl mit Erfolgsmeldung erwartet:\n%s", m.View())
+	if remv(m).phase != remRepos || !strings.Contains(flat(m.View()), "grp/missing removed") {
+		t.Errorf("expected the selection with a success message:\n%s", m.View())
 	}
 }
 
 func TestRemoveDeleteErrorKeepsEntry(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
-		t.Skip("Schreibschutz greift hier nicht")
+		t.Skip("write protection has no effect here")
 	}
 	f := newCheckoutFixture(t)
 	f.remote(t, "r")
@@ -185,9 +186,9 @@ func TestRemoveDeleteErrorKeepsEntry(t *testing.T) {
 
 	m, _ := send(t, f.openRemove(t), keyEnter)
 	if remv(m).phase != remConfirm {
-		t.Fatalf("Nachfrage erwartet:\n%s", m.View())
+		t.Fatalf("expected the prompt:\n%s", m.View())
 	}
-	// Der Ordner wird schreibgeschützt: Löschen scheitert.
+	// The directory is made read-only: deleting it fails.
 	if err := os.Chmod(clone, 0o500); err != nil {
 		t.Fatal(err)
 	}
@@ -195,28 +196,28 @@ func TestRemoveDeleteErrorKeepsEntry(t *testing.T) {
 	m, _ = send(t, m, runes("1"))
 
 	if !strings.Contains(flat(m.View()), "! The directory could not be deleted:") || !strings.Contains(flat(m.View()), "The entry stays in the repo list.") {
-		t.Errorf("Fehlermeldung erwartet:\n%s", m.View())
+		t.Errorf("expected the error message:\n%s", m.View())
 	}
 	if got := listDirs(t, f.cfg.WorkDir); got != "r" {
-		t.Errorf("Repo-Liste = %q; der Eintrag muss bleiben", got)
+		t.Errorf("repo list = %q; the entry must be kept", got)
 	}
-	// Der Eintrag bleibt auch in der Auswahl.
+	// The entry also stays in the selection.
 	m, _ = send(t, m, keyEsc)
 	if len(remv(m).repos) != 1 {
-		t.Errorf("Eintrag muss in der Auswahl bleiben: %+v", remv(m).repos)
+		t.Errorf("the entry must stay in the selection: %+v", remv(m).repos)
 	}
 }
 
 func TestRemoveSaveErrorShowsResult(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
-		t.Skip("Schreibschutz greift hier nicht")
+		t.Skip("write protection has no effect here")
 	}
 	f := newCheckoutFixture(t)
 	f.remote(t, "r")
 	clone := f.clone(t, "r")
 
 	m, _ := send(t, f.openRemove(t), keyEnter)
-	// Die Config-Datei lässt sich nicht mehr schreiben.
+	// The config file can no longer be written.
 	dir := filepath.Dir(filepath.Join(f.cfg.WorkDir, config.LocalFile))
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
@@ -225,15 +226,15 @@ func TestRemoveSaveErrorShowsResult(t *testing.T) {
 	m, _ = send(t, m, runes("1"))
 
 	if remv(m).phase != remResult || exists(clone) || !strings.Contains(flat(m.View()), "! The entry could not be removed from the repo list:") {
-		t.Errorf("Ergebnis mit Fehler erwartet:\n%s", m.View())
+		t.Errorf("expected the result with an error:\n%s", m.View())
 	}
 	if m, _ = send(t, m, keyEsc); remv(m).phase != remRepos || len(remv(m).repos) != 1 || strings.Contains(m.View(), "grp/r removed") {
-		t.Errorf("Eintrag bleibt in der Auswahl, keine Erfolgsmeldung:\n%s", m.View())
+		t.Errorf("the entry stays in the selection, no success message:\n%s", m.View())
 	}
 }
 
-// Nach dem Entfernen steht der Cursor auf dem Nachbarn, am Ende auf dem
-// letzten Eintrag; die letzte Entfernung hinterlässt eine leere Liste mit Meldung.
+// After the removal the cursor is on the neighbour, at the end on the last
+// entry; the last removal leaves an empty list with a message.
 func TestRemoveCursorAfterRemoval(t *testing.T) {
 	f := newCheckoutFixture(t)
 	for _, n := range []string{"a", "b", "c"} {
@@ -250,24 +251,24 @@ func TestRemoveCursorAfterRemoval(t *testing.T) {
 	m, _ = send(t, m, keyDown) // b
 	remove()
 	if v := remv(m); v.phase != remRepos || v.cursor != 1 || v.repos[v.cursor].entry.Dir != "c" {
-		t.Fatalf("Cursor soll auf c stehen: %+v", v.cursor)
+		t.Fatalf("the cursor should be on c: %+v", v.cursor)
 	}
-	remove() // c, der letzte Eintrag: Cursor rückt auf a
+	remove() // c, the last entry: the cursor moves up to a
 	if v := remv(m); v.cursor != 0 || v.repos[v.cursor].entry.Dir != "a" {
-		t.Fatalf("Cursor soll auf a stehen: %+v", v.cursor)
+		t.Fatalf("the cursor should be on a: %+v", v.cursor)
 	}
 	remove()
 	v := remv(m)
 	if v.phase != remRepos || v.cursor != 0 || len(v.repos) != 0 || listDirs(t, f.cfg.WorkDir) != "" {
-		t.Fatalf("leere Liste erwartet: %+v", v.repos)
+		t.Fatalf("expected an empty list: %+v", v.repos)
 	}
 	view := flat(m.View())
 	if !strings.Contains(view, "The repo list is empty.") || !strings.Contains(view, "grp/a removed") {
-		t.Errorf("leere Liste mit Meldung erwartet:\n%s", view)
+		t.Errorf("expected an empty list with a message:\n%s", view)
 	}
 	checkSize(t, m.View(), 100, 30)
 	if m, _ = send(t, m, keyEnter); !inSubview(m) || strings.Contains(m.View(), "removed") {
-		t.Error("Meldung soll verschwinden, Enter darf nichts öffnen")
+		t.Error("the message should disappear, Enter must not open anything")
 	}
 }
 
@@ -278,22 +279,22 @@ func TestRemoveFolderWithoutGitIsNotDeleted(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, dir, "wichtig.txt", "daten\n")
+	writeTestFile(t, dir, "important.txt", "data\n")
 
 	m, _ := send(t, f.openRemove(t), keyEnter)
 	view := flat(m.View())
 	for _, want := range []string{"! Unsecured work cannot be checked: the directory is not a git repo", "The repo will not be removed."} {
 		if !strings.Contains(view, want) {
-			t.Errorf("View enthält %q nicht:\n%s", want, view)
+			t.Errorf("view does not contain %q:\n%s", want, view)
 		}
 	}
-	// „1“ wirkt nicht.
+	// "1" has no effect.
 	m, _ = send(t, m, runes("1"))
-	if remv(m).phase != remConfirm || !exists(filepath.Join(dir, "wichtig.txt")) || listDirs(t, f.cfg.WorkDir) != "r" {
-		t.Fatal("nichts darf entfernt werden")
+	if remv(m).phase != remConfirm || !exists(filepath.Join(dir, "important.txt")) || listDirs(t, f.cfg.WorkDir) != "r" {
+		t.Fatal("nothing may be removed")
 	}
 	if m, _ = send(t, m, keyEsc); remv(m).phase != remRepos {
-		t.Error("Esc soll zur Auswahl führen")
+		t.Error("Esc should lead to the selection")
 	}
 }
 
@@ -306,15 +307,15 @@ func TestRemoveEscWhileCheckingIgnoresLateResult(t *testing.T) {
 
 	m, cmd := m.Update(keyEnter)
 	if v.phase != remChecking || cmd == nil {
-		t.Fatalf("Prüfung erwartet, phase = %v", v.phase)
+		t.Fatalf("want the check, phase = %v", v.phase)
 	}
 	m, _ = send(t, m, keyEsc)
 	if v.phase != remRepos {
-		t.Fatalf("phase = %v; Esc soll zur Auswahl führen", v.phase)
+		t.Fatalf("phase = %v; Esc should lead to the selection", v.phase)
 	}
 	m, _ = send(t, m, cmd())
 	if v.phase != remRepos {
-		t.Errorf("verspätetes Ergebnis darf nichts ändern: phase = %v", v.phase)
+		t.Errorf("a late result must not change anything: phase = %v", v.phase)
 	}
 }
 
@@ -322,13 +323,13 @@ func TestRemoveEmptyAndInvalidList(t *testing.T) {
 	f := newCheckoutFixture(t)
 	m := f.openRemove(t)
 	if !strings.Contains(flat(m.View()), "The repo list is empty.") {
-		t.Errorf("Hinweis erwartet:\n%s", m.View())
+		t.Errorf("expected a hint:\n%s", m.View())
 	}
 	if m, _ = send(t, m, keyEnter); !inSubview(m) || remv(m).phase != remRepos {
-		t.Error("Enter ohne Repos darf nichts öffnen")
+		t.Error("Enter without repos must not open anything")
 	}
 	if m, _ = send(t, m, keyEsc); inSubview(m) {
-		t.Error("Esc soll ins Menü zurückführen")
+		t.Error("Esc should lead back to the menu")
 	}
 
 	f = newCheckoutFixture(t)
@@ -341,18 +342,18 @@ func TestRemoveEmptyAndInvalidList(t *testing.T) {
 	}
 	m = f.openRemove(t)
 	if !strings.Contains(flat(m.View()), "The repo list cannot be read") {
-		t.Errorf("Fehler erwartet:\n%s", m.View())
+		t.Errorf("expected an error:\n%s", m.View())
 	}
 	if m, _ = send(t, m, keyEnter); !inSubview(m) {
-		t.Error("nur Esc darf wirken")
+		t.Error("only Esc may have an effect")
 	}
 	if m, _ = send(t, m, keyEsc); inSubview(m) {
-		t.Error("Esc soll zurückführen")
+		t.Error("Esc should lead back")
 	}
 }
 
-// unsecuredClone legt einen Klon mit uncommitteten Änderungen und n Branches
-// ohne Upstream (je ein Commit) an.
+// unsecuredClone creates a clone with uncommitted changes and n branches
+// without an upstream (one commit each).
 func (f *checkoutFixture) unsecuredClone(t *testing.T, name string, n int) {
 	t.Helper()
 	clone := f.clone(t, name)
@@ -362,48 +363,48 @@ func (f *checkoutFixture) unsecuredClone(t *testing.T, name string, n int) {
 		gitIn(t, clone, "add", ".")
 		gitIn(t, clone, "commit", "-m", "x")
 	}
-	writeTestFile(t, clone, "neu.txt", "neu\n")
+	writeTestFile(t, clone, "new.txt", "new\n")
 }
 
-// Jeder Schritt der Ansicht füllt das Terminal genau (Breite × Höhe).
+// Every step of the view fills the terminal exactly (width × height).
 func TestRemoveLayoutFillsTerminal(t *testing.T) {
 	f := newCheckoutFixture(t)
-	f.remote(t, "sauber")
-	f.remote(t, "ungesichert")
-	f.remote(t, "fehlt")
-	f.clone(t, "sauber")
-	f.unsecuredClone(t, "ungesichert", 3)
+	f.remote(t, "clean")
+	f.remote(t, "unsecured")
+	f.remote(t, "missing")
+	f.clone(t, "clean")
+	f.unsecuredClone(t, "unsecured", 3)
 
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {200, 60}} {
 		w, h := size[0], size[1]
 		m := f.openRemove(t)
 		m, _ = send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
-		checkSizes(t, m, w, h)   // Auswahl
-		for i := 0; i < 3; i++ { // sauber, ungesichert, fehlt
+		checkSizes(t, m, w, h)   // selection
+		for i := 0; i < 3; i++ { // clean, unsecured, missing
 			if i > 0 {
 				m, _ = send(t, m, keyDown)
 			}
 			var cmd tea.Cmd
 			m, cmd = m.Update(keyEnter)
 			if remv(m).phase == remChecking {
-				checkSizes(t, m, w, h) // Prüfung läuft
+				checkSizes(t, m, w, h) // the check is in progress
 				m, _ = send(t, m, cmd())
 			}
 			if remv(m).phase != remConfirm {
-				t.Fatalf("Nachfrage erwartet:\n%s", m.View())
+				t.Fatalf("expected the prompt:\n%s", m.View())
 			}
 			checkSizes(t, m, w, h)
 			m, _ = send(t, m, keyEsc)
 		}
 	}
 
-	// Auswahl mit Erfolgsmeldung, leere Liste, Fehleransicht.
+	// Selection with a success message, empty list, error view.
 	m := f.openRemove(t)
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, keyEnter)
 	m, _ = send(t, m, runes("1"))
 	if !strings.Contains(m.View(), "removed") {
-		t.Fatalf("Erfolgsmeldung erwartet:\n%s", m.View())
+		t.Fatalf("expected the success message:\n%s", m.View())
 	}
 	checkSizes(t, m, 80, 24)
 
@@ -413,8 +414,8 @@ func TestRemoveLayoutFillsTerminal(t *testing.T) {
 	checkSizes(t, m, 80, 24)
 }
 
-// Auch bei vielen Branches bleiben Warnung, Nachfrage und Tastenleiste
-// sichtbar; die Branch-Liste wird gekürzt.
+// Even with many branches, the warning, the prompt and the key bar stay
+// visible; the branch list is shortened.
 func TestRemoveWarningStaysVisibleWithManyBranches(t *testing.T) {
 	f := newCheckoutFixture(t)
 	f.remote(t, "r")
@@ -435,20 +436,20 @@ func TestRemoveWarningStaysVisibleWithManyBranches(t *testing.T) {
 			"1 Remove 2 Cancel",
 		} {
 			if !strings.Contains(flatView, want) {
-				t.Errorf("%dx%d: %q fehlt:\n%s", w, h, want, view)
+				t.Errorf("%dx%d: %q is missing:\n%s", w, h, want, view)
 			}
 		}
 		shown := strings.Count(flatView, "- branch feature/")
 		if h <= 24 && (shown >= 20 || !strings.Contains(flatView, fmt.Sprintf("… and %d more branches", 20-shown))) {
-			t.Errorf("%dx%d: gekürzte Liste mit Rest erwartet (%d gezeigt):\n%s", w, h, shown, view)
+			t.Errorf("%dx%d: expected a shortened list with the remainder (%d shown):\n%s", w, h, shown, view)
 		}
 		if h == 40 && shown != 20 {
-			t.Errorf("%dx%d: alle 20 Branches erwartet, %d gezeigt", w, h, shown)
+			t.Errorf("%dx%d: expected all 20 branches, %d shown", w, h, shown)
 		}
 	}
 }
 
-// Die Warnung ist rot hinterlegt, die Nachfrage gelb.
+// The warning has a red background, the prompt is yellow.
 func TestRemoveWarningIsRed(t *testing.T) {
 	orig := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.ANSI)
@@ -466,28 +467,28 @@ func TestRemoveWarningIsRed(t *testing.T) {
 			}
 		}
 		if !strings.Contains(line, ";41m") {
-			t.Errorf("Zeile mit %q sollte rot hinterlegt sein: %q", want, line)
+			t.Errorf("the line with %q should have a red background: %q", want, line)
 		}
 	}
 }
 
-// Die Tastenleisten der Ansicht passen bei 80 Spalten vollständig.
+// The key bars of the view fit completely into 80 columns.
 func TestRemoveKeyBarsFitIn80Columns(t *testing.T) {
 	l := newLayout(80, 24)
 	for name, keys := range map[string][]keyHint{
-		"Auswahl": keysRemRepos, "Prüfung": keysRemCheck, "Nachfrage": keysRemAsk, "Ergebnis": keysRemResult, "Zurück": keysRemBack,
+		"selection": keysRemRepos, "check": keysRemCheck, "prompt": keysRemAsk, "result": keysRemResult, "back": keysRemBack,
 	} {
 		bar := l.keyBar(keys)
 		for _, k := range keys {
 			if !strings.Contains(bar, k.key+" "+k.label) {
-				t.Errorf("%s: %q fehlt in %q", name, k.key+" "+k.label, bar)
+				t.Errorf("%s: %q is missing in %q", name, k.key+" "+k.label, bar)
 			}
 		}
 	}
 }
 
-// Der Cursor bleibt in allen Schritten sichtbar, auch wenn der Statusbereich
-// wächst (Nachfrage mit Warnung).
+// The cursor stays visible in all steps, even when the status area grows
+// (prompt with a warning).
 func TestRemoveCursorStaysVisible(t *testing.T) {
 	f := newCheckoutFixture(t)
 	for i := 0; i < 30; i++ {
@@ -498,14 +499,14 @@ func TestRemoveCursorStaysVisible(t *testing.T) {
 	for range 29 {
 		m, _ = send(t, m, keyDown)
 	}
-	m, _ = send(t, m, keyEnter) // Ordner fehlt: gleich zur Nachfrage
+	m, _ = send(t, m, keyEnter) // the directory is missing: straight to the prompt
 	if remv(m).phase != remConfirm {
-		t.Fatalf("Nachfrage erwartet:\n%s", m.View())
+		t.Fatalf("expected the prompt:\n%s", m.View())
 	}
 	lines := strings.Split(m.View(), "\n")
 	lh := remv(m).listHeight()
 	if table := strings.Join(lines[3:3+lh], "\n"); !strings.Contains(table, "grp/r29") {
-		t.Errorf("Cursorzeile nicht in der Tabelle:\n%s", m.View())
+		t.Errorf("the cursor row is not in the table:\n%s", m.View())
 	}
 }
 
@@ -519,10 +520,10 @@ func TestRemoveWithTagOfSameNameAsBranch(t *testing.T) {
 
 	m, _ := send(t, f.openRemove(t), keyEnter)
 	if remv(m).phase != remConfirm || strings.Contains(m.View(), "Warning") {
-		t.Fatalf("Nachfrage ohne Warnung erwartet:\n%s", m.View())
+		t.Fatalf("expected the prompt without a warning:\n%s", m.View())
 	}
 	m, _ = send(t, m, runes("1"))
 	if remv(m).phase != remRepos || exists(clone) || listDirs(t, f.cfg.WorkDir) != "" {
-		t.Error("Ordner und Eintrag sollen entfernt sein")
+		t.Error("directory and entry should be removed")
 	}
 }

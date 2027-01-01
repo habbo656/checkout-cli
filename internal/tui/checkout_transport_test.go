@@ -15,8 +15,8 @@ import (
 	"checkout-cli/internal/git"
 )
 
-// useSSH ersetzt das insteadOf der Fixture durch ein ssh-Programm, das den
-// Befehl für den Server lokal im Ordner der Remotes ausführt.
+// useSSH replaces the fixture's insteadOf with an ssh program that runs the
+// command for the server locally in the directory of the remotes.
 func (f *checkoutFixture) useSSH(t *testing.T) {
 	t.Helper()
 	ssh := filepath.Join(t.TempDir(), "ssh")
@@ -27,8 +27,8 @@ func (f *checkoutFixture) useSSH(t *testing.T) {
 	f.g = &git.Runner{Path: "git", Env: append([]string{"GIT_SSH_COMMAND=" + ssh}, gitTestEnv...)}
 }
 
-// serveHTTPS liefert die Remotes über https aus, aber nur mit dem Token.
-// withToken zählt die Anfragen, die Zugangsdaten enthielten.
+// serveHTTPS serves the remotes over https, but only with the token. withToken
+// counts the requests that contained credentials.
 func (f *checkoutFixture) serveHTTPS(t *testing.T, token string) (url string, withToken *atomic.Int32) {
 	t.Helper()
 	out, err := exec.Command("git", "--exec-path").Output()
@@ -57,7 +57,7 @@ func (f *checkoutFixture) serveHTTPS(t *testing.T, token string) (url string, wi
 	return srv.URL, withToken
 }
 
-// commitRemote legt im Remote dir einen weiteren Commit mit b.txt an.
+// commitRemote creates another commit with b.txt in the remote dir.
 func commitRemote(t *testing.T, dir string) {
 	t.Helper()
 	writeTestFile(t, dir, "b.txt", "b\n")
@@ -80,18 +80,18 @@ func TestCheckoutUpdatesSSHCloneWithProtocolHTTPS(t *testing.T) {
 
 	m, _ := send(t, f.open(t), keyEnter)
 	if it := cv(m).item(t, "r"); it.state != stateDone || it.out != outUpdated {
-		t.Fatalf("state=%v out=%v err=%v; erwartet aktualisiert", it.state, it.out, it.err)
+		t.Fatalf("state=%v out=%v err=%v; want updated", it.state, it.out, it.err)
 	}
 	if got := readTestFile(t, clone, "b.txt"); got != "b\n" {
 		t.Errorf("b.txt = %q", got)
 	}
 	if got := originOf(t, clone); got != "git@example.com:grp/r.git" {
-		t.Errorf("origin geändert: %q", got)
+		t.Errorf("origin changed: %q", got)
 	}
 }
 
-// httpsClone bereitet einen Klon mit https-origin vor, dessen Remote einen
-// neuen Commit hat. Der Provider steht auf ssh.
+// httpsClone prepares a clone with an https origin whose remote has a new
+// commit. The provider is set to ssh.
 func httpsClone(t *testing.T, f *checkoutFixture, serverURL string) (clone, origin string) {
 	t.Helper()
 	remote := f.remote(t, "r")
@@ -115,36 +115,36 @@ func TestCheckoutUpdatesHTTPSCloneWithProtocolSSH(t *testing.T) {
 
 	m, _ := send(t, f.open(t), keyEnter)
 	if it := cv(m).item(t, "r"); it.state != stateDone || it.out != outUpdated {
-		t.Fatalf("state=%v out=%v err=%v; erwartet aktualisiert", it.state, it.out, it.err)
+		t.Fatalf("state=%v out=%v err=%v; want updated", it.state, it.out, it.err)
 	}
 	if got := readTestFile(t, clone, "b.txt"); got != "b\n" {
 		t.Errorf("b.txt = %q", got)
 	}
 	if got := originOf(t, clone); got != origin {
-		t.Errorf("origin geändert: %q", got)
+		t.Errorf("origin changed: %q", got)
 	}
 	if cfg := readTestFile(t, filepath.Join(clone, ".git"), "config"); strings.Contains(cfg, "synth") {
-		t.Errorf("Token darf nicht gespeichert werden:\n%s", cfg)
+		t.Errorf("the token must not be stored:\n%s", cfg)
 	}
 }
 
 func TestCheckoutTokenOnlyForProviderHost(t *testing.T) {
 	t.Setenv("CHECKOUT_CLI_TEST_TOKEN", "synth")
 	f := newCheckoutFixture(t)
-	url, withToken := f.serveHTTPS(t, "synth") // base_url bleibt https://example.com
+	url, withToken := f.serveHTTPS(t, "synth") // base_url stays https://example.com
 	httpsClone(t, f, url)
 
 	m, _ := send(t, f.open(t), keyEnter)
 	if it := cv(m).item(t, "r"); it.state != stateFailed {
-		t.Errorf("state=%v out=%v; erwartet Fehler ohne Token", it.state, it.out)
+		t.Errorf("state=%v out=%v; want an error without the token", it.state, it.out)
 	}
 	if n := withToken.Load(); n != 0 {
-		t.Errorf("fremder Host bekam %d Anfragen mit Zugangsdaten", n)
+		t.Errorf("the other host got %d requests with credentials", n)
 	}
 }
 
-// Maßgeblich ist die URL, die git benutzt: Ein https-origin, den insteadOf auf
-// ssh umschreibt, wird mit ssh aktualisiert.
+// What counts is the URL git uses: an https origin that insteadOf rewrites to
+// ssh is updated with ssh.
 func TestCheckoutTransportFollowsInsteadOf(t *testing.T) {
 	f := newCheckoutFixture(t)
 	remote := f.remote(t, "r")
@@ -157,12 +157,12 @@ func TestCheckoutTransportFollowsInsteadOf(t *testing.T) {
 
 	m, _ := send(t, f.open(t), keyEnter)
 	if it := cv(m).item(t, "r"); it.state != stateDone || it.out != outUpdated {
-		t.Fatalf("state=%v out=%v err=%v; erwartet aktualisiert", it.state, it.out, it.err)
+		t.Fatalf("state=%v out=%v err=%v; want updated", it.state, it.out, it.err)
 	}
 }
 
-// `git pull` spricht das Remote des aktuellen Branches an. Folgt er einem
-// ssh-Remote, während origin https nutzt, braucht der Pull ssh.
+// `git pull` contacts the remote of the current branch. If that branch follows
+// an ssh remote while origin uses https, the pull needs ssh.
 func TestCheckoutPullUsesTransportOfBranchRemote(t *testing.T) {
 	t.Setenv("CHECKOUT_CLI_TEST_TOKEN", "synth")
 	f := newCheckoutFixture(t)
@@ -177,7 +177,7 @@ func TestCheckoutPullUsesTransportOfBranchRemote(t *testing.T) {
 
 	m, _ := send(t, f.open(t), keyEnter)
 	if it := cv(m).item(t, "r"); it.state != stateDone || it.out != outUpdated {
-		t.Fatalf("state=%v out=%v err=%v; erwartet aktualisiert", it.state, it.out, it.err)
+		t.Fatalf("state=%v out=%v err=%v; want updated", it.state, it.out, it.err)
 	}
 	if got := readTestFile(t, clone, "b.txt"); got != "b\n" {
 		t.Errorf("b.txt = %q", got)

@@ -10,71 +10,68 @@ import (
 	"checkout-cli/internal/provider"
 )
 
-// Vertrag für Unteransichten:
+// Contract for subviews:
 //
-// Jede Unteransicht ist ein eigenes tea.Model in einer eigenen Datei. Das Menü
-// vergibt bei jedem Öffnen eine eindeutige Instanz-ID (viewID, nie
-// wiederverwendet, auch nicht beim erneuten Öffnen derselben Ansicht) und
-// reicht sie an den Konstruktor der Ansicht. Damit verspätete Ergebnisse einer
-// geschlossenen Ansicht nie in einer neuen landen, gilt:
+// Each subview is a tea.Model of its own in a file of its own. Every time the
+// menu opens one, it assigns a unique instance ID (viewID, never reused, not
+// even when the same view is opened again) and passes it to the view's
+// constructor. So that late results of a closed view never end up in a new one,
+// these rules apply:
 //
-//   - Globale Nachrichten (tea.KeyMsg, tea.WindowSizeMsg) gehen unverändert an
-//     die aktive Ansicht. Ctrl+C behandelt das Menü selbst und beendet immer.
-//   - Alles, was eine Ansicht selbst auslöst (Ergebnisse von Goroutinen, git-
-//     und HTTP-Aufrufen, Ticks, Cursor-Blinken ...), muss mit der ID der
-//     Ansicht gekapselt sein: Ein Befehl wird mit wrapCmd(id, cmd) umhüllt,
-//     sein Ergebnis kommt als viewMsg{id, msg} an. tea.Batch darf umhüllt
-//     werden (jeder Teilbefehl wird gekapselt), tea.Sequence nicht; dort
-//     jeden Schritt einzeln umhüllen.
-//   - Das Menü verwirft jede viewMsg, deren ID nicht zur aktiven Instanz
-//     passt, und stellt der aktiven Ansicht nur die ausgepackte Nachricht zu.
-//     Nicht gekapselte Nachrichten außer den globalen erreichen die Ansicht
-//     nicht.
-//   - Zurück ins Menü geht mit backCmd(id). Auch BackMsg trägt die ID und wird
-//     verworfen, wenn sie nicht zur aktiven Instanz passt.
+//   - Global messages (tea.KeyMsg, tea.WindowSizeMsg) go to the active view
+//     unchanged. The menu handles Ctrl+C itself and always quits.
+//   - Everything a view triggers itself (results of goroutines, git and HTTP
+//     calls, ticks, cursor blinking ...) must be wrapped with the view's ID: a
+//     command is wrapped with wrapCmd(id, cmd), and its result arrives as
+//     viewMsg{id, msg}. tea.Batch may be wrapped (each part is wrapped),
+//     tea.Sequence may not; wrap each step on its own there.
+//   - The menu drops every viewMsg whose ID does not match the active instance,
+//     and delivers only the unwrapped message to the active view. Messages that
+//     are not wrapped, except the global ones, do not reach the view.
+//   - backCmd(id) leads back to the menu. BackMsg carries the ID too and is
+//     dropped if it does not match the active instance.
 //
-// Abbruch laufender Arbeit (context.Context, Prozesse beenden) ist Aufgabe der
-// jeweiligen Ansicht. Das Menü verwirft nur die Ergebnisse, es stoppt keine
-// Goroutinen. Eine Ansicht mit laufender Arbeit implementiert dafür `Close()`
-// (Interface closer): Das Menü ruft es auf, wenn die Ansicht per BackMsg
-// verlassen wird und bevor Ctrl+C das Programm beendet. Close muss mehrfach
-// aufrufbar sein. Die Ansicht darf nichts außerhalb von wrapCmd zurückmelden.
+// Stopping work in progress (context.Context, ending processes) is up to the
+// view. The menu only drops the results, it does not stop any goroutines. A
+// view with work in progress implements `Close()` for this (interface closer):
+// the menu calls it when the view is left through BackMsg and before Ctrl+C
+// ends the program. It must be possible to call Close more than once. The view
+// must not report anything back outside of wrapCmd.
 //
-// viewID identifiziert eine geöffnete Instanz einer Unteransicht. 0 bedeutet
-// "keine Ansicht".
+// viewID identifies an open instance of a subview. 0 means "no view".
 type viewID int
 
-// closer ist die optionale Schnittstelle einer Ansicht, die beim Verlassen
-// oder Beenden aufräumen muss (z. B. einen Context abbrechen).
+// closer is the optional interface of a view that has to clean up when it is
+// left or the program quits (e.g. cancel a context).
 type closer interface{ Close() }
 
-// closeActive ruft Close der aktiven Ansicht auf, falls sie es hat.
+// closeActive calls Close on the active view if it has it.
 func (m model) closeActive() {
 	if c, ok := m.active.(closer); ok {
 		c.Close()
 	}
 }
 
-// viewMsg kapselt eine Nachricht, die von der Ansicht mit der ID id stammt.
+// viewMsg wraps a message that comes from the view with the ID id.
 type viewMsg struct {
 	id  viewID
 	msg tea.Msg
 }
 
-// BackMsg meldet dem Hauptmenü, dass die Ansicht mit der ID ID verlassen
-// werden soll. Passt die ID nicht zur aktiven Ansicht, wird sie verworfen.
+// BackMsg tells the main menu that the view with the ID ID should be left. If
+// the ID does not match the active view, the message is dropped.
 type BackMsg struct{ ID viewID }
 
-// backCmd liefert den Befehl, mit dem die Ansicht id ins Menü zurückkehrt.
+// backCmd returns the command with which the view id returns to the menu.
 func backCmd(id viewID) tea.Cmd {
 	return func() tea.Msg { return BackMsg{ID: id} }
 }
 
-// wrapCmd umhüllt cmd so, dass sein Ergebnis als viewMsg{id, ...} ankommt.
-// Ein nil-Befehl bleibt nil. Ergebnisse vom Typ tea.QuitMsg und BackMsg bleiben
-// ungekapselt (sie gelten dem Programm bzw. tragen schon eine ID), und ein
-// tea.BatchMsg wird Teilbefehl für Teilbefehl umhüllt, damit Bubble Tea ihn
-// weiter parallel ausführt.
+// wrapCmd wraps cmd so that its result arrives as viewMsg{id, ...}. A nil
+// command stays nil. Results of the types tea.QuitMsg and BackMsg stay
+// unwrapped (they are meant for the program or already carry an ID), and a
+// tea.BatchMsg is wrapped part by part, so that Bubble Tea still runs it in
+// parallel.
 func wrapCmd(id viewID, cmd tea.Cmd) tea.Cmd {
 	if cmd == nil {
 		return nil
@@ -97,16 +94,15 @@ func wrapCmd(id viewID, cmd tea.Cmd) tea.Cmd {
 	}
 }
 
-// menuItem ist ein Eintrag im Hauptmenü. open erzeugt die zugehörige
-// Unteransicht mit der ihr zugeteilten ID; ist open nil, beendet der Eintrag
-// das Programm.
+// menuItem is an item in the main menu. open creates the matching subview with
+// the ID assigned to it; if open is nil, the item quits the program.
 type menuItem struct {
 	label string
 	open  func(cfg *config.Config, id viewID) tea.Model
 }
 
-// menuItems ist die Reihenfolge der Einträge; die Position bestimmt auch die
-// Zifferntaste (1-basiert).
+// menuItems is the order of the items; the position also determines the number
+// key (1-based).
 var menuItems = []menuItem{
 	{"Manage repo list", func(cfg *config.Config, id viewID) tea.Model {
 		if cfg == nil {
@@ -138,12 +134,12 @@ var menuItems = []menuItem{
 type model struct {
 	cfg    *config.Config
 	cursor int
-	// active ist die geöffnete Unteransicht, nil im Hauptmenü; activeID ihre
-	// Instanz-ID. lastID ist die zuletzt vergebene ID.
+	// active is the open subview, nil in the main menu; activeID is its
+	// instance ID. lastID is the ID assigned last.
 	active   tea.Model
 	activeID viewID
 	lastID   viewID
-	// size ist die zuletzt gemeldete Fenstergröße, für neu geöffnete Ansichten.
+	// size is the window size reported last, for newly opened views.
 	size *tea.WindowSizeMsg
 }
 
@@ -185,7 +181,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// forward stellt msg der aktiven Ansicht zu (falls es eine gibt).
+// forward delivers msg to the active view (if there is one).
 func (m model) forward(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.active == nil {
 		return m, nil
@@ -218,7 +214,7 @@ func (m model) updateMenu(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// choose öffnet die Unteransicht des Eintrags i bzw. beendet das Programm.
+// choose opens the subview of item i or quits the program.
 func (m model) choose(i int) (tea.Model, tea.Cmd) {
 	item := menuItems[i]
 	if item.open == nil {
@@ -255,7 +251,7 @@ func (m model) View() string {
 	for i, item := range menuItems {
 		rows[i] = tableRow{cells: []string{strconv.Itoa(i + 1), item.label}}
 	}
-	// Bei sehr kleinen Terminals bleibt der Cursor sichtbar.
+	// On very small terminals the cursor stays visible.
 	offset := max(m.cursor-l.tableRows(len(footer))+1, 0)
 	keys := []keyHint{
 		{"↑↓/jk", "move"},

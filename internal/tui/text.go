@@ -8,18 +8,17 @@ import (
 	"unicode/utf8"
 )
 
-// safeText maskiert alle Zeichen in s, die ein Terminal beeinflussen oder die
-// Anzeige verfälschen könnten, damit sie sichtbar statt wirksam sind. Das
-// betrifft Steuerzeichen (inkl. ESC, CR/LF, Tab, DEL), C1-Zeichen,
-// nicht druckbare Unicode-Zeichen (z. B. Bidi-Steuerzeichen, U+2028) und
-// ungültiges UTF-8. Betroffene Zeichen erscheinen in Go-Schreibweise
-// (`\x1b`, `\n`, `\u202e`, ungültige Bytes als `\xNN`), alle anderen bleiben
-// unverändert.
+// safeText escapes all characters in s that could affect a terminal or distort
+// the display, so that they are visible instead of taking effect. This applies
+// to control characters (including ESC, CR/LF, tab, DEL), C1 characters,
+// non-printable Unicode characters (e.g. bidi control characters, U+2028) and
+// invalid UTF-8. Affected characters appear in Go notation (`\x1b`, `\n`,
+// `\u202e`, invalid bytes as `\xNN`), all others stay unchanged.
 //
-// Jeder Text aus externen Quellen (Config-Werte, Repo- und Branch-Namen,
-// Fehlermeldungen von git oder APIs) muss vor der Ausgabe in der TUI durch
-// safeText laufen. Die Maskierung gehört nur in die Anzeige; Werte, die
-// weiterverarbeitet werden (Pfade, Namen für git), bleiben unverändert.
+// Every text from external sources (config values, repo and branch names, error
+// messages from git or APIs) must go through safeText before it is shown in the
+// TUI. Escaping belongs only in the display; values that are processed further
+// (paths, names for git) stay unchanged.
 func safeText(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
