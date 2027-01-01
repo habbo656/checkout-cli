@@ -52,6 +52,8 @@ git fetch \"\$dir/branch.bundle\" $BRANCH:$BRANCH
 git diff origin/main...$BRANCH
 \`\`\`
 
+The change exists only in the artifact \`review\` of the run. Get it before GitHub deletes the artifact, or it is lost. The period is set under Settings > Actions > General > Artifact and log retention.
+
 Push the branch only after you have read the whole diff. Reasons:"
   exit 0
 fi
