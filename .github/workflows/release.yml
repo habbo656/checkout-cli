@@ -1,15 +1,25 @@
 name: Release
 
-# Builds the binaries of a release the maintainer published and updates the Homebrew tap. See docs/agents/release.md.
+# Builds the binaries of a published release and updates the Homebrew tap. See docs/agents/release.md.
 on:
+  # A release the maintainer published by hand.
   release:
     types: [published]
+  # A release from auto-release.yml.
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      TAP_TOKEN:
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event.release.tag_name }}
+  group: release-${{ inputs.tag || github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:
@@ -24,7 +34,7 @@ jobs:
     steps:
       - id: version
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
           number='(0|[1-9][0-9]*)'
           if ! [[ $TAG =~ ^v$number\.$number\.$number$ ]]; then
@@ -34,6 +44,7 @@ jobs:
           echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -48,7 +59,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: gh release upload "$TAG" dist/*.tar.gz --clobber
 
   tap:
@@ -63,6 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
           persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}

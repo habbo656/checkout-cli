@@ -1,14 +1,37 @@
 # Releases
 
-The maintainer publishes a GitHub release. `.github/workflows/release.yml` then runs `scripts/check.sh`, builds the binaries for macOS and Linux (arm64 and amd64), attaches them to the release and updates the Homebrew tap.
+Merging a pull request into `main` publishes a release if its title calls for one. `.github/workflows/auto-release.yml` chooses the version, runs `scripts/check.sh` and publishes the GitHub release. It then calls `release.yml`, which builds the binaries for macOS and Linux (arm64 and amd64), attaches them and updates the Homebrew tap.
 
-## Publish
+**This includes merges by the factory**: such a change reaches Homebrew users without a human looking at it. To pause this, run `gh workflow disable auto-release.yml`.
 
-1. Choose the next [semantic version](https://semver.org).
-2. `gh release create vX.Y.Z --target main --generate-notes`, or *Releases > Draft a new release* on GitHub. The tag must be exactly `vX.Y.Z`; anything else fails the run. A draft starts nothing until it is published.
-3. After a failure, re-run the failed jobs. Existing archives are replaced.
+## Version
 
-The version comes from the tag and is stored nowhere in the repo. `checkout --version` prints it; local builds print `dev`.
+The [semantic version](https://semver.org) follows from the titles of all pull requests merged since the last release; the highest one counts:
+
+| Title | From 1.0.0 | Before 1.0.0 |
+|---|---|---|
+| `type!: …`, `type(scope)!: …` | major | minor |
+| `feat` | minor | minor |
+| `fix`, `perf` | patch | patch |
+| anything else | no release | no release |
+
+- The first release is `v0.1.0`.
+- Changes without a release of their own appear in the notes of the next one.
+- Only the `!` marks a breaking change; a `BREAKING CHANGE:` footer is ignored. Commits pushed without a pull request do not count.
+- The title is read when the workflow runs. If it was wrong, correct it and run `gh workflow run auto-release.yml`.
+- Merges made with the workflow token (the factory's fallback without the Claude app) start no workflow. The next merge includes them, or start it by hand as above.
+
+The logic is in `.github/release/next-version.sh`. Try it with `printf 'feat: x\n' | .github/release/next-version.sh --bump 1.2.3`.
+
+The version is stored only in the tag. `checkout --version` prints it; local builds print `dev`.
+
+## Release by hand
+
+For `v1.0.0`, or any other version the rules do not give: `gh release create vX.Y.Z --target main --generate-notes`, or *Releases > Draft a new release* on GitHub. The tag must be exactly `vX.Y.Z`; anything else fails the run. A draft starts nothing until it is published. Automatic releases continue from the highest version.
+
+## After a failure
+
+Re-run the failed jobs. If the checks failed, no release exists yet, and the next merge tries again. If the build failed, the release exists without binaries until the re-run; existing archives are replaced.
 
 ## Release notes
 

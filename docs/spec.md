@@ -1,6 +1,6 @@
 # Spec: checkout-cli
 
-This is the baseline spec of what is already implemented. New features and bugs are tracked as GitHub issues. Terms are defined in [`GLOSSARY.md`](../GLOSSARY.md), the reasons behind key decisions in [`docs/adr/`](./adr/), and usage and configuration in the [`README.md`](../README.md).
+This is the baseline spec of what is already implemented. New features and bugs are tracked as GitHub issues. Terms are defined in [`GLOSSARY.md`](../GLOSSARY.md), the reasons behind key decisions in [`docs/adr/`](./adr/), and usage and configuration in [`docs/usage.md`](./usage.md) and [`docs/configuration.md`](./configuration.md).
 
 ## Problem Statement
 

@@ -1,0 +1,74 @@
+name: Automatic release
+
+# Publishes a release when a merged pull request calls for a new version. See docs/agents/release.md.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# One at a time, so that two runs never choose the same version. GitHub keeps only the newest waiting run;
+# that is enough, because each run covers everything since the last release.
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Choose version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the commits since the last release, and all tags
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(.github/release/next-version.sh)
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "${version:-No release}" >>"$GITHUB_STEP_SUMMARY"
+      # Before the release exists, so that a broken main is never published.
+      - if: steps.version.outputs.version != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - if: steps.version.outputs.version != ''
+        run: scripts/check.sh
+
+  publish:
+    name: Publish release
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+
+  # Called directly, because a release made with the workflow token does not start other workflows.
+  build:
+    name: Release
+    needs: [version, publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: v${{ needs.version.outputs.version }}
+    secrets:
+      TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
