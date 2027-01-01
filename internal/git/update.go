@@ -123,6 +123,8 @@ func (r *Runner) Fetch(ctx context.Context, dir string, tr Transport, cred Crede
 // bei origin nicht gibt. Das kommt vor, wenn der erste Commit des Remotes auf
 // einem anderen Branch landet als dem, den git beim Klonen annahm; ein Pull
 // würde dann scheitern. Sonst und bei gestagten Änderungen passiert nichts.
+// Würde der Wechsel vorhandene Dateien überschreiben, auch ignorierte, ist das
+// ein Fehler und der Klon bleibt unverändert.
 // Nach einem Fetch aufrufen.
 func (r *Runner) CheckoutFirstBranch(ctx context.Context, dir string) error {
 	if head, err := r.Head(ctx, dir); err != nil || head != "" {
@@ -147,7 +149,10 @@ func (r *Runner) CheckoutFirstBranch(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	return r.Checkout(ctx, dir, def)
+	// Ohne --no-overwrite-ignore überschriebe git ignorierte Dateien (z. B. .env)
+	// des Nutzers ohne Meldung; der Pull tut das hier auch nicht.
+	_, err = r.Run(ctx, Command{Dir: dir, Subcommand: "checkout", Args: []string{"--no-overwrite-ignore", def, "--"}})
+	return err
 }
 
 // Checkout wechselt in dir auf den Branch branch. Gibt es ihn lokal nicht, aber

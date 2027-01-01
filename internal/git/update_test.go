@@ -655,3 +655,37 @@ func TestFetchReportsSetHeadErrorWhenRemoteIsUnreachable(t *testing.T) {
 		t.Fatalf("erwartet *ExitError für remote, bekam %v", err)
 	}
 }
+
+// Der Wechsel auf den ersten Branch geschieht ohne Rückfrage und darf deshalb
+// keine Dateien des Nutzers überschreiben, auch keine ignorierten.
+func TestCheckoutFirstBranchKeepsUserFiles(t *testing.T) {
+	for name, exclude := range map[string]string{"unversioniert": "", "ignoriert": ".env\n"} {
+		t.Run(name, func(t *testing.T) {
+			r := updateRunner()
+			ctx := context.Background()
+			remote, clone := newEmptyClone(t, r)
+			env := filepath.Join(clone, ".env")
+			if err := os.WriteFile(filepath.Join(clone, ".git", "info", "exclude"), []byte(exclude), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(env, []byte("lokal\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			mustRun(t, r, remote, "symbolic-ref", "HEAD", "refs/heads/trunk")
+			commitFile(t, r, remote, ".env", "remote\n")
+			if err := r.Fetch(ctx, clone, TransportUnknown, Credential{}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := r.CheckoutFirstBranch(ctx, clone); err == nil {
+				t.Error("erwartet Fehler, bekam nil")
+			}
+			if got, err := os.ReadFile(env); err != nil || string(got) != "lokal\n" {
+				t.Errorf(".env = %q, %v; erwartet unverändert", got, err)
+			}
+			if h, err := r.Head(ctx, clone); err != nil || h != "" {
+				t.Errorf("Head = %q, %v; erwartet weiter ohne Commit", h, err)
+			}
+		})
+	}
+}
