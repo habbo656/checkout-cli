@@ -357,16 +357,9 @@ func newCheckoutView(cfg *config.Config, id viewID) *checkoutView {
 		v.blocked = err
 		return v
 	}
-	labels := map[string]string{}
-	for i, p := range cfg.Providers {
-		labels[p.Name] = p.Label(i + 1)
-	}
+	labels := configLabels(cfg)
 	for _, r := range repos {
-		label, ok := labels[r.Provider]
-		if !ok {
-			label = "(unknown provider)"
-		}
-		v.items = append(v.items, checkoutItem{entry: r, label: label})
+		v.items = append(v.items, checkoutItem{entry: r, label: labels.of(r.Provider)})
 	}
 	v.loading = len(v.items) > 0
 	return v
@@ -1066,16 +1059,7 @@ func (v *checkoutView) listHeight() int {
 }
 
 func (v *checkoutView) scroll() {
-	lh := v.listHeight()
-	if v.cursor < v.offset {
-		v.offset = v.cursor
-	}
-	if v.cursor >= v.offset+lh {
-		v.offset = v.cursor - lh + 1
-	}
-	if v.offset < 0 {
-		v.offset = 0
-	}
+	v.offset = scrollOffset(v.cursor, v.offset, v.listHeight())
 }
 
 // summary is the status line below the table.
@@ -1234,12 +1218,7 @@ func (v *checkoutView) View() string {
 	l := newLayout(v.width, v.height)
 
 	if v.blocked != nil {
-		body := []string{"", l.text(mcErr, "The repo list cannot be read:")}
-		for _, s := range strings.Split(v.blocked.Error(), "\n") {
-			body = append(body, l.textLines(mcBase, "  "+safeText(s))...)
-		}
-		body = append(body, "", l.text(mcDim, "Fix the config file and open this view again."))
-		return l.render(title, body, keysCheckBack)
+		return l.blockedScreen(title, v.blocked)
 	}
 	if len(v.items) == 0 {
 		body := append([]string{""}, l.textLines(mcBase, "The repo list is empty. Choose repos with “Manage repo list” first.")...)
