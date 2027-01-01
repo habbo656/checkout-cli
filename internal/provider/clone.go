@@ -68,22 +68,22 @@ func CloneRepo(ctx context.Context, g *git.Runner, startDir string, p config.Pro
 }
 
 // remoteAccess liefert Transport und Credential für Befehle mit Remote
-// (fetch, pull) im Klon dir. Der Transport passt zur URL, die git für `origin`
+// (fetch, pull) im Klon dir. Der Transport passt zur URL, die git für remote
 // benutzt, denn der Klon kann mit einem anderen `protocol` entstanden sein.
 // Ist sie weder https noch ssh (z. B. http), gilt das `protocol` des Providers.
-func remoteAccess(ctx context.Context, g *git.Runner, dir string, p config.Provider) (git.Transport, git.Credential, error) {
+func remoteAccess(ctx context.Context, g *git.Runner, dir, remote string, p config.Provider) (git.Transport, git.Credential, error) {
 	tr, err := TransportFor(p.Protocol)
 	if err != nil {
 		return git.TransportUnknown, git.Credential{}, err
 	}
-	origin, err := g.EffectiveOriginURL(ctx, dir)
+	url, err := g.EffectiveRemoteURL(ctx, dir, remote)
 	if err != nil {
 		return git.TransportUnknown, git.Credential{}, err
 	}
 	switch {
-	case strings.HasPrefix(origin, "https://"):
+	case strings.HasPrefix(url, "https://"):
 		tr = git.TransportHTTPS
-	case config.CheckSSHURL(origin) == "":
+	case config.CheckSSHURL(url) == "":
 		tr = git.TransportSSH
 	}
 	return tr, git.Credential{BaseURL: p.BaseURL, Token: p.Token()}, nil
@@ -96,7 +96,7 @@ func remoteAccess(ctx context.Context, g *git.Runner, dir string, p config.Provi
 // Providers; er wird nicht gespeichert.
 func FetchRepo(ctx context.Context, g *git.Runner, startDir string, p config.Provider, repo config.Repo) error {
 	dir := filepath.Join(startDir, repo.Dir)
-	tr, cred, err := remoteAccess(ctx, g, dir, p)
+	tr, cred, err := remoteAccess(ctx, g, dir, "origin", p)
 	if err != nil {
 		return err
 	}
@@ -104,10 +104,15 @@ func FetchRepo(ctx context.Context, g *git.Runner, startDir string, p config.Pro
 }
 
 // PullRepo führt in <startDir>/<repo.Dir> `pull --rebase --autostash` aus
-// (git.Runner.Pull). Transport und Token wie bei FetchRepo.
+// (git.Runner.Pull). Transport und Token wie bei FetchRepo, aber passend zum
+// Remote des aktuellen Branches, denn das spricht git beim Pull an.
 func PullRepo(ctx context.Context, g *git.Runner, startDir string, p config.Provider, repo config.Repo) error {
 	dir := filepath.Join(startDir, repo.Dir)
-	tr, cred, err := remoteAccess(ctx, g, dir, p)
+	remote, err := g.PullRemote(ctx, dir)
+	if err != nil {
+		return err
+	}
+	tr, cred, err := remoteAccess(ctx, g, dir, remote, p)
 	if err != nil {
 		return err
 	}

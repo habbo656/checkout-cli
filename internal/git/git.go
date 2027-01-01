@@ -119,7 +119,7 @@ type Command struct {
 	// TransportUnknown). Wer weiß, dass der Befehl https nutzt, setzt
 	// TransportHTTPS; beim Klonen (provider.CloneRepo) leitet sich der Wert aus
 	// dem konfigurierten `protocol` des Providers ab, beim Aktualisieren
-	// (FetchRepo, PullRepo) aus dem vorhandenen `origin`.
+	// (FetchRepo, PullRepo) aus der URL des angesprochenen Remotes.
 	Transport Transport
 	// Env sind zusätzliche Umgebungsvariablen (`NAME=wert`) nur für diesen
 	// Aufruf, z. B. der Token für einen eigenen Credential-Helper bei HTTPS.

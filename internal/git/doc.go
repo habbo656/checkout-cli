@@ -48,7 +48,8 @@
 //     TransportSSH gilt die SSH-Absicherung samt "SSH: fail-closed". Beim
 //     Klonen (provider.CloneRepo) kommt der Transport aus dem konfigurierten
 //     `protocol` des Providers (`https` oder `ssh`), beim Aktualisieren
-//     (FetchRepo, PullRepo) aus der URL, die git für `origin` benutzt.
+//     (FetchRepo, PullRepo) aus der URL, die git für das Remote benutzt:
+//     `origin` beim Fetch, das Remote des aktuellen Branches beim Pull.
 //   - Prozess: git läuft in einer eigenen Sitzung ohne Kontrollterminal. Beim
 //     Abbruch bekommt die Prozessgruppe SIGTERM und nach einer kurzen Frist
 //     SIGKILL; nach dem Ende von git werden übrige Hilfsprozesse beendet. Die

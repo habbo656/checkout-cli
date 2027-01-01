@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"strings"
 )
 
@@ -16,12 +17,33 @@ func (r *Runner) OriginURL(ctx context.Context, dir string) (string, error) {
 	return strings.TrimSpace(res.Stdout), nil
 }
 
-// EffectiveOriginURL liefert die URL, die git für `origin` in dir tatsächlich
-// benutzt, also nach `url.<neu>.insteadOf` (ohne Netzwerkzugriff).
-func (r *Runner) EffectiveOriginURL(ctx context.Context, dir string) (string, error) {
-	// `remote get-url` spricht kein Remote an. TransportHTTPS vermeidet nur
-	// die SSH-Absicherung, die sonst vor jedem `remote` liefe und scheitern kann.
-	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "remote", Args: []string{"get-url", "origin"}, Transport: TransportHTTPS})
+// EffectiveRemoteURL liefert die URL, die git für remote (Name oder URL) in dir
+// tatsächlich benutzt, also nach `url.<neu>.insteadOf` (ohne Netzwerkzugriff).
+func (r *Runner) EffectiveRemoteURL(ctx context.Context, dir, remote string) (string, error) {
+	// `ls-remote --get-url` spricht kein Remote an. TransportHTTPS vermeidet nur
+	// die SSH-Absicherung, die sonst vor jedem `ls-remote` liefe und scheitern kann.
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "ls-remote", Args: []string{"--get-url", "--", remote}, Transport: TransportHTTPS})
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(res.Stdout), nil
+}
+
+// PullRemote liefert das Remote, das `git pull` in dir anspricht: das des
+// aktuellen Branches, sonst `origin`.
+func (r *Runner) PullRemote(ctx context.Context, dir string) (string, error) {
+	branch, err := r.CurrentBranch(ctx, dir)
+	if errors.Is(err, ErrDetachedHEAD) {
+		return "origin", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "config", Args: []string{"--get", "branch." + branch + ".remote"}})
+	var ee *ExitError
+	if errors.As(err, &ee) && ee.ExitCode == 1 {
+		return "origin", nil
+	}
 	if err != nil {
 		return "", err
 	}

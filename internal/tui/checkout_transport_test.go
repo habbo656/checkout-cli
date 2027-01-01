@@ -160,3 +160,26 @@ func TestCheckoutTransportFollowsInsteadOf(t *testing.T) {
 		t.Fatalf("state=%v out=%v err=%v; erwartet aktualisiert", it.state, it.out, it.err)
 	}
 }
+
+// `git pull` spricht das Remote des aktuellen Branches an. Folgt er einem
+// ssh-Remote, während origin https nutzt, braucht der Pull ssh.
+func TestCheckoutPullUsesTransportOfBranchRemote(t *testing.T) {
+	t.Setenv("CHECKOUT_CLI_TEST_TOKEN", "synth")
+	f := newCheckoutFixture(t)
+	url, _ := f.serveHTTPS(t, "synth")
+	f.cfg.Providers[0].BaseURL = url
+	clone, _ := httpsClone(t, f, url)
+	branch := strings.TrimSpace(gitIn(t, clone, "symbolic-ref", "--short", "HEAD"))
+	gitIn(t, clone, "remote", "add", "fork", "git@example.com:grp/r.git")
+	gitIn(t, clone, "config", "branch."+branch+".remote", "fork")
+	f.useSSH(t)
+	f.g.Env = append(f.g.Env, "GIT_SSL_NO_VERIFY=true")
+
+	m, _ := send(t, f.open(t), keyEnter)
+	if it := cv(m).item(t, "r"); it.state != stateDone || it.out != outUpdated {
+		t.Fatalf("state=%v out=%v err=%v; erwartet aktualisiert", it.state, it.out, it.err)
+	}
+	if got := readTestFile(t, clone, "b.txt"); got != "b\n" {
+		t.Errorf("b.txt = %q", got)
+	}
+}

@@ -13,15 +13,15 @@ import (
 
 // recordingGit ist ein "git", das Argumente und Umgebung jedes Aufrufs an eine
 // Datei anhängt. `config --get core.sshCommand` meldet "nicht gesetzt";
-// `remote get-url origin` liefert die Umgebungsvariable TEST_ORIGIN und wird
-// nicht aufgezeichnet, weil es kein Remote anspricht.
+// `ls-remote --get-url` liefert die Umgebungsvariable TEST_ORIGIN, und HEAD ist
+// detached. Beides wird nicht aufgezeichnet, weil es kein Remote anspricht.
 func recordingGit(t *testing.T) (r *git.Runner, record string) {
 	t.Helper()
 	dir := t.TempDir()
 	record = filepath.Join(dir, "record")
 	script := "#!/bin/sh\n" +
 		`[ "$1" = config ] && exit 1` + "\n" +
-		`case "$*" in *" remote get-url origin") echo "$TEST_ORIGIN"; exit 0;; esac` + "\n" +
+		`case "$*" in *" ls-remote --get-url -- origin") echo "$TEST_ORIGIN"; exit 0;; *" symbolic-ref "*) exit 1;; esac` + "\n" +
 		`printf '%s\n' "$@" >> '` + record + "'\n" +
 		`env | grep -E '^(GIT_ALLOW_PROTOCOL|GIT_SSH_COMMAND|CHECKOUT_CLI_TOKEN)=' >> '` + record + "'\n"
 	p := filepath.Join(dir, "git")
