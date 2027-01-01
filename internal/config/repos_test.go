@@ -427,7 +427,7 @@ func TestReposAllowHTTPAlternative(t *testing.T) {
 	if CheckHTTPSURL("http://internal/g/x.git") == "" {
 		t.Error("CheckHTTPSURL must still reject http")
 	}
-	if CheckHTTPURL("ftp://internal/g/x.git") == "" || CheckHTTPURL("http://u:p@intern/x") == "" {
+	if CheckHTTPURL("ftp://internal/g/x.git") == "" || CheckHTTPURL("http://u:p@internal/x") == "" {
 		t.Error("CheckHTTPURL: ftp and credentials must be rejected")
 	}
 }
