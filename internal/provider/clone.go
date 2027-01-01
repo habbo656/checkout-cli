@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"checkout-cli/internal/config"
 	"checkout-cli/internal/git"
@@ -67,32 +68,48 @@ func CloneRepo(ctx context.Context, g *git.Runner, startDir string, p config.Pro
 }
 
 // remoteAccess liefert Transport und Credential für Befehle mit Remote
-// (fetch, pull) aus dem `protocol` des Providers, wie beim Klonen.
-func remoteAccess(p config.Provider) (git.Transport, git.Credential, error) {
+// (fetch, pull) im Klon dir. Der Transport passt zur URL, die git für `origin`
+// benutzt, denn der Klon kann mit einem anderen `protocol` entstanden sein.
+// Ist sie weder https noch ssh (z. B. http), gilt das `protocol` des Providers.
+func remoteAccess(ctx context.Context, g *git.Runner, dir string, p config.Provider) (git.Transport, git.Credential, error) {
 	tr, err := TransportFor(p.Protocol)
 	if err != nil {
 		return git.TransportUnknown, git.Credential{}, err
+	}
+	origin, err := g.EffectiveOriginURL(ctx, dir)
+	if err != nil {
+		return git.TransportUnknown, git.Credential{}, err
+	}
+	switch {
+	case strings.HasPrefix(origin, "https://"):
+		tr = git.TransportHTTPS
+	case config.CheckSSHURL(origin) == "":
+		tr = git.TransportSSH
 	}
 	return tr, git.Credential{BaseURL: p.BaseURL, Token: p.Token()}, nil
 }
 
 // FetchRepo holt das Remote eines geklonten Eintrags in <startDir>/<repo.Dir>
-// und frischt `origin/HEAD` auf (git.Runner.Fetch). Transport und Token kommen
-// aus dem Provider wie bei CloneRepo; der Token wird nicht gespeichert.
+// und frischt `origin/HEAD` auf (git.Runner.Fetch). Der Transport kommt aus dem
+// vorhandenen `origin` (das unverändert bleibt), nicht aus dem `protocol` des
+// Providers. Den Token bekommt git nur bei https und nur für den Host des
+// Providers; er wird nicht gespeichert.
 func FetchRepo(ctx context.Context, g *git.Runner, startDir string, p config.Provider, repo config.Repo) error {
-	tr, cred, err := remoteAccess(p)
+	dir := filepath.Join(startDir, repo.Dir)
+	tr, cred, err := remoteAccess(ctx, g, dir, p)
 	if err != nil {
 		return err
 	}
-	return g.Fetch(ctx, filepath.Join(startDir, repo.Dir), tr, cred)
+	return g.Fetch(ctx, dir, tr, cred)
 }
 
 // PullRepo führt in <startDir>/<repo.Dir> `pull --rebase --autostash` aus
 // (git.Runner.Pull). Transport und Token wie bei FetchRepo.
 func PullRepo(ctx context.Context, g *git.Runner, startDir string, p config.Provider, repo config.Repo) error {
-	tr, cred, err := remoteAccess(p)
+	dir := filepath.Join(startDir, repo.Dir)
+	tr, cred, err := remoteAccess(ctx, g, dir, p)
 	if err != nil {
 		return err
 	}
-	return g.Pull(ctx, filepath.Join(startDir, repo.Dir), tr, cred)
+	return g.Pull(ctx, dir, tr, cred)
 }

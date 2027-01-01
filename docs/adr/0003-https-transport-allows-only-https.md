@@ -5,4 +5,4 @@ When git runs with the HTTPS transport, every other protocol is forbidden, inclu
 ## Consequences
 
 - A GitLab server that only offers `http` can be listed, but not cloned with `protocol: https`.
-- The transport must match the URL git actually uses. It is currently derived from the provider's `protocol`, which breaks clones made with the other protocol (see issue #3).
+- The transport must match the URL git actually uses. A clone uses the provider's `protocol`. Fetch and pull use the URL of the existing `origin` after `insteadOf`, so clones made with the other protocol keep working and `origin` is not rewritten. If that URL is neither https nor ssh (for example plain `http`), the provider's `protocol` decides.
