@@ -52,7 +52,7 @@ jobs:
         run: |
           number='(0|[1-9][0-9]*)'
           if ! [[ $TAG =~ ^v$number\.$number\.$number$ ]]; then
-            echo "::error::The tag '$TAG' is not a version like v1.2.3. Delete the release and its tag, then publish it again."
+            echo "::error::The tag '$TAG' is not a version like v1.2.3. Delete the release and its tag, then publish it again. See 'Release by hand' in docs/agents/release.md."
             exit 1
           fi
           echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"

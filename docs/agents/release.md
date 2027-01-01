@@ -27,7 +27,7 @@ The version is stored only in the tag. `checkout --version` prints it; local bui
 
 ## Release by hand
 
-For `v1.0.0`, or any other version the rules do not give: `gh release create vX.Y.Z --target main --generate-notes`, or *Releases > Draft a new release* on GitHub. The tag must be exactly `vX.Y.Z`; anything else fails the run. A draft starts nothing until it is published. Automatic releases continue from the highest version.
+For `v1.0.0`, or any other version the rules do not give: `gh release create vX.Y.Z --target main --generate-notes`, or *Releases > Draft a new release* on GitHub. The tag must be exactly `vX.Y.Z`; anything else fails the run. A ruleset keeps tags that start with `v` from being moved or deleted. To delete a wrong one, set the ruleset `version tags` to *Disabled* (Settings > Rules > Rulesets), and to *Active* again afterwards. A draft starts nothing until it is published. Automatic releases continue from the highest version.
 
 ## After a failure
 
