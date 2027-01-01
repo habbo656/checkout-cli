@@ -1,0 +1,53 @@
+# Software factory
+
+GitHub Actions runs Claude Code on the issues of this repo, in the style of Matt Pocock's software factory: humans plan and specify, agents implement and review without supervision.
+
+## Flow
+
+```
+new issue ──> Triage agent posts a recommendation, label needs-triage
+                 │ you decide
+                 v
+label ready-for-agent ──> gate ──> implement ──> review ──> verify ──> land
+                                       │                                │
+                       questions: needs-info        merged, or PR + ready-for-human
+```
+
+| Job | What it does |
+|---|---|
+| gate | Stops if the issue is closed, blocked by an open issue, or already has a branch |
+| implement | An agent builds the issue test-first and commits. If the issue is unclear, it asks and stops |
+| review | A second agent with fresh context reviews against the standards and the issue, fixes real problems and gives a verdict |
+| verify | Merges the branch into the latest `main` and runs `scripts/check.sh`, without an agent |
+| land | Opens the pull request and squash-merges it, which closes the issue |
+| report | Comments on the issue if an agent has questions or a job failed |
+
+Setting `ready-for-agent` is the only approval. **After that, a change can reach `main` without a human looking at it.** The factory leaves the pull request open and sets `ready-for-human` instead if:
+
+- the review agent does not approve,
+- the checks fail or the branch conflicts with `main`,
+- `main` moved after the checks ran,
+- the change touches files that control the factory (`.github/`, `.claude/`, `scripts/`, `docs/agents/`, `AGENTS.md`, `CLAUDE.md`).
+
+Issues run one at a time, in the order they were labelled, so that each builds on the one before. Up to 100 can wait.
+
+## Operating it
+
+- **Start**: set `ready-for-agent`, or run `gh workflow run factory.yml -f issue=<n>` for an issue that already has the label.
+- **Stop**: cancel the run, or remove the label while the issue is still waiting. To stop everything: `gh workflow disable factory.yml`.
+- **A job failed** (for example, the usage limit was reached): `gh run rerun <run-id> --failed`. Finished jobs are kept.
+- **Start over**: close the pull request, delete the branch `factory/issue-<n>`, then remove and re-add `ready-for-agent`.
+
+## Setup
+
+1. Run `claude setup-token` and store the result: `gh secret set CLAUDE_CODE_OAUTH_TOKEN`. The runs count against that Claude subscription. Renew the token when it expires.
+2. Allow workflows to open pull requests (Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests").
+
+Runs use the Actions minutes of the account, because the repo is private.
+
+## Design notes
+
+- Agents run with all permissions on a throwaway VM, but only with a read-only GitHub token. They pass commits on as a git bundle. Only `land` can write to the repo, and it runs neither an agent nor code from the branch.
+- Pull requests opened with the workflow token do not trigger `ci.yml`. The `verify` job runs the same checks instead. `ci.yml` covers pushes and pull requests by humans.
+- Claude Code, the skills and all actions are pinned. Update them in `.github/actions/setup-agent/action.yml` and the workflows. The model is set in `.github/factory/run-agent.sh`.
+- The prompts are in `.github/factory/prompts/`.

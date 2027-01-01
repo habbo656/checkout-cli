@@ -5,6 +5,7 @@
 - Don't make assumptions. Ask the user when something is unclear.
 - Write all documentation and issues in English.
 - All user-facing text in the TUI is English, no German. The existing German text is still to be migrated; write new or changed text in English.
+- Run `scripts/check.sh` before you commit. CI and the factory run the same script.
 
 ## Agent skills
 
@@ -19,3 +20,7 @@ The five canonical triage roles, using their default names. See `docs/agents/tri
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+### Software factory
+
+Labelling an issue `ready-for-agent` starts agents in GitHub Actions that implement, review and merge it without a human. See `docs/agents/factory.md`.
