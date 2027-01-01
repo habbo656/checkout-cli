@@ -51,7 +51,7 @@ Issues run one at a time, in the order they were labelled, so that each builds o
 
 ## Setup
 
-1. Run `claude setup-token` and store the result: `gh secret set CLAUDE_CODE_OAUTH_TOKEN`. The runs count against that Claude subscription. Renew the token when it expires.
+1. Run `claude setup-token` and store the result: `gh secret set CLAUDE_CODE_OAUTH_TOKEN --env factory`. The environment `factory` must allow only the branch `main` (Settings > Environments), so that no workflow on another branch can read the token. The runs count against that Claude subscription. Renew the token when it expires.
 2. Allow workflows to open pull requests (Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests").
 
 3. Install the [Claude GitHub App](https://github.com/apps/claude) for this repo, so that `claude[bot]` is the author of the pull requests.

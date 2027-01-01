@@ -70,5 +70,4 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       tag: v${{ needs.version.outputs.version }}
-    secrets:
-      TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+    secrets: inherit # so that the job in release.yml can read TAP_TOKEN from its environment
