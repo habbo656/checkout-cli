@@ -78,7 +78,7 @@ The view always processes the whole repo list (`repos:`, see below). Before that
 For each entry:
 
 - **Directory missing:** `git clone` (clone URL and transport according to the provider's `protocol`).
-- **Directory exists:** `git fetch` (including `git remote set-head origin --auto`), then `git pull --rebase --autostash`. Local changes are preserved (`--autostash`) without asking; the repo stays on its branch. If the option is on, a repo that is on another branch or detached first switches to the default branch (read locally from `origin/HEAD`, refreshed after the fetch); this counts as "updated". If the default branch cannot be determined, that is an error.
+- **Directory exists:** `git fetch origin` (including `git remote set-head origin --auto`), then `git pull --rebase --autostash`. Local changes are preserved (`--autostash`) without asking; the repo stays on its branch. If the option is on, a repo that is on another branch or detached first switches to the default branch (read locally from `origin/HEAD`, refreshed after the fetch); this counts as "updated". If the default branch cannot be determined, that is an error.
 - **Option on, the repo has to switch and has uncommitted changes** (tracked files only): The tool asks for each repo (the questions come one after the other, the other repos keep running; answer with the keys `1`–`5`, `Esc` leaves the view):
   1. **Skip:** The repo stays unchanged and is not updated (the fetch has already run). Result: "skipped".
   2. **Stash:** `git stash`, switch to the default branch, update. The stash stays in place.

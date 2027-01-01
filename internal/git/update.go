@@ -83,7 +83,8 @@ func (r *Runner) HasChanges(ctx context.Context, dir string) (bool, error) {
 	return strings.TrimSpace(res.Stdout) != "", nil
 }
 
-// Fetch holt das Remote `origin` und frischt danach mit `remote set-head
+// Fetch holt immer das Remote `origin`, auch wenn der aktuelle Branch einem
+// anderen Remote folgt, und frischt danach mit `remote set-head
 // origin --auto` die Referenz `origin/HEAD` (Default-Branch) auf. tr und cred
 // wie bei Clone: Bei TransportHTTPS geht der Token nur für diesen Aufruf an
 // den Host des Providers und wird nicht gespeichert.
@@ -92,7 +93,7 @@ func (r *Runner) Fetch(ctx context.Context, dir string, tr Transport, cred Crede
 	if err != nil {
 		return err
 	}
-	for _, args := range [][]string{{"fetch"}, {"remote", "set-head", "origin", "--auto"}} {
+	for _, args := range [][]string{{"fetch", "origin"}, {"remote", "set-head", "origin", "--auto"}} {
 		c := Command{Dir: dir, GlobalArgs: global, Subcommand: args[0], Args: args[1:], Transport: tr, Env: env}
 		if _, err := r.Run(ctx, c); err != nil {
 			return err

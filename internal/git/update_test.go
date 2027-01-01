@@ -148,6 +148,25 @@ func TestFetchRefreshesOriginHEAD(t *testing.T) {
 	}
 }
 
+// Folgt der aktuelle Branch einem anderen Remote, holt Fetch trotzdem origin.
+func TestFetchUsesOriginWhenBranchTracksOtherRemote(t *testing.T) {
+	r := updateRunner()
+	remote, clone := newClone(t, r)
+	mustRun(t, r, clone, "remote", "add", "other", newRepo(t, r))
+	mustRun(t, r, clone, "fetch", "other")
+	mustRun(t, r, clone, "checkout", "-b", "feature", "--track", "other/main")
+
+	commitFile(t, r, remote, "b.txt", "b\n")
+	want := mustRun(t, r, remote, "rev-parse", "main").Stdout
+
+	if err := r.Fetch(context.Background(), clone, TransportUnknown, Credential{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustRun(t, r, clone, "rev-parse", "refs/remotes/origin/main").Stdout; got != want {
+		t.Errorf("origin/main = %q; erwartet %q", got, want)
+	}
+}
+
 func TestFetchFailureIsExitError(t *testing.T) {
 	r := updateRunner()
 	_, clone := newClone(t, r)
