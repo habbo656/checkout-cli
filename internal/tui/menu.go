@@ -108,31 +108,31 @@ type menuItem struct {
 // menuItems ist die Reihenfolge der Einträge; die Position bestimmt auch die
 // Zifferntaste (1-basiert).
 var menuItems = []menuItem{
-	{"Repo-Liste pflegen", func(cfg *config.Config, id viewID) tea.Model {
+	{"Manage repo list", func(cfg *config.Config, id viewID) tea.Model {
 		if cfg == nil {
 			cfg = &config.Config{}
 		}
 		return newRepoListView(cfg, id, provider.FromConfig(cfg))
 	}},
-	{"Auschecken / Aktualisieren", func(cfg *config.Config, id viewID) tea.Model {
+	{"Check out / update", func(cfg *config.Config, id viewID) tea.Model {
 		if cfg == nil {
 			cfg = &config.Config{}
 		}
 		return newCheckoutView(cfg, id)
 	}},
-	{"Branches pflegen", func(cfg *config.Config, id viewID) tea.Model {
+	{"Manage branches", func(cfg *config.Config, id viewID) tea.Model {
 		if cfg == nil {
 			cfg = &config.Config{}
 		}
 		return newBranchesView(cfg, id)
 	}},
-	{"Repository entfernen", func(cfg *config.Config, id viewID) tea.Model {
+	{"Remove repository", func(cfg *config.Config, id viewID) tea.Model {
 		if cfg == nil {
 			cfg = &config.Config{}
 		}
 		return newRemoveView(cfg, id)
 	}},
-	{"Beenden", nil},
+	{"Quit", nil},
 }
 
 type model struct {
@@ -249,7 +249,7 @@ func (m model) View() string {
 
 	var footer []string
 	if m.cfg != nil && m.cfg.WorkDir != "" {
-		footer = []string{l.text(mcDim, "Startordner: "+safeText(m.cfg.WorkDir))}
+		footer = []string{l.text(mcDim, "Start directory: "+safeText(m.cfg.WorkDir))}
 	}
 	rows := make([]tableRow, len(menuItems))
 	for i, item := range menuItems {
@@ -258,10 +258,10 @@ func (m model) View() string {
 	// Bei sehr kleinen Terminals bleibt der Cursor sichtbar.
 	offset := max(m.cursor-l.tableRows(len(footer))+1, 0)
 	keys := []keyHint{
-		{"↑↓/jk", "bewegen"},
-		{"Enter", "öffnen"},
-		{fmt.Sprintf("1–%d", len(menuItems)), "direkt wählen"},
-		{"q/Esc", "beenden"},
+		{"↑↓/jk", "move"},
+		{"Enter", "open"},
+		{fmt.Sprintf("1–%d", len(menuItems)), "choose directly"},
+		{"q/Esc", "quit"},
 	}
-	return l.renderTable("checkout-cli", tableSpec{[]string{"Nr.", "Menüpunkt"}, rows, m.cursor, offset}, footer, keys)
+	return l.renderTable("checkout-cli", tableSpec{[]string{"No.", "Menu item"}, rows, m.cursor, offset}, footer, keys)
 }

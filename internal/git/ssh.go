@@ -9,7 +9,7 @@ import (
 
 // ErrSSHSetup meldet, dass der ssh-Aufruf nicht mit BatchMode abgesichert
 // werden kann. Der Befehl wird dann nicht gestartet (fail-closed).
-var ErrSSHSetup = errors.New("ssh-Aufruf lässt sich nicht mit BatchMode absichern")
+var ErrSSHSetup = errors.New("the ssh call cannot be secured with BatchMode")
 
 const batchModeOpt = "-o BatchMode=yes"
 
@@ -37,18 +37,18 @@ func sshCommand(ctx context.Context, git, dir string, env []string) (string, err
 			// Abbruch (Context) ist kein SSH-Fehler.
 			return "", ctx.Err()
 		default:
-			return "", fmt.Errorf("%w: core.sshCommand konnte nicht gelesen werden", ErrSSHSetup)
+			return "", fmt.Errorf("%w: core.sshCommand could not be read", ErrSSHSetup)
 		}
 	}
 	if base == "" {
 		if lookupEnv(env, "GIT_SSH") != "" {
-			return "", fmt.Errorf("%w: GIT_SSH wird nicht unterstützt, bitte stattdessen GIT_SSH_COMMAND verwenden", ErrSSHSetup)
+			return "", fmt.Errorf("%w: GIT_SSH is not supported, please use GIT_SSH_COMMAND instead", ErrSSHSetup)
 		}
 		return "ssh " + batchModeOpt, nil
 	}
 	cmdline, err := withBatchMode(base)
 	if err != nil {
-		return "", fmt.Errorf("%w: GIT_SSH_COMMAND bzw. core.sshCommand ist nicht eindeutig auswertbar, bitte ein einfaches Programm mit Optionen angeben (z. B. ssh -i ~/.ssh/schluessel)", ErrSSHSetup)
+		return "", fmt.Errorf("%w: GIT_SSH_COMMAND or core.sshCommand cannot be parsed unambiguously, please use a plain program with options (e.g. ssh -i ~/.ssh/key)", ErrSSHSetup)
 	}
 	return cmdline, nil
 }
@@ -152,4 +152,4 @@ func checkNoOperators(s string) error {
 	return nil
 }
 
-var errAmbiguous = errors.New("nicht eindeutig")
+var errAmbiguous = errors.New("ambiguous")

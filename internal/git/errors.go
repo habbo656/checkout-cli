@@ -8,7 +8,7 @@ import (
 
 // ErrNotFound ist das Sentinel für "git ist nicht installiert bzw. nicht
 // auffindbar". Prüfbar mit errors.Is; Details liefert *NotFoundError.
-var ErrNotFound = errors.New("git nicht gefunden")
+var ErrNotFound = errors.New("git not found")
 
 // NotFoundError meldet, dass die git-Programmdatei nicht gefunden wurde.
 type NotFoundError struct {
@@ -19,7 +19,7 @@ type NotFoundError struct {
 }
 
 func (e *NotFoundError) Error() string {
-	return "git wurde nicht gefunden. Bitte git installieren und sicherstellen, dass es im PATH liegt."
+	return "git was not found. Please install git and make sure it is in your PATH."
 }
 
 func (e *NotFoundError) Unwrap() error { return e.Err }
@@ -43,7 +43,7 @@ type ExitError struct {
 }
 
 func (e *ExitError) Error() string {
-	return fmt.Sprintf("%s fehlgeschlagen (Exit-Code %d)", commandName(e.Subcommand), e.ExitCode)
+	return fmt.Sprintf("%s failed (exit code %d)", commandName(e.Subcommand), e.ExitCode)
 }
 
 // Details liefert die Fehlerausgabe (stderr) von git, in der URL-Zugangsdaten

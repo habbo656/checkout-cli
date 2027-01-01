@@ -72,7 +72,7 @@ func TestCheckConfigFlag(t *testing.T) {
 			}
 		}
 		err := checkConfigFlag(path, work)
-		if err == nil || !strings.Contains(err.Error(), "--config darf nicht auf .checkout-cli/config.yaml zeigen; ohne --config starten") {
+		if err == nil || !strings.Contains(err.Error(), "--config must not point to .checkout-cli/config.yaml; start without --config") {
 			t.Errorf("%s: unerwartet: %v", name, err)
 		}
 	}

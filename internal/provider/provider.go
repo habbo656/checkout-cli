@@ -62,7 +62,7 @@ func (s Settings) LogValue() slog.Value {
 
 func redacted(token string) string {
 	if token == "" {
-		return "(nicht gesetzt)"
+		return "(not set)"
 	}
 	return "***"
 }
@@ -94,7 +94,7 @@ func New(p config.Provider, pos int) Provider {
 	case "gitlab":
 		apiURL, err = GitLabAPIURL(p.BaseURL)
 	default:
-		return failed{info, fmt.Errorf("%s: unbekannter Provider-Typ", info.Label)}
+		return failed{info, fmt.Errorf("%s: unknown provider type", info.Label)}
 	}
 	if err != nil {
 		return failed{info, fmt.Errorf("%s: %w", info.Label, err)}

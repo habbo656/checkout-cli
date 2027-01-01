@@ -184,7 +184,7 @@ func TestGitHubForeignNextLinkIsRejected(t *testing.T) {
 			if err == nil || repos != nil {
 				t.Fatalf("Fehler ohne Teilergebnis erwartet, bekam %v, %v", repos, err)
 			}
-			if !strings.Contains(err.Error(), "anderen Server") || strings.Contains(err.Error(), foreign.URL) {
+			if !strings.Contains(err.Error(), "different server") || strings.Contains(err.Error(), foreign.URL) {
 				t.Errorf("Meldung = %v", err)
 			}
 			if len(srv.paths()) != 1 {
@@ -207,12 +207,12 @@ func TestGitHubHTTPErrors(t *testing.T) {
 		kind    Kind
 		want    string
 	}{
-		{"401", 401, nil, nil, KindAuth, "Token ungültig oder abgelaufen"},
+		{"401", 401, nil, nil, KindAuth, "token is invalid or has expired"},
 		{"403 Rechte", 403, nil, nil, KindForbidden, "SSO"},
-		{"403 Rate-Limit", 403, map[string]string{"X-RateLimit-Remaining": "0"}, nil, KindRateLimit, "Rate-Limit"},
-		{"429", 429, map[string]string{"Retry-After": "10"}, nil, KindRateLimit, "erneut versuchen in 10s"},
+		{"403 Rate-Limit", 403, map[string]string{"X-RateLimit-Remaining": "0"}, nil, KindRateLimit, "Rate limit"},
+		{"429", 429, map[string]string{"Retry-After": "10"}, nil, KindRateLimit, "try again in 10s"},
 		{"404 Org", 404, nil, []string{"gibts-nicht-org"}, KindNotFound, "Organisation #1 in orgs"},
-		{"500", 500, nil, nil, KindServer, "Serverfehler"},
+		{"500", 500, nil, nil, KindServer, "Server error"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

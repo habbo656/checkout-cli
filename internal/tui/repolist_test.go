@@ -73,7 +73,7 @@ func openRepoList(t *testing.T, cfg *config.Config, ps ...provider.Provider) tea
 	t.Helper()
 	orig := menuItems
 	t.Cleanup(func() { menuItems = orig })
-	menuItems = []menuItem{{"Repo-Liste pflegen", func(c *config.Config, id viewID) tea.Model {
+	menuItems = []menuItem{{"Manage repo list", func(c *config.Config, id viewID) tea.Model {
 		return newRepoListView(c, id, ps)
 	}}}
 	m := tea.Model(newModel(cfg))
@@ -121,7 +121,7 @@ func TestRepoListLoadsAndMarks(t *testing.T) {
 		&fakeProv{name: "gl", repos: []provider.Repo{prepo("gruppe/unter", "beta")}},
 	)
 	v := flat(m.View())
-	for _, want := range []string{"Repo-Liste pflegen", "Auswahl Repo Provider Hinweis", "Angehakt: 0 von 5 · sichtbar: 3", "[ ] org/alpha gh", "[ ] org/leer gh leer", "[ ] gruppe/unter/beta gl"} {
+	for _, want := range []string{"Manage repo list", "Select Repo Provider Note", "Checked: 0 of 5 · visible: 3", "[ ] org/alpha gh", "[ ] org/leer gh empty", "[ ] gruppe/unter/beta gl"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("View enthält %q nicht:\n%s", want, v)
 		}
@@ -133,11 +133,11 @@ func TestRepoListLoadsAndMarks(t *testing.T) {
 	}
 	// A und F blenden ein und aus.
 	m = press(t, m, runes("A"))
-	if v := flat(m.View()); !strings.Contains(v, "org/altlast gh archiviert") || strings.Contains(v, "abzweig") || !strings.Contains(v, "Archivierte (A): an · Forks (F): aus") {
+	if v := flat(m.View()); !strings.Contains(v, "org/altlast gh archived") || strings.Contains(v, "abzweig") || !strings.Contains(v, "Archived (A): on · Forks (F): off") {
 		t.Errorf("nach A:\n%s", v)
 	}
 	m = press(t, m, runes("F"))
-	if v := flat(m.View()); !strings.Contains(v, "org/abzweig gh Fork") || !strings.Contains(v, "Forks (F): an") {
+	if v := flat(m.View()); !strings.Contains(v, "org/abzweig gh fork") || !strings.Contains(v, "Forks (F): on") {
 		t.Errorf("nach F:\n%s", v)
 	}
 	m = press(t, m, runes("A"), runes("F"))
@@ -155,7 +155,7 @@ func TestRepoListShowsLoadingHint(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("Ladebefehl erwartet")
 	}
-	if v := m.View(); !strings.Contains(v, "lädt…") {
+	if v := m.View(); !strings.Contains(v, "Loading") {
 		t.Errorf("Ladehinweis fehlt:\n%s", v)
 	}
 }
@@ -187,7 +187,7 @@ func TestRepoListFilter(t *testing.T) {
 		&fakeProv{name: "gl", repos: []provider.Repo{prepo("team", "delta")}},
 	)
 	m = press(t, m, runes("/"))
-	if !strings.Contains(m.View(), "Suche: █") {
+	if !strings.Contains(m.View(), "Search: █") {
 		t.Errorf("Suchfeld erwartet:\n%s", m.View())
 	}
 	// Sonst Einzeltasten: "a" ist hier Text, hakt nichts an.
@@ -206,7 +206,7 @@ func TestRepoListFilter(t *testing.T) {
 	}
 	// Enter übernimmt den Filter und schließt das Feld; Einzeltasten wirken wieder.
 	m = press(t, m, keyEnter)
-	if v := m.View(); !strings.Contains(v, "Filter: „GL“") || strings.Contains(v, "Suche:") {
+	if v := m.View(); !strings.Contains(v, "Filter: “GL”") || strings.Contains(v, "Search:") {
 		t.Errorf("nach Enter:\n%s", v)
 	}
 	m = press(t, m, keySpace)
@@ -218,7 +218,7 @@ func TestRepoListFilter(t *testing.T) {
 	if !inSubview(m) {
 		t.Fatal("Esc im Suchfeld darf die Ansicht nicht verlassen")
 	}
-	if v := m.View(); strings.Contains(v, "Filter:") || strings.Contains(v, "Suche:") || !strings.Contains(v, "alpha") && !strings.Contains(v, "Alpha") {
+	if v := m.View(); strings.Contains(v, "Filter:") || strings.Contains(v, "Search:") || !strings.Contains(v, "alpha") && !strings.Contains(v, "Alpha") {
 		t.Errorf("nach Esc in der Suche:\n%s", v)
 	}
 	// Teiltext im Namen.
@@ -229,13 +229,13 @@ func TestRepoListFilter(t *testing.T) {
 	}
 	// Kein Treffer.
 	m = typeText(t, m, "zzz")
-	if v := m.View(); !strings.Contains(v, "(keine Treffer)") {
+	if v := m.View(); !strings.Contains(v, "(no matches)") {
 		t.Errorf("keine Treffer erwartet:\n%s", v)
 	}
 	// Leerzeichen im Filter.
 	m = press(t, m, keyEsc, runes("/"))
 	m = typeText(t, m, "a b")
-	if v := m.View(); !strings.Contains(v, "(keine Treffer)") || !strings.Contains(v, "Suche: a b█") {
+	if v := m.View(); !strings.Contains(v, "(no matches)") || !strings.Contains(v, "Search: a b█") {
 		t.Errorf("Leerzeichen:\n%s", v)
 	}
 }
@@ -248,22 +248,22 @@ func TestRepoListCheckAllAndNoneOnlyVisible(t *testing.T) {
 	m = press(t, m, runes("/"))
 	m = typeText(t, m, "a/")
 	m = press(t, m, keyEnter, runes("a"))
-	if v := m.View(); !strings.Contains(v, "Angehakt: 2 von 4") {
+	if v := m.View(); !strings.Contains(v, "Checked: 2 of 4") {
 		t.Errorf("a soll nur gefilterte Einträge anhaken:\n%s", v)
 	}
 	// Filter leeren: das nicht sichtbare archivierte Repo bleibt unangetastet.
 	m = press(t, m, runes("/"), keyEsc, runes("a"))
-	if v := m.View(); !strings.Contains(v, "Angehakt: 3 von 4") {
+	if v := m.View(); !strings.Contains(v, "Checked: 3 of 4") {
 		t.Errorf("a ohne Filter (archivierte bleiben aus):\n%s", v)
 	}
 	m = press(t, m, runes("/"))
 	m = typeText(t, m, "three")
 	m = press(t, m, keyEnter, runes("n"))
-	if v := m.View(); !strings.Contains(v, "Angehakt: 2 von 4") {
+	if v := m.View(); !strings.Contains(v, "Checked: 2 of 4") {
 		t.Errorf("n soll nur sichtbare abwählen:\n%s", v)
 	}
 	m = press(t, m, runes("/"), keyEsc, runes("n"))
-	if v := m.View(); !strings.Contains(v, "Angehakt: 0 von 4") {
+	if v := m.View(); !strings.Contains(v, "Checked: 0 of 4") {
 		t.Errorf("n ohne Filter:\n%s", v)
 	}
 }
@@ -279,7 +279,7 @@ func TestRepoListMovingAndToggling(t *testing.T) {
 	if got := rv(m).cursor; got != 1 {
 		t.Errorf("Cursor sollte auf b stehen, steht auf %d", got)
 	}
-	if !strings.Contains(v, "ungespeicherte Änderungen") {
+	if !strings.Contains(v, "unsaved changes") {
 		t.Errorf("Änderungsanzeige fehlt:\n%s", v)
 	}
 	// Am Anfang/Ende bleibt der Cursor stehen.
@@ -302,23 +302,23 @@ func TestRepoListSavedEntriesAndMissing(t *testing.T) {
 	}
 	m := openRepoList(t, cfg,
 		&fakeProv{name: "gh", repos: []provider.Repo{prepo("org", "alpha"), prepo("org", "neu")}},
-		&fakeProv{name: "gl-down", err: errors.New("gl-down: Server nicht erreichbar.")},
+		&fakeProv{name: "gl-down", err: errors.New("gl-down: Server not reachable.")},
 	)
 	v := flat(m.View())
 	for _, want := range []string{
-		"Angehakt: 4 von 5",
+		"Checked: 4 of 5",
 		"[x] org/alpha gh\n",
 		"[ ] org/neu gh",
-		"[x] org/weg gh nicht gefunden",
-		"[x] x/y (unbekannter Provider) nicht gefunden",
+		"[x] org/weg gh not found",
+		"[x] x/y (unknown provider) not found",
 		"[x] g/z gl-down\n", // Ausfall: kein "nicht gefunden"
-		"! gl-down: Server nicht erreichbar.",
+		"! gl-down: Server not reachable.",
 	} {
 		if !strings.Contains(v, want) {
 			t.Errorf("View enthält %q nicht:\n%s", want, v)
 		}
 	}
-	if strings.Contains(v, "ungespeicherte") {
+	if strings.Contains(v, "unsaved") {
 		t.Errorf("ohne Änderung keine Änderungsanzeige:\n%s", v)
 	}
 	// Nicht gefundene Einträge lassen sich abwählen; Speichern entfernt sie, der
@@ -328,7 +328,7 @@ func TestRepoListSavedEntriesAndMissing(t *testing.T) {
 		t.Fatalf("Cursor auf org/weg erwartet, steht auf %s:\n%s", got, m.View())
 	}
 	m = press(t, m, keySpace, runes("s"))
-	if v := m.View(); !strings.Contains(v, "gespeichert (3 Repos)") {
+	if v := m.View(); !strings.Contains(v, "saved (3 repos)") {
 		t.Errorf("Meldung fehlt:\n%s", v)
 	}
 	got, err := config.LoadRepos(cfg.WorkDir)
@@ -357,7 +357,7 @@ func TestRepoListSaveWritesEntriesSorted(t *testing.T) {
 	if !inSubview(m) {
 		t.Fatal("Speichern muss in der Ansicht bleiben")
 	}
-	if v := m.View(); !strings.Contains(v, "gespeichert (4 Repos)") || strings.Contains(v, "ungespeicherte") {
+	if v := m.View(); !strings.Contains(v, "saved (4 repos)") || strings.Contains(v, "unsaved") {
 		t.Errorf("View:\n%s", v)
 	}
 	got, err := config.LoadRepos(cfg.WorkDir)
@@ -397,16 +397,16 @@ func TestRepoListLeavePrompt(t *testing.T) {
 	t.Run("abbrechen", func(t *testing.T) {
 		m, _ := setup(t)
 		m = press(t, m, keyEsc)
-		if v := flat(m.View()); !inSubview(m) || !strings.Contains(v, "Ungespeicherte Änderungen: speichern oder verwerfen?") || !strings.Contains(v, "s speichern v verwerfen Esc abbrechen") {
+		if v := flat(m.View()); !inSubview(m) || !strings.Contains(v, "Unsaved changes: save or discard?") || !strings.Contains(v, "s save v discard Esc cancel") {
 			t.Fatalf("Rückfrage erwartet:\n%s", m.View())
 		}
 		// Andere Tasten tun in der Rückfrage nichts.
 		m = press(t, m, keySpace, runes("a"), runes("q"))
-		if !strings.Contains(m.View(), "Angehakt: 1 von 2") {
+		if !strings.Contains(m.View(), "Checked: 1 of 2") {
 			t.Errorf("Auswahl darf sich nicht ändern:\n%s", m.View())
 		}
 		m = press(t, m, keyEsc)
-		if !inSubview(m) || strings.Contains(m.View(), "v verwerfen") || strings.Contains(m.View(), "Ungespeicherte Änderungen:") {
+		if !inSubview(m) || strings.Contains(m.View(), "v discard") || strings.Contains(m.View(), "Unsaved changes:") {
 			t.Errorf("Esc in der Rückfrage bricht ab, die Liste bleibt:\n%s", m.View())
 		}
 	})
@@ -440,7 +440,7 @@ func TestRepoListLeavePrompt(t *testing.T) {
 			t.Fatal(err)
 		}
 		m = press(t, m, keyEsc, runes("s"))
-		if !inSubview(m) || !strings.Contains(m.View(), "Speichern fehlgeschlagen") {
+		if !inSubview(m) || !strings.Contains(m.View(), "Saving failed") {
 			t.Errorf("Fehlermeldung und offene Ansicht erwartet:\n%s", m.View())
 		}
 	})
@@ -530,7 +530,7 @@ func TestRepoListDirCollisionAsksForOtherName(t *testing.T) {
 	}
 	m = press(t, m, keyDown, keySpace) // gh b/TOOL: gleicher dir (ohne Groß-/Kleinschreibung)
 	v := flat(m.View())
-	for _, want := range []string{"[ ] b/TOOL gh", "Anderer Verzeichnisname für b/TOOL: █", "Verzeichnisname „TOOL“ ist schon vergeben", "Esc abbrechen, Repo wird nicht angehakt"} {
+	for _, want := range []string{"[ ] b/TOOL gh", "Another directory name for b/TOOL: █", "Directory name “TOOL” is already taken", "Esc cancel, repo stays unchecked"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("Rückfrage erwartet, %q fehlt:\n%s", want, v)
 		}
@@ -539,12 +539,12 @@ func TestRepoListDirCollisionAsksForOtherName(t *testing.T) {
 	m = typeText(t, m, "q a")
 	m = press(t, m, keyBackspace, keyBackspace, keyBackspace, keyBackspace) // leer, ein Backspace zu viel
 	m = typeText(t, m, "tool")                                              // wieder derselbe Name
-	if v := m.View(); !strings.Contains(v, "Anderer Verzeichnisname für b/TOOL: tool█") {
+	if v := m.View(); !strings.Contains(v, "Another directory name for b/TOOL: tool█") {
 		t.Errorf("Eingabe:\n%s", v)
 	}
 	// Der Name wird erneut geprüft: weiter vergeben, Rückfrage bleibt.
 	m = press(t, m, keyEnter)
-	if v := flat(m.View()); !strings.Contains(v, "Verzeichnisname „tool“ ist schon vergeben") || !strings.Contains(v, "[ ] b/TOOL gh") || rv(m).rename == nil {
+	if v := flat(m.View()); !strings.Contains(v, "Directory name “tool” is already taken") || !strings.Contains(v, "[ ] b/TOOL gh") || rv(m).rename == nil {
 		t.Errorf("zweite Prüfung:\n%s", v)
 	}
 	// Ungültige Namen werden ebenfalls abgelehnt (leer, mit Schrägstrich, „..“).
@@ -552,7 +552,7 @@ func TestRepoListDirCollisionAsksForOtherName(t *testing.T) {
 		m = press(t, m, keyBackspace, keyBackspace, keyBackspace, keyBackspace, keyBackspace)
 		m = typeText(t, m, bad)
 		m = press(t, m, keyEnter)
-		if v := m.View(); !strings.Contains(v, "Kein gültiger Ordnername") || rv(m).rename == nil {
+		if v := m.View(); !strings.Contains(v, "Not a valid directory name") || rv(m).rename == nil {
 			t.Errorf("%q muss abgelehnt werden:\n%s", bad, v)
 		}
 	}
@@ -560,7 +560,7 @@ func TestRepoListDirCollisionAsksForOtherName(t *testing.T) {
 	m = press(t, m, keyBackspace, keyBackspace)
 	m = typeText(t, m, "tool-b")
 	m = press(t, m, keyEnter, runes("s"))
-	if v := flat(m.View()); !strings.Contains(v, "[x] b/TOOL gh") || strings.Contains(v, "Anderer Verzeichnisname") || !strings.Contains(v, "gespeichert (2 Repos)") {
+	if v := flat(m.View()); !strings.Contains(v, "[x] b/TOOL gh") || strings.Contains(v, "Another directory name") || !strings.Contains(v, "saved (2 repos)") {
 		t.Errorf("nach Übernahme:\n%s", v)
 	}
 	got, err := config.LoadRepos(cfg.WorkDir)
@@ -576,7 +576,7 @@ func TestRepoListCancelingRenameDoesNotCheck(t *testing.T) {
 	m = typeText(t, m, "anders")
 	m = press(t, m, keyEsc)
 	v := flat(m.View())
-	if !inSubview(m) || rv(m).rename != nil || strings.Contains(v, "Anderer Verzeichnisname") || !strings.Contains(v, "[ ] b/tool gh") || !strings.Contains(v, "Angehakt: 1 von 2") {
+	if !inSubview(m) || rv(m).rename != nil || strings.Contains(v, "Another directory name") || !strings.Contains(v, "[ ] b/tool gh") || !strings.Contains(v, "Checked: 1 of 2") {
 		t.Errorf("Esc bricht nur die Rückfrage ab, das Repo bleibt abgehakt:\n%s", v)
 	}
 	if rv(m).items[1].entry.Dir != "tool" {
@@ -624,14 +624,14 @@ func TestRepoListExistingFolderCollision(t *testing.T) {
 			t.Errorf("%s: Rückfrage = %v\n%s", it.entry.Path, asks, m.View())
 		}
 		if asks {
-			if v := m.View(); !strings.Contains(v, "existiert im Startordner und gehört nicht zu diesem Repo") {
+			if v := m.View(); !strings.Contains(v, "exists in the start directory and does not belong to this repo") {
 				t.Errorf("%s: Grund fehlt:\n%s", it.entry.Path, v)
 			}
 			m = press(t, m, keyEsc)
 		}
 		m = press(t, m, keyDown)
 	}
-	if v := m.View(); !strings.Contains(v, "Angehakt: 4 von 8") {
+	if v := m.View(); !strings.Contains(v, "Checked: 4 of 8") {
 		t.Errorf("vier Repos ohne Kollision:\n%s", v)
 	}
 }
@@ -651,7 +651,7 @@ func TestRepoListRenameIsCheckedAgainstFolders(t *testing.T) {
 	}
 	m = typeText(t, m, "belegt")
 	m = press(t, m, keyEnter)
-	if v := m.View(); rv(m).rename == nil || !strings.Contains(v, "Ordner „belegt“ existiert") {
+	if v := m.View(); rv(m).rename == nil || !strings.Contains(v, "Directory “belegt” exists") {
 		t.Errorf("belegter Ordner:\n%s", v)
 	}
 	// Ein vorhandener Klon dieses Repos ist als Name erlaubt.
@@ -691,7 +691,7 @@ func TestRepoListCheckAllSkipsCollisions(t *testing.T) {
 	)
 	m = press(t, m, runes("a"))
 	v := m.View()
-	if !strings.Contains(v, "3 nicht angehakt (Namenskollision") || !strings.Contains(v, "Angehakt: 2 von 5") || rv(m).rename != nil {
+	if !strings.Contains(v, "3 not checked (name collision") || !strings.Contains(v, "Checked: 2 of 5") || rv(m).rename != nil {
 		t.Errorf("a mit Kollisionen (keine Rückfrage):\n%s", v)
 	}
 	// Nach dem Abwählen ist der Name wieder frei.
@@ -708,7 +708,7 @@ func TestRepoListUnsavableEntryIsRefused(t *testing.T) {
 	m := openRepoList(t, cfg, &fakeProv{name: "gh", repos: []provider.Repo{bad}})
 	m = press(t, m, keySpace)
 	v := flat(m.View())
-	if !strings.Contains(v, "[ ] a/x gh") || !strings.Contains(v, "nicht speicherbar") {
+	if !strings.Contains(v, "[ ] a/x gh") || !strings.Contains(v, "cannot be saved") {
 		t.Errorf("View:\n%s", v)
 	}
 }
@@ -727,7 +727,7 @@ func TestRepoListBlockedByBrokenSavedList(t *testing.T) {
 	p := &countingProv{n: &calls}
 	m := openRepoList(t, cfg, p)
 	v := m.View()
-	if !strings.Contains(v, "Die Repo-Liste lässt sich nicht lesen") || !strings.Contains(v, "dir ist kein einfacher Ordnername") || !strings.Contains(v, "Esc zurück") {
+	if !strings.Contains(v, "The repo list cannot be read") || !strings.Contains(v, "dir is not a simple directory name") || !strings.Contains(v, "Esc back") {
 		t.Errorf("Fehleransicht erwartet:\n%s", v)
 	}
 	if calls.Load() != 0 {
@@ -846,7 +846,7 @@ func TestRepoListShowsLabelNotName(t *testing.T) {
 	// Auch die Suche arbeitet mit dem Label, nicht mit dem Namen.
 	m = press(t, m, runes("/"))
 	m = typeText(t, m, "ghp_")
-	if v := m.View(); !strings.Contains(v, "(keine Treffer)") || strings.Contains(v, tokenName) {
+	if v := m.View(); !strings.Contains(v, "(no matches)") || strings.Contains(v, tokenName) {
 		t.Errorf("Suche nach dem Namen darf nichts finden:\n%s", v)
 	}
 	// Ein gespeicherter Eintrag eines Providers, der nicht im Ergebnis steht,
@@ -855,7 +855,7 @@ func TestRepoListShowsLabelNotName(t *testing.T) {
 		t.Fatal(err)
 	}
 	m = openRepoList(t, cfg, p)
-	if v := flat(m.View()); strings.Contains(v, tokenName) || !strings.Contains(v, "a/b (unbekannter Provider) nicht gefunden") {
+	if v := flat(m.View()); strings.Contains(v, tokenName) || !strings.Contains(v, "a/b (unknown provider) not found") {
 		t.Errorf("unbekannter Provider:\n%s", v)
 	}
 }
@@ -922,10 +922,10 @@ func TestRepoListKeepsSeveralSavedEntriesOfOneRepo(t *testing.T) {
 	}
 	m := openRepoList(t, cfg, &fakeProv{name: "gh", repos: []provider.Repo{prepo("o", "a"), prepo("o", "b")}})
 	v := flat(m.View())
-	if strings.Count(v, "[x] o/a gh\n") != 2 || !strings.Contains(v, "Angehakt: 4 von 5") || strings.Count(v, "o/gone gh nicht gefunden") != 2 {
+	if strings.Count(v, "[x] o/a gh\n") != 2 || !strings.Contains(v, "Checked: 4 of 5") || strings.Count(v, "o/gone gh not found") != 2 {
 		t.Errorf("beide Einträge je Repo erwartet:\n%s", v)
 	}
-	if strings.Contains(v, "ungespeicherte") {
+	if strings.Contains(v, "unsaved") {
 		t.Errorf("keine Änderung erwartet:\n%s", v)
 	}
 	press(t, m, runes("s"))
@@ -1034,7 +1034,7 @@ func TestRepoListCursorRowIsBar(t *testing.T) {
 	}
 	m = press(t, m, runes("/"))
 	m = typeText(t, m, "zzz")
-	if v := m.View(); !strings.Contains(v, "(keine Treffer)") || strings.Contains(strings.Split(v, "\n")[3], "\x1b[30;46m") {
+	if v := m.View(); !strings.Contains(v, "(no matches)") || strings.Contains(strings.Split(v, "\n")[3], "\x1b[30;46m") {
 		t.Errorf("ohne Treffer kein Balken:\n%q", v)
 	}
 }

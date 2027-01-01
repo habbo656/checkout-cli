@@ -245,19 +245,19 @@ func TestNewHTTPError(t *testing.T) {
 		retry  time.Duration
 		want   string
 	}{
-		{"401", 401, nil, KindAuth, 0, "Authentifizierung fehlgeschlagen (HTTP 401)"},
-		{"403", 403, nil, KindForbidden, 0, "Zugriff verweigert (HTTP 403)"},
-		{"403 mit Rate-Limit", 403, h("X-RateLimit-Remaining", "0"), KindRateLimit, 0, "Rate-Limit erreicht (HTTP 403)"},
-		{"403 mit Retry-After", 403, h("Retry-After", "30"), KindRateLimit, 30 * time.Second, "erneut versuchen in 30s"},
-		{"403 mit Rest-Kontingent", 403, h("X-RateLimit-Remaining", "12"), KindForbidden, 0, "Zugriff verweigert"},
-		{"404", 404, nil, KindNotFound, 0, "Nicht gefunden (HTTP 404)"},
-		{"429", 429, h("Retry-After", "60"), KindRateLimit, time.Minute, "Rate-Limit erreicht (HTTP 429)"},
-		{"429 ohne Header", 429, nil, KindRateLimit, 0, "später erneut versuchen"},
-		{"429 Retry-After kaputt", 429, h("Retry-After", "Mon, 01 Jan"), KindRateLimit, 0, "später erneut versuchen"},
-		{"500", 500, nil, KindServer, 0, "Serverfehler (HTTP 500)"},
-		{"503", 503, nil, KindServer, 0, "Serverfehler (HTTP 503)"},
-		{"418", 418, nil, KindOther, 0, "Unerwartete Antwort (HTTP 418)"},
-		{"302", 302, nil, KindOther, 0, "Unerwartete Antwort (HTTP 302)"},
+		{"401", 401, nil, KindAuth, 0, "Authentication failed (HTTP 401)"},
+		{"403", 403, nil, KindForbidden, 0, "Access denied (HTTP 403)"},
+		{"403 mit Rate-Limit", 403, h("X-RateLimit-Remaining", "0"), KindRateLimit, 0, "Rate limit reached (HTTP 403)"},
+		{"403 mit Retry-After", 403, h("Retry-After", "30"), KindRateLimit, 30 * time.Second, "try again in 30s"},
+		{"403 mit Rest-Kontingent", 403, h("X-RateLimit-Remaining", "12"), KindForbidden, 0, "Access denied"},
+		{"404", 404, nil, KindNotFound, 0, "Not found (HTTP 404)"},
+		{"429", 429, h("Retry-After", "60"), KindRateLimit, time.Minute, "Rate limit reached (HTTP 429)"},
+		{"429 ohne Header", 429, nil, KindRateLimit, 0, "try again later"},
+		{"429 Retry-After kaputt", 429, h("Retry-After", "Mon, 01 Jan"), KindRateLimit, 0, "try again later"},
+		{"500", 500, nil, KindServer, 0, "Server error (HTTP 500)"},
+		{"503", 503, nil, KindServer, 0, "Server error (HTTP 503)"},
+		{"418", 418, nil, KindOther, 0, "Unexpected response (HTTP 418)"},
+		{"302", 302, nil, KindOther, 0, "Unexpected response (HTTP 302)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -346,9 +346,9 @@ func TestNewFailuresAreReportedPerProvider(t *testing.T) {
 		env  string
 		want string
 	}{
-		{"Token fehlt", cfgProvider("github", "https://github.com"), "", "Token nicht gesetzt"},
-		{"base_url unbrauchbar", cfgProvider("gitlab", "https://user:"+secret+"@gitlab.com"), "x", "base_url ist keine verwendbare Server-Adresse"},
-		{"unbekannter Typ", cfgProvider("bitbucket", "https://example.com"), "x", "unbekannter Provider-Typ"},
+		{"Token fehlt", cfgProvider("github", "https://github.com"), "", "token not set"},
+		{"base_url unbrauchbar", cfgProvider("gitlab", "https://user:"+secret+"@gitlab.com"), "x", "base_url is not a usable server address"},
+		{"unbekannter Typ", cfgProvider("bitbucket", "https://example.com"), "x", "unknown provider type"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

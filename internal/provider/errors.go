@@ -11,7 +11,7 @@ import (
 
 // ErrNoToken meldet, dass die Token-Umgebungsvariable nicht gesetzt oder leer
 // ist. Der Name der Variable steht nie in der Meldung.
-var ErrNoToken = errors.New("Token nicht gesetzt (Umgebungsvariable prüfen)")
+var ErrNoToken = errors.New("token not set (check the environment variable)")
 
 // Kind ist die Kategorie eines Provider-Fehlers.
 type Kind int
@@ -46,25 +46,25 @@ type Error struct {
 func (e *Error) Error() string {
 	switch e.Kind {
 	case KindAuth:
-		return fmt.Sprintf("%s: Authentifizierung fehlgeschlagen (HTTP %d). Token ungültig oder abgelaufen.", e.Provider, e.Status)
+		return fmt.Sprintf("%s: Authentication failed (HTTP %d). The token is invalid or has expired.", e.Provider, e.Status)
 	case KindForbidden:
-		return fmt.Sprintf("%s: Zugriff verweigert (HTTP %d). Dem Token fehlen Rechte, oder die Organisation verlangt eine SSO-Autorisierung des Tokens.", e.Provider, e.Status)
+		return fmt.Sprintf("%s: Access denied (HTTP %d). The token lacks permissions, or the organisation requires SSO authorisation of the token.", e.Provider, e.Status)
 	case KindNotFound:
-		return fmt.Sprintf("%s: Nicht gefunden (HTTP %d). Org/Gruppe nicht vorhanden, kein Zugriff oder Server-Adresse falsch.", e.Provider, e.Status)
+		return fmt.Sprintf("%s: Not found (HTTP %d). The org/group does not exist, you have no access, or the server address is wrong.", e.Provider, e.Status)
 	case KindRateLimit:
-		msg := fmt.Sprintf("%s: Rate-Limit erreicht (HTTP %d)", e.Provider, e.Status)
+		msg := fmt.Sprintf("%s: Rate limit reached (HTTP %d)", e.Provider, e.Status)
 		if e.RetryAfter > 0 {
-			msg += fmt.Sprintf(", erneut versuchen in %s", e.RetryAfter.Round(time.Second))
+			msg += fmt.Sprintf(", try again in %s", e.RetryAfter.Round(time.Second))
 		} else {
-			msg += ", später erneut versuchen"
+			msg += ", try again later"
 		}
 		return msg + "."
 	case KindServer:
-		return fmt.Sprintf("%s: Serverfehler (HTTP %d).", e.Provider, e.Status)
+		return fmt.Sprintf("%s: Server error (HTTP %d).", e.Provider, e.Status)
 	case KindNetwork:
-		return fmt.Sprintf("%s: Server nicht erreichbar.", e.Provider)
+		return fmt.Sprintf("%s: Server not reachable.", e.Provider)
 	}
-	return fmt.Sprintf("%s: Unerwartete Antwort (HTTP %d).", e.Provider, e.Status)
+	return fmt.Sprintf("%s: Unexpected response (HTTP %d).", e.Provider, e.Status)
 }
 
 func (e *Error) Unwrap() error { return e.Cause }
@@ -101,9 +101,9 @@ func NewHTTPError(label string, status int, header http.Header) *Error {
 func NewNetworkError(label string, err error) error {
 	switch {
 	case errors.Is(err, context.Canceled):
-		return fmt.Errorf("%s: abgebrochen: %w", label, context.Canceled)
+		return fmt.Errorf("%s: aborted: %w", label, context.Canceled)
 	case errors.Is(err, context.DeadlineExceeded):
-		return fmt.Errorf("%s: Zeitüberschreitung: %w", label, context.DeadlineExceeded)
+		return fmt.Errorf("%s: timed out: %w", label, context.DeadlineExceeded)
 	}
 	return &Error{Provider: label, Kind: KindNetwork, Cause: err}
 }

@@ -152,7 +152,7 @@ func TestGitLabForeignNextLinkIsRejected(t *testing.T) {
 				fmt.Fprint(w, glJSON("me/a"))
 			})
 			repos, err := srv.glProvider().ListRepos(context.Background())
-			if err == nil || repos != nil || !strings.Contains(err.Error(), "anderen Server") || strings.Contains(err.Error(), foreign.URL) {
+			if err == nil || repos != nil || !strings.Contains(err.Error(), "different server") || strings.Contains(err.Error(), foreign.URL) {
 				t.Fatalf("erwartet Fehler ohne Teilergebnis, bekam %v, %v", repos, err)
 			}
 			if len(srv.paths()) != 1 {
@@ -203,12 +203,12 @@ func TestGitLabHTTPErrors(t *testing.T) {
 		kind    Kind
 		want    string
 	}{
-		{"401", 401, nil, nil, KindAuth, "Token ungültig oder abgelaufen"},
-		{"403", 403, nil, nil, KindForbidden, "Zugriff verweigert"},
-		{"429", 429, map[string]string{"Retry-After": "10"}, nil, KindRateLimit, "erneut versuchen in 10s"},
-		{"403 Rate-Limit", 403, map[string]string{"Retry-After": "5"}, nil, KindRateLimit, "Rate-Limit"},
-		{"404 Gruppe", 404, nil, []string{"gibts-nicht-gruppe"}, KindNotFound, "Gruppe #1 in groups"},
-		{"500", 500, nil, nil, KindServer, "Serverfehler"},
+		{"401", 401, nil, nil, KindAuth, "token is invalid or has expired"},
+		{"403", 403, nil, nil, KindForbidden, "Access denied"},
+		{"429", 429, map[string]string{"Retry-After": "10"}, nil, KindRateLimit, "try again in 10s"},
+		{"403 Rate-Limit", 403, map[string]string{"Retry-After": "5"}, nil, KindRateLimit, "Rate limit"},
+		{"404 Gruppe", 404, nil, []string{"gibts-nicht-gruppe"}, KindNotFound, "Group #1 in groups"},
+		{"500", 500, nil, nil, KindServer, "Server error"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

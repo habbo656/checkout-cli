@@ -106,7 +106,7 @@ func TestExitError(t *testing.T) {
 	if ee.Subcommand != "status" {
 		t.Errorf("Subcommand = %q", ee.Subcommand)
 	}
-	if got, want := err.Error(), "git status fehlgeschlagen (Exit-Code 128)"; got != want {
+	if got, want := err.Error(), "git status failed (exit code 128)"; got != want {
 		t.Errorf("Error() = %q, erwartet %q", got, want)
 	}
 	if !strings.Contains(ee.Details(), "not a git repository") {
@@ -140,9 +140,9 @@ func TestErrorNeverContainsArgsEnvOrOutput(t *testing.T) {
 	if !errors.As(err, &ee) {
 		t.Fatalf("erwartet *ExitError, bekam %v", err)
 	}
-	if got, want := err.Error(), "git rev-parse fehlgeschlagen (Exit-Code 128)"; got != want {
+	if got, want := err.Error(), "git rev-parse failed (exit code 128)"; got != want {
 		// rev-parse --verify endet mit 128 bzw. 1, je nach Version.
-		if !strings.HasPrefix(got, "git rev-parse fehlgeschlagen (Exit-Code ") {
+		if !strings.HasPrefix(got, "git rev-parse failed (exit code ") {
 			t.Errorf("Error() = %q", got)
 		}
 	}
@@ -177,7 +177,7 @@ func TestGitNotFound(t *testing.T) {
 			if !errors.As(err, &nf) {
 				t.Fatalf("erwartet *NotFoundError, bekam %T", err)
 			}
-			for _, want := range []string{"git", "nicht gefunden", "PATH"} {
+			for _, want := range []string{"git", "not found", "PATH"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("Meldung enthält %q nicht: %s", want, err)
 				}
@@ -343,7 +343,7 @@ func TestGlobalOptionValueNeverInError(t *testing.T) {
 	if ee.Subcommand != "status" || strings.Contains(err.Error(), secret) {
 		t.Errorf("Subcommand = %q, Error() = %s", ee.Subcommand, err)
 	}
-	if err.Error() != "git status fehlgeschlagen (Exit-Code 128)" {
+	if err.Error() != "git status failed (exit code 128)" {
 		t.Errorf("Error() = %q", err)
 	}
 }
@@ -407,7 +407,7 @@ func TestEnvAndArgsNeverInError(t *testing.T) {
 	if err == nil {
 		t.Fatal("Fehler erwartet")
 	}
-	if err.Error() != "git log fehlgeschlagen (Exit-Code 1)" {
+	if err.Error() != "git log failed (exit code 1)" {
 		t.Errorf("Meldung = %s", err)
 	}
 }

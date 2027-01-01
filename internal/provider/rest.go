@@ -78,7 +78,7 @@ func listPages[T any](ctx context.Context, c *restClient, first string, conv fun
 		}
 		var page []T
 		if err := json.Unmarshal(body, &page); err != nil {
-			return nil, fmt.Errorf("%s: unerwartete Antwort (kein gültiges JSON)", c.Label)
+			return nil, fmt.Errorf("%s: unexpected response (not valid JSON)", c.Label)
 		}
 		for _, item := range page {
 			out = append(out, conv(item))
@@ -134,7 +134,7 @@ func nextLink(headers []string, cur, api *url.URL) (string, error) {
 		}
 		u, err := cur.Parse(m[1])
 		if err != nil || u.Scheme != api.Scheme || u.Host != api.Host {
-			return "", fmt.Errorf("Link zur nächsten Seite zeigt auf einen anderen Server und wird nicht verfolgt")
+			return "", fmt.Errorf("the link to the next page points to a different server and is not followed")
 		}
 		return u.String(), nil
 	}

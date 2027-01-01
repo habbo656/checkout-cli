@@ -71,7 +71,7 @@ func (g gitlab) ListRepos(ctx context.Context) ([]Repo, error) {
 		// Verschachtelte Pfade ("a/b") müssen als %2F kodiert werden.
 		firsts = append(firsts, g.APIURL+"/groups/"+url.PathEscape(group)+"/projects?include_subgroups=true&with_shared=false&per_page=100")
 		// Die Position statt des Namens, Config-Werte stehen nicht in Meldungen.
-		labels = append(labels, fmt.Sprintf("Gruppe #%d in groups: ", i+1))
+		labels = append(labels, fmt.Sprintf("Group #%d in groups: ", i+1))
 	}
 	return collect(firsts, labels, func(first string) ([]Repo, error) {
 		return listPages(ctx, g.restClient, first, glProject.repo)

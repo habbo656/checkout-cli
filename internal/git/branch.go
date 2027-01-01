@@ -9,7 +9,7 @@ import (
 // ErrNotMerged meldet, dass `git branch -d` einen Branch nicht löschte, weil er
 // nicht vollständig gemergt ist. Der Fehler umhüllt den *ExitError von git,
 // dessen Details den git-Text liefern.
-var ErrNotMerged = errors.New("Branch ist nicht gemergt")
+var ErrNotMerged = errors.New("branch is not merged")
 
 // notMergedError ist ErrNotMerged mit der Ursache von git.
 type notMergedError struct{ err error }

@@ -20,7 +20,7 @@ const LocalFile = ".checkout-cli/config.yaml"
 
 // ErrExampleCreated wird zurückgegeben, wenn keine Config existierte und
 // eine Beispiel-Config angelegt wurde.
-var ErrExampleCreated = errors.New("Beispiel-Config angelegt")
+var ErrExampleCreated = errors.New("example config created")
 
 type Config struct {
 	Providers []Provider
@@ -150,10 +150,10 @@ func readOptional(path string, allowRepos bool) (*Config, error) {
 func readFile(path string, allowRepos bool) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("Config %s nicht lesbar: %w", path, err)
+		return nil, fmt.Errorf("config %s cannot be read: %w", path, err)
 	}
 	r := &docReader{path: path, allowRepos: allowRepos}
-	multiDocErr := fmt.Errorf("Config %s: enthält mehrere YAML-Dokumente (---), erlaubt ist genau eines", path)
+	multiDocErr := fmt.Errorf("config %s: contains multiple YAML documents (---), only one is allowed", path)
 
 	var cfg *Config
 	var doc yaml.Node
@@ -165,7 +165,7 @@ func readFile(path string, allowRepos bool) (*Config, error) {
 		errs := []error{syntaxError(path, err)}
 		if hasExtraDocuments(data) {
 			// Heuristik: die Datei ließ sich nicht parsen.
-			errs = append(errs, fmt.Errorf("Config %s: möglicherweise mehrere YAML-Dokumente (---), erlaubt ist genau eines", path))
+			errs = append(errs, fmt.Errorf("config %s: possibly multiple YAML documents (---), only one is allowed", path))
 		}
 		return nil, errors.Join(errs...)
 	default:
@@ -192,9 +192,9 @@ var (
 // auszugeben (der Decoder-Text kann Werte enthalten).
 func syntaxError(path string, err error) error {
 	if m := yamlLineRe.FindStringSubmatch(err.Error()); m != nil {
-		return fmt.Errorf("Config %s ist kein gültiges YAML (Zeile %s)", path, m[1])
+		return fmt.Errorf("config %s is not valid YAML (line %s)", path, m[1])
 	}
-	return fmt.Errorf("Config %s ist kein gültiges YAML", path)
+	return fmt.Errorf("config %s is not valid YAML", path)
 }
 
 // hasExtraDocuments erkennt zeilenweise einen zweiten Dokumentstart (---),
@@ -229,7 +229,7 @@ type docReader struct {
 }
 
 func (r *docReader) add(line int, prefix, format string, a ...any) {
-	r.errs = append(r.errs, fmt.Errorf("Config %s: Zeile %d: %s%s", r.path, line, prefix, fmt.Sprintf(format, a...)))
+	r.errs = append(r.errs, fmt.Errorf("config %s: line %d: %s%s", r.path, line, prefix, fmt.Sprintf(format, a...)))
 }
 
 // checkDuplicates meldet doppelte Providernamen innerhalb der Datei. Der
@@ -243,7 +243,7 @@ func (r *docReader) checkDuplicates(cfg *Config) {
 		p.BaseURL = strings.TrimRight(p.BaseURL, "/")
 		if p.Name != "" && seen[p.Name] {
 			p.dupReported = true
-			r.errs = append(r.errs, fmt.Errorf("Config %s: provider %s: name doppelt vergeben", r.path, providerLabel(p.Name, i+1)))
+			r.errs = append(r.errs, fmt.Errorf("config %s: provider %s: duplicate name", r.path, providerLabel(p.Name, i+1)))
 		}
 		seen[p.Name] = true
 	}
@@ -277,15 +277,15 @@ func (r *docReader) config(doc *yaml.Node) *Config {
 		return cfg
 	}
 	if top.Kind != yaml.MappingNode {
-		r.add(top.Line, "", "die oberste Ebene muss ein Mapping mit providers sein")
+		r.add(top.Line, "", "the top level must be a mapping with providers")
 		return cfg
 	}
 	f := r.fields(top, configFields, "")
 	if n, ok := f["target_dir"]; ok {
-		r.add(n.Line, "", "target_dir wird nicht mehr unterstützt; Repos liegen im Startordner")
+		r.add(n.Line, "", "target_dir is no longer supported; repos live in the start directory")
 	}
 	if n, ok := f["repos"]; ok && !r.allowRepos {
-		r.add(n.Line, "", "repos ist nur in der lokalen Config (%s im Startordner) erlaubt", LocalFile)
+		r.add(n.Line, "", "repos is only allowed in the local config (%s in the start directory)", LocalFile)
 	}
 	n, ok := f["providers"]
 	if !ok {
@@ -295,12 +295,12 @@ func (r *docReader) config(doc *yaml.Node) *Config {
 	switch {
 	case isNull(n):
 	case n.Kind != yaml.SequenceNode:
-		r.add(n.Line, "", "Feld providers hat nicht den erwarteten Typ (Liste erwartet)")
+		r.add(n.Line, "", "field providers does not have the expected type (expected a list)")
 	default:
 		for i, item := range n.Content {
 			item = deref(item)
 			if item.Kind != yaml.MappingNode {
-				r.add(item.Line, "", "provider #%d: Eintrag muss ein Mapping sein", i+1)
+				r.add(item.Line, "", "provider #%d: entry must be a mapping", i+1)
 				cfg.Providers = append(cfg.Providers, Provider{badFields: map[string]bool{"name": true, "type": true, "base_url": true, "token_env": true, "protocol": true}})
 				continue
 			}
@@ -317,15 +317,15 @@ func (r *docReader) fields(n *yaml.Node, known []string, prefix string) map[stri
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
 		if k.Kind == yaml.ScalarNode && k.ShortTag() == "!!merge" {
-			r.add(k.Line, prefix, "YAML-Merge-Key << wird nicht unterstützt")
+			r.add(k.Line, prefix, "YAML merge key << is not supported")
 			continue
 		}
 		if k.Kind != yaml.ScalarNode || !contains(known, k.Value) {
-			r.add(k.Line, prefix, "unbekanntes Feld")
+			r.add(k.Line, prefix, "unknown field")
 			continue
 		}
 		if _, dup := out[k.Value]; dup {
-			r.add(k.Line, prefix, "Feld %s mehrfach angegeben", k.Value)
+			r.add(k.Line, prefix, "field %s given more than once", k.Value)
 			continue
 		}
 		out[k.Value] = v
@@ -349,7 +349,7 @@ func (r *docReader) str(n *yaml.Node, prefix, field string) (string, bool) {
 		return "", true
 	}
 	if !isText(n) {
-		r.add(n.Line, prefix, "Feld %s hat nicht den erwarteten Typ (Text erwartet)", field)
+		r.add(n.Line, prefix, "field %s does not have the expected type (expected text)", field)
 		return "", false
 	}
 	return n.Value, true
@@ -362,7 +362,7 @@ func (r *docReader) list(n *yaml.Node, prefix, field string) ([]string, bool) {
 		return nil, true
 	}
 	if n.Kind != yaml.SequenceNode {
-		r.add(n.Line, prefix, "Feld %s hat nicht den erwarteten Typ (Liste erwartet)", field)
+		r.add(n.Line, prefix, "field %s does not have the expected type (expected a list)", field)
 		return nil, false
 	}
 	var out []string
@@ -370,7 +370,7 @@ func (r *docReader) list(n *yaml.Node, prefix, field string) ([]string, bool) {
 	for _, item := range n.Content {
 		item = deref(item)
 		if !isText(item) {
-			r.add(item.Line, prefix, "Feld %s hat nicht den erwarteten Typ (Liste von Texten erwartet)", field)
+			r.add(item.Line, prefix, "field %s does not have the expected type (expected a list of text values)", field)
 			ok = false
 			continue
 		}
@@ -449,7 +449,7 @@ func (c *Config) Validate() error {
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 
 	if len(c.Providers) == 0 {
-		add("keine providers konfiguriert")
+		add("no providers configured")
 	}
 	seen := map[string]bool{}
 	for i, p := range c.Providers {
@@ -458,36 +458,36 @@ func (c *Config) Validate() error {
 
 		if p.Name == "" {
 			if !bad("name") {
-				add("provider %s: name fehlt", label)
+				add("provider %s: name missing", label)
 			}
 		} else if label != p.Name {
 			// Nicht harmloser Name (zu lang, Sonderzeichen, Token-Präfix): kann
 			// sonst in Meldungen und in die Repo-Liste gelangen.
-			add("provider #%d: name muss 1–40 Zeichen aus Buchstaben, Ziffern, - und _ sein", i+1)
+			add("provider #%d: name must be 1–40 characters: letters, digits, - and _", i+1)
 		} else if seen[p.Name] && !p.dupReported {
-			add("provider %s: name doppelt vergeben", label)
+			add("provider %s: duplicate name", label)
 		}
 		seen[p.Name] = true
 
 		switch {
 		case bad("type"):
 		case p.Type == "":
-			add("provider %s: type fehlt", label)
+			add("provider %s: type missing", label)
 		case p.Type == "github":
 			if p.groupsSet || len(p.Groups) > 0 {
-				add("provider %s: groups gilt nur für gitlab, für github orgs verwenden", label)
+				add("provider %s: groups is only valid for gitlab, use orgs for github", label)
 			}
 		case p.Type == "gitlab":
 			if p.orgsSet || len(p.Orgs) > 0 {
-				add("provider %s: orgs gilt nur für github, für gitlab groups verwenden", label)
+				add("provider %s: orgs is only valid for github, use groups for gitlab", label)
 			}
 		default:
-			add("provider %s: type ungültig (erlaubt: github, gitlab)", label)
+			add("provider %s: type invalid (allowed: github, gitlab)", label)
 		}
 		switch {
 		case bad("base_url"):
 		case p.BaseURL == "":
-			add("provider %s: base_url fehlt", label)
+			add("provider %s: base_url missing", label)
 		default:
 			if msg := checkBaseURL(p.BaseURL); msg != "" {
 				add("provider %s: %s", label, msg)
@@ -496,18 +496,18 @@ func (c *Config) Validate() error {
 		switch {
 		case bad("protocol"):
 		case p.Protocol == "":
-			add("provider %s: protocol fehlt", label)
+			add("provider %s: protocol missing", label)
 		case p.Protocol != "ssh" && p.Protocol != "https":
-			add("provider %s: protocol ungültig (erlaubt: ssh, https)", label)
+			add("provider %s: protocol invalid (allowed: ssh, https)", label)
 		}
 		switch {
 		case bad("token_env"):
 		case p.TokenEnv == "":
-			add("provider %s: token_env fehlt", label)
+			add("provider %s: token_env missing", label)
 		case !looksLikeEnvName(p.TokenEnv):
-			add("provider %s: token_env muss der Name einer Umgebungsvariable sein (z. B. GITHUB_TOKEN)", label)
+			add("provider %s: token_env must be the name of an environment variable (e.g. GITHUB_TOKEN)", label)
 		case p.Token() == "":
-			add("provider %s: die in token_env angegebene Umgebungsvariable ist nicht gesetzt", label)
+			add("provider %s: the environment variable named in token_env is not set", label)
 		}
 	}
 	return errors.Join(errs...)
@@ -555,46 +555,46 @@ func providerLabel(name string, pos int) string {
 func checkBaseURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return "base_url ist keine gültige URL"
+		return "base_url is not a valid URL"
 	}
 	if u.Scheme != "https" && u.Scheme != "http" {
-		return "base_url muss mit http:// oder https:// beginnen"
+		return "base_url must start with http:// or https://"
 	}
 	if u.User != nil {
-		return "base_url darf keine Zugangsdaten (user:passwort@) enthalten, Tokens gehören in die Umgebungsvariable aus token_env"
+		return "base_url must not contain credentials (user:password@), tokens belong in the environment variable named in token_env"
 	}
 	host := u.Hostname()
 	if host == "" {
-		return "base_url enthält keinen Host"
+		return "base_url has no host"
 	}
 	if strings.EqualFold(strings.TrimRight(host, "."), "api.github.com") {
-		return "base_url ist die API-Adresse von GitHub; stattdessen https://github.com verwenden"
+		return "base_url is the API address of GitHub; use https://github.com instead"
 	}
 	for _, seg := range strings.Split(u.Path, "/") {
 		if strings.EqualFold(seg, "api") {
-			return "base_url enthält einen API-Pfad: base_url ist die Server-Adresse ohne API-Pfad (z. B. https://github.com, nicht .../api/v3)"
+			return "base_url contains an API path: base_url is the server address without an API path (e.g. https://github.com, not .../api/v3)"
 		}
 	}
 	return ""
 }
 
-const example = `# Konfiguration für checkout-cli.
-# Lokale Ergänzungen: .checkout-cli/config.yaml im Startordner.
-# Provider mit gleichem Namen ersetzen dort den Eintrag aus dieser Datei.
+const example = `# Configuration for checkout-cli.
+# Local additions: .checkout-cli/config.yaml in the start directory.
+# A provider with the same name there replaces the entry from this file.
 
 providers:
   - name: github
     type: github
-    base_url: https://github.com   # Server-Adresse, ohne API-Pfad
+    base_url: https://github.com   # server address, without API path
     token_env: GITHUB_TOKEN
     protocol: ssh          # ssh | https
-    # orgs: [meine-org]    # optional
+    # orgs: [my-org]       # optional
   - name: gitlab
     type: gitlab
     base_url: https://gitlab.com
     token_env: GITLAB_TOKEN
     protocol: ssh
-    # groups: [meine-gruppe]  # optional
+    # groups: [my-group]   # optional
 `
 
 func writeExample(path string) error {

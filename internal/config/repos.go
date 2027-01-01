@@ -70,13 +70,13 @@ func reposSection(path string, doc *yaml.Node) (top, value *yaml.Node, idx int, 
 		return top, nil, -1, nil
 	}
 	if top.Kind != yaml.MappingNode {
-		return nil, nil, -1, fmt.Errorf("Config %s: die oberste Ebene muss ein Mapping sein", path)
+		return nil, nil, -1, fmt.Errorf("config %s: the top level must be a mapping", path)
 	}
 	idx = -1
 	for i := 0; i+1 < len(top.Content); i += 2 {
 		if k := top.Content[i]; k.Kind == yaml.ScalarNode && k.Value == "repos" {
 			if idx >= 0 {
-				return nil, nil, -1, fmt.Errorf("Config %s: Zeile %d: Feld repos mehrfach angegeben", path, k.Line)
+				return nil, nil, -1, fmt.Errorf("config %s: line %d: field repos given more than once", path, k.Line)
 			}
 			idx, value = i, top.Content[i+1]
 		}
@@ -95,7 +95,7 @@ func reposFromDoc(path string, doc *yaml.Node) ([]Repo, error) {
 	case isNull(n):
 		return nil, nil
 	case n.Kind != yaml.SequenceNode:
-		return nil, fmt.Errorf("Config %s: Zeile %d: Feld repos hat nicht den erwarteten Typ (Liste erwartet)", path, n.Line)
+		return nil, fmt.Errorf("config %s: line %d: field repos does not have the expected type (expected a list)", path, n.Line)
 	}
 
 	r := &docReader{path: path}
@@ -105,7 +105,7 @@ func reposFromDoc(path string, doc *yaml.Node) ([]Repo, error) {
 		item = deref(item)
 		prefix := fmt.Sprintf("repos #%d: ", i+1)
 		if item.Kind != yaml.MappingNode {
-			r.add(item.Line, prefix, "Eintrag muss ein Mapping sein")
+			r.add(item.Line, prefix, "entry must be a mapping")
 			continue
 		}
 		f := r.fields(item, repoFields, prefix)
@@ -116,7 +116,7 @@ func reposFromDoc(path string, doc *yaml.Node) ([]Repo, error) {
 		}{{"provider", &e.Provider}, {"path", &e.Path}, {"dir", &e.Dir}, {"ssh_url", &e.SSHURL}, {"https_url", &e.HTTPSURL}} {
 			v, ok := f[s.field]
 			if !ok {
-				r.add(item.Line, prefix, "%s fehlt", s.field)
+				r.add(item.Line, prefix, "%s missing", s.field)
 				continue
 			}
 			val, good := r.str(v, prefix, s.field)
@@ -124,7 +124,7 @@ func reposFromDoc(path string, doc *yaml.Node) ([]Repo, error) {
 				continue
 			}
 			if val == "" {
-				r.add(deref(v).Line, prefix, "%s ist leer", s.field)
+				r.add(deref(v).Line, prefix, "%s is empty", s.field)
 				continue
 			}
 			*s.dst = val
@@ -137,7 +137,7 @@ func reposFromDoc(path string, doc *yaml.Node) ([]Repo, error) {
 		lines = append(lines, item.Line)
 	}
 	for _, d := range duplicateDirs(repos) {
-		r.add(lines[d.idx], fmt.Sprintf("repos #%d: ", d.idx+1), "dir doppelt vergeben (wie repos #%d)", d.first+1)
+		r.add(lines[d.idx], fmt.Sprintf("repos #%d: ", d.idx+1), "duplicate dir (same as repos #%d)", d.first+1)
 	}
 	if len(r.errs) > 0 {
 		return nil, errors.Join(r.errs...)
@@ -151,7 +151,7 @@ func reposFromDoc(path string, doc *yaml.Node) ([]Repo, error) {
 func entryProblems(e Repo, skipEmpty bool) []string {
 	var out []string
 	if e.Dir != "" && !validDir(e.Dir) {
-		out = append(out, "dir ist kein einfacher Ordnername (kein /, \\, . oder .. und keine Steuerzeichen)")
+		out = append(out, "dir is not a simple directory name (no /, \\, . or .. and no control characters)")
 	}
 	for _, u := range []struct {
 		name, val string
@@ -161,7 +161,7 @@ func entryProblems(e Repo, skipEmpty bool) []string {
 			continue
 		}
 		if reason := u.check(u.val); reason != "" {
-			out = append(out, fmt.Sprintf("%s ist keine brauchbare Klon-URL (%s)", u.name, reason))
+			out = append(out, fmt.Sprintf("%s is not a usable clone URL (%s)", u.name, reason))
 		}
 	}
 	return out
@@ -211,7 +211,7 @@ func validateRepos(repos []Repo) error {
 		pos := fmt.Sprintf("repos #%d", i+1)
 		for _, f := range []struct{ name, val string }{{"provider", e.Provider}, {"path", e.Path}, {"dir", e.Dir}, {"ssh_url", e.SSHURL}, {"https_url", e.HTTPSURL}} {
 			if f.val == "" {
-				errs = append(errs, fmt.Errorf("%s: %s fehlt", pos, f.name))
+				errs = append(errs, fmt.Errorf("%s: %s missing", pos, f.name))
 			}
 		}
 		for _, msg := range entryProblems(e, true) {
@@ -219,7 +219,7 @@ func validateRepos(repos []Repo) error {
 		}
 	}
 	for _, d := range duplicateDirs(repos) {
-		errs = append(errs, fmt.Errorf("repos #%d: dir doppelt vergeben (wie repos #%d)", d.idx+1, d.first+1))
+		errs = append(errs, fmt.Errorf("repos #%d: duplicate dir (same as repos #%d)", d.idx+1, d.first+1))
 	}
 	return errors.Join(errs...)
 }
@@ -236,7 +236,7 @@ func ValidateRepos(repos []Repo) error { return validateRepos(repos) }
 // erhalten, neue Dateien bekommen 0644.
 func SaveRepos(workDir string, repos []Repo) error {
 	if err := validateRepos(repos); err != nil {
-		return fmt.Errorf("Repo-Liste ungültig: %w", err)
+		return fmt.Errorf("invalid repo list: %w", err)
 	}
 	path := localPath(workDir)
 	data, doc, err := readDoc(path)
@@ -280,7 +280,7 @@ func SaveRepos(workDir string, repos []Repo) error {
 	} else {
 		switch {
 		case top == nil:
-			return fmt.Errorf("Config %s: die oberste Ebene muss ein Mapping sein", path)
+			return fmt.Errorf("config %s: the top level must be a mapping", path)
 		case isNull(top):
 			top.Kind, top.Tag, top.Value, top.Content = yaml.MappingNode, "!!map", "", nil
 		}
@@ -298,7 +298,7 @@ func SaveRepos(workDir string, repos []Repo) error {
 	// ersetzten Abschnitt, auf den anderswo verwiesen wird). Sonst bleibt das
 	// Original unangetastet.
 	if err := verifyRepos(path, out, repos); err != nil {
-		return fmt.Errorf("Config wurde nicht geschrieben, das Ergebnis wäre ungültig: %w", err)
+		return fmt.Errorf("config was not written, the result would be invalid: %w", err)
 	}
 	return writeAtomic(path, out)
 }
@@ -308,7 +308,7 @@ func encode(doc *yaml.Node) ([]byte, error) {
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
 	if err := enc.Encode(doc); err != nil {
-		return nil, fmt.Errorf("Config konnte nicht kodiert werden: %w", err)
+		return nil, fmt.Errorf("config could not be encoded: %w", err)
 	}
 	if err := enc.Close(); err != nil {
 		return nil, err
@@ -324,7 +324,7 @@ func readDoc(path string) (data []byte, doc *yaml.Node, err error) {
 		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("Config %s nicht lesbar: %w", path, err)
+		return nil, nil, fmt.Errorf("config %s cannot be read: %w", path, err)
 	}
 	doc, err = decodeDoc(path, data)
 	return data, doc, err
@@ -342,7 +342,7 @@ func decodeDoc(path string, data []byte) (*yaml.Node, error) {
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("Config %s: enthält mehrere YAML-Dokumente (---), erlaubt ist genau eines", path)
+		return nil, fmt.Errorf("config %s: contains multiple YAML documents (---), only one is allowed", path)
 	}
 	if len(d.Content) == 0 {
 		return nil, nil
@@ -361,11 +361,11 @@ func verifyRepos(path string, data []byte, want []Repo) error {
 		return err
 	}
 	if len(got) != len(want) {
-		return fmt.Errorf("Config %s: Repo-Liste nach dem Schreiben nicht lesbar", path)
+		return fmt.Errorf("config %s: repo list cannot be read after writing", path)
 	}
 	for i := range got {
 		if got[i] != want[i] {
-			return fmt.Errorf("Config %s: Repo-Liste nach dem Schreiben nicht lesbar", path)
+			return fmt.Errorf("config %s: repo list cannot be read after writing", path)
 		}
 	}
 	return nil
@@ -376,7 +376,7 @@ func verifyRepos(path string, data []byte, want []Repo) error {
 func writeAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("Ordner %s nicht anlegbar: %w", dir, err)
+		return fmt.Errorf("directory %s cannot be created: %w", dir, err)
 	}
 	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(path); err == nil {
@@ -384,26 +384,26 @@ func writeAtomic(path string, data []byte) error {
 	}
 	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
 	if err != nil {
-		return fmt.Errorf("Config %s nicht schreibbar: %w", path, err)
+		return fmt.Errorf("config %s cannot be written: %w", path, err)
 	}
 	defer os.Remove(tmp.Name()) // nach erfolgreichem rename wirkungslos
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
-		return fmt.Errorf("Config %s nicht schreibbar: %w", path, err)
+		return fmt.Errorf("config %s cannot be written: %w", path, err)
 	}
 	if err := tmp.Chmod(mode); err != nil {
 		tmp.Close()
-		return fmt.Errorf("Config %s nicht schreibbar: %w", path, err)
+		return fmt.Errorf("config %s cannot be written: %w", path, err)
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		return fmt.Errorf("Config %s nicht schreibbar: %w", path, err)
+		return fmt.Errorf("config %s cannot be written: %w", path, err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("Config %s nicht schreibbar: %w", path, err)
+		return fmt.Errorf("config %s cannot be written: %w", path, err)
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
-		return fmt.Errorf("Config %s nicht schreibbar: %w", path, err)
+		return fmt.Errorf("config %s cannot be written: %w", path, err)
 	}
 	return nil
 }

@@ -65,11 +65,11 @@ type action struct {
 
 // errStashLeft ergänzt einen Fehler, nach dem die Änderungen des Nutzers noch
 // im Stash liegen.
-var errStashLeft = errors.New("die Änderungen liegen noch im Stash (git stash list)")
+var errStashLeft = errors.New("the changes are still in the stash (git stash list)")
 
 // errResetStopped meldet ein Repo, das wegen des Verlassens nicht mehr
 // zurückgesetzt wurde.
-var errResetStopped = errors.New("nicht zurückgesetzt, weil abgebrochen wurde")
+var errResetStopped = errors.New("not reset because of the abort")
 
 // pullGrace ist die Zeit, die ein laufender Pull nach dem Abbruch noch bekommt:
 // Ihn sofort zu beenden, könnte einen halben Rebase hinterlassen.
@@ -157,13 +157,13 @@ type repoInfo struct {
 func (i repoInfo) text() string {
 	switch {
 	case !i.exists:
-		return "nicht ausgecheckt"
+		return "not checked out"
 	case !i.isRepo:
-		return "Ordner ohne Git-Repo"
+		return "directory without git repo"
 	}
-	s := "ausgecheckt · " + safeText(i.branch)
+	s := "checked out · " + safeText(i.branch)
 	if i.changes {
-		s += " · lokale Änderungen"
+		s += " · local changes"
 	}
 	return s
 }
@@ -198,9 +198,9 @@ func (it checkoutItem) status() string {
 	s := it.baseStatus()
 	switch {
 	case it.resetErr != nil:
-		s += " · Zurücksetzen fehlgeschlagen"
+		s += " · reset failed"
 	case it.reset:
-		s += " · zurückgesetzt"
+		s += " · reset"
 	}
 	return s
 }
@@ -208,28 +208,28 @@ func (it checkoutItem) status() string {
 func (it checkoutItem) baseStatus() string {
 	switch it.state {
 	case stateWaiting:
-		return "wartet"
+		return "waiting"
 	case stateAsking:
-		return "wartet auf Antwort"
+		return "waiting for answer"
 	case stateRunning:
-		return "läuft…"
+		return "running…"
 	case stateFailed:
 		if errors.Is(it.err, git.ErrConflict) {
-			return "Konflikt"
+			return "Conflict"
 		}
-		return "Fehler"
+		return "Error"
 	case stateDone:
 		switch it.out {
 		case outCloned:
-			return "geklont"
+			return "cloned"
 		case outUpdated:
-			return "aktualisiert"
+			return "updated"
 		case outSkipped:
-			return "übersprungen"
+			return "skipped"
 		case outAborted:
-			return "abgebrochen"
+			return "aborted"
 		}
-		return "unverändert"
+		return "unchanged"
 	}
 	return it.info.text()
 }
@@ -318,7 +318,7 @@ func newCheckoutView(cfg *config.Config, id viewID) *checkoutView {
 	for _, r := range repos {
 		label, ok := labels[r.Provider]
 		if !ok {
-			label = "(unbekannter Provider)"
+			label = "(unknown provider)"
 		}
 		v.items = append(v.items, checkoutItem{entry: r, label: label})
 	}
@@ -555,12 +555,12 @@ func resetEntry(ctx context.Context, g *git.Runner, path string, actions []actio
 			// Die zurückgeholten Änderungen wieder in den Stash legen.
 			sha, err := g.Stash(ctx, path)
 			if err != nil {
-				return fmt.Errorf("Zurücksetzen (Änderungen wieder stashen): %w", err)
+				return fmt.Errorf("reset (stashing the changes again): %w", err)
 			}
 			popped, again = true, sha
 		case actSwitched:
 			if err := g.Checkout(ctx, path, a.from); err != nil {
-				return fmt.Errorf("Zurücksetzen (Wechsel zurück auf „%s“): %w", a.from, err)
+				return fmt.Errorf("reset (switching back to “%s”): %w", a.from, err)
 			}
 		case actStashed:
 			var err error
@@ -575,7 +575,7 @@ func resetEntry(ctx context.Context, g *git.Runner, path string, actions []actio
 				err = g.StashApply(ctx, path, a.stash)
 			}
 			if err != nil {
-				return fmt.Errorf("Zurücksetzen (Stash zurückholen): %w", err)
+				return fmt.Errorf("reset (restoring the stash): %w", err)
 			}
 		}
 	}
@@ -633,9 +633,9 @@ func (v *checkoutView) answerConflict(discard bool) (tea.Model, tea.Cmd) {
 	v.running++
 	path, ctx, g := filepath.Join(v.cfg.WorkDir, it.entry.Dir), v.ctx, v.git
 	return v, wrapCmd(v.id, v.sync(idx, func() syncResult {
-		res := syncResult{out: outUpdated, err: fmt.Errorf("%w; Konflikt verworfen", cerr)}
+		res := syncResult{out: outUpdated, err: fmt.Errorf("%w; conflict discarded", cerr)}
 		if err := g.DiscardConflict(context.WithoutCancel(ctx), path); err != nil {
-			res.err = fmt.Errorf("%w; Konflikt verwerfen fehlgeschlagen: %w", cerr, err)
+			res.err = fmt.Errorf("%w; discarding the conflict failed: %w", cerr, err)
 		}
 		return res
 	}))
@@ -786,14 +786,14 @@ func loadInfo(ctx context.Context, g *git.Runner, workDir string, e config.Repo)
 func cloneProblem(ctx context.Context, g *git.Runner, path string, e config.Repo) string {
 	// Ohne eigenes .git würde git ein Repo weiter oben finden.
 	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
-		return "Ordner existiert, ist aber kein Git-Repo"
+		return "directory exists but is not a git repo"
 	}
 	origin, err := g.OriginURL(ctx, path)
 	if err != nil {
-		return "Ordner hat kein Remote „origin“"
+		return "directory has no remote “origin”"
 	}
 	if !sameRemote(origin, e.SSHURL) && !sameRemote(origin, e.HTTPSURL) {
-		return "Ordner hat ein anderes Remote als der Eintrag"
+		return "directory has a different remote than the entry"
 	}
 	return ""
 }
@@ -805,7 +805,7 @@ func findProvider(cfg *config.Config, e config.Repo) (config.Provider, error) {
 			return p, nil
 		}
 	}
-	return config.Provider{}, errors.New("Provider steht nicht (mehr) in der Config")
+	return config.Provider{}, errors.New("provider is not (or no longer) in the config")
 }
 
 // syncEntry klont Eintrag e (Ordner fehlt) oder holt ihn per fetch und
@@ -825,7 +825,7 @@ func syncEntry(ctx context.Context, g *git.Runner, cfg *config.Config, e config.
 		return syncResult{out: outCloned}
 	}
 	if reason := cloneProblem(ctx, g, path, e); reason != "" {
-		return syncResult{err: errors.New(reason + "; nichts verändert")}
+		return syncResult{err: errors.New(reason + "; nothing changed")}
 	}
 	if err := provider.FetchRepo(ctx, g, cfg.WorkDir, p, e); err != nil {
 		return syncResult{err: err}
@@ -945,7 +945,7 @@ func updateEntry(ctx context.Context, g *git.Runner, cfg *config.Config, p confi
 		if err := g.StashPop(local, path, stash); err != nil {
 			if errors.Is(err, git.ErrConflict) {
 				// Der Stash bleibt liegen; der Nutzer entscheidet über den Konflikt.
-				res.ask = &askInfo{conflict: fmt.Errorf("Zurückholen des Stashes: %w", err)}
+				res.ask = &askInfo{conflict: fmt.Errorf("restoring the stash: %w", err)}
 				return res
 			}
 			res.err = fmt.Errorf("%w; %w", err, errStashLeft)
@@ -974,7 +974,7 @@ func undoStash(ctx context.Context, g *git.Runner, path string, res *syncResult)
 		return
 	}
 	res.actions = nil
-	res.err = fmt.Errorf("%w; Branch und Änderungen wiederhergestellt", res.err)
+	res.err = fmt.Errorf("%w; branch and changes restored", res.err)
 }
 
 // listHeight ist die Zahl der Tabellenzeilen, die auf den Bildschirm passen.
@@ -1002,16 +1002,16 @@ func (v *checkoutView) scroll() {
 // summary ist die Statuszeile über der Liste.
 func (v *checkoutView) summary() string {
 	if !v.started {
-		return fmt.Sprintf("%d Repos in der Repo-Liste", len(v.items))
+		return fmt.Sprintf("%d repos in the repo list", len(v.items))
 	}
 	if v.stopping {
-		return "Wird abgebrochen, laufende Schritte werden noch beendet…"
+		return "Aborting, finishing the steps that have begun…"
 	}
 	if v.finished < len(v.items) {
-		return fmt.Sprintf("%d von %d fertig", v.finished, len(v.items))
+		return fmt.Sprintf("%d of %d done", v.finished, len(v.items))
 	}
 	if v.resetting {
-		return "Zurücksetzen läuft…"
+		return "Resetting…"
 	}
 	var cloned, updated, unchanged, skipped, aborted, failed, reset, resetFailed int
 	for _, it := range v.items {
@@ -1038,20 +1038,20 @@ func (v *checkoutView) summary() string {
 	}
 	if v.resetDone {
 		// Die Ergebnisse der Bearbeitung stehen weiter in den Zeilen.
-		return fmt.Sprintf("Abgebrochen und zurückgesetzt: %d Repos zurückgesetzt · %d Fehler beim Zurücksetzen", reset, resetFailed)
+		return fmt.Sprintf("Aborted and reset: %d repos reset · %d errors while resetting", reset, resetFailed)
 	}
-	head := "Fertig"
+	head := "Done"
 	if v.aborted || v.stopped {
-		head = "Abgebrochen"
+		head = "Aborted"
 	}
-	s := fmt.Sprintf("%s: %d geklont · %d aktualisiert · %d unverändert", head, cloned, updated, unchanged)
+	s := fmt.Sprintf("%s: %d cloned · %d updated · %d unchanged", head, cloned, updated, unchanged)
 	if skipped > 0 {
-		s += fmt.Sprintf(" · %d übersprungen", skipped)
+		s += fmt.Sprintf(" · %d skipped", skipped)
 	}
 	if aborted > 0 {
-		s += fmt.Sprintf(" · %d nicht bearbeitet", aborted)
+		s += fmt.Sprintf(" · %d not processed", aborted)
 	}
-	s += fmt.Sprintf(" · %d Fehler/Konflikt", failed)
+	s += fmt.Sprintf(" · %d errors/conflicts", failed)
 	return s
 }
 
@@ -1063,16 +1063,16 @@ func errText(err error) string {
 // Tastenleisten der Ansicht. Die Leiste der Übersicht passt in 80 Spalten nur
 // gekürzt; die Antworten auf die Nachfrage stehen im Statusbereich.
 var (
-	keysCheckBack     = []keyHint{{"Esc", "zurück"}}
-	keysCheckLoad     = []keyHint{{"Esc", "abbrechen und zurück"}}
-	keysCheckOverview = []keyHint{keysMove, {"w", "Default-Branch"}, {"Enter", "alle aktualisieren"}, {"Esc", "zurück"}}
-	keysCheckRun      = []keyHint{keysMove, {"d", "Fehlertext"}, {"Esc", "abbrechen und zurück"}}
-	keysCheckDone     = []keyHint{keysMove, {"d", "Fehlertext"}, {"Esc", "zurück"}}
-	keysCheckAsk      = []keyHint{{"1-5", "Antwort wählen"}, {"Esc", "abbrechen und zurück"}}
-	keysCheckConflict = []keyHint{{"1", "Nur melden"}, {"2", "Zurücksetzen + melden"}, {"Esc", "abbrechen und zurück"}}
-	keysCheckReset    = []keyHint{{"1", "Belassen"}, {"2", "Zurücksetzen"}, {"Esc", "belassen und zurück"}}
-	keysCheckLeave    = []keyHint{{"1", "Weiterarbeiten"}, {"2", "Abbrechen und verlassen"}, {"Esc", "weiterarbeiten"}}
-	keysCheckDetails  = []keyHint{{"Esc/d", "zurück"}}
+	keysCheckBack     = []keyHint{{"Esc", "back"}}
+	keysCheckLoad     = []keyHint{{"Esc", "abort and go back"}}
+	keysCheckOverview = []keyHint{keysMove, {"w", "default branch"}, {"Enter", "update all"}, {"Esc", "back"}}
+	keysCheckRun      = []keyHint{keysMove, {"d", "error text"}, {"Esc", "abort and go back"}}
+	keysCheckDone     = []keyHint{keysMove, {"d", "error text"}, {"Esc", "back"}}
+	keysCheckAsk      = []keyHint{{"1-5", "choose an answer"}, {"Esc", "abort and go back"}}
+	keysCheckConflict = []keyHint{{"1", "Report only"}, {"2", "Discard + report"}, {"Esc", "abort and go back"}}
+	keysCheckReset    = []keyHint{{"1", "Keep"}, {"2", "Reset"}, {"Esc", "keep and go back"}}
+	keysCheckLeave    = []keyHint{{"1", "Continue"}, {"2", "Abort and leave"}, {"Esc", "continue"}}
+	keysCheckDetails  = []keyHint{{"Esc/d", "back"}}
 )
 
 // keys ist die Tastenleiste der Tabellenansicht im aktuellen Zustand.
@@ -1104,7 +1104,7 @@ func (v *checkoutView) footer(l layout) []string {
 	if v.toDefault {
 		box = "[x]"
 	}
-	f := append(l.textLines(mcDim, v.summary()), l.text(mcBase, box+" Vor dem Aktualisieren auf Default-Branch wechseln"))
+	f := append(l.textLines(mcDim, v.summary()), l.text(mcBase, box+" Switch to the default branch before updating"))
 	ask := func(q string, options ...string) {
 		f = append(f, l.textLines(mcWarn, q)...)
 		for _, o := range options {
@@ -1113,28 +1113,28 @@ func (v *checkoutView) footer(l layout) []string {
 	}
 	switch {
 	case v.leaveAsk:
-		ask("? Es wird noch gearbeitet. Wirklich abbrechen und die Ansicht verlassen?",
-			"1 Weiterarbeiten",
-			"2 Abbrechen und verlassen (laufende Klone brechen ab, begonnene Updates werden noch beendet)")
+		ask("? Work is still in progress. Really abort and leave this view?",
+			"1 Continue",
+			"2 Abort and leave (running clones stop, updates that have begun are finished)")
 	case v.resetAsk:
-		ask("? Vorgang abgebrochen. Was soll mit den bereits bearbeiteten Repos geschehen?",
-			"1 Belassen (Zusammenfassung anzeigen)",
-			"2 Zurücksetzen (Branch-Wechsel und Stashes rückgängig)",
-			"Klone und Updates bleiben in beiden Fällen erhalten")
+		ask("? Run aborted. What should happen to the repos already processed?",
+			"1 Keep (show the summary)",
+			"2 Reset (undo branch switches and stashes)",
+			"Clones and pulled commits stay in both cases")
 	case len(v.queue) > 0:
 		it := v.items[v.queue[0]]
 		var q string
 		var options []string
 		if it.ask.conflict != nil {
-			q = "? " + safeText(it.label) + " " + safeText(it.entry.Path) + ": Konflikt beim Zurückholen des Stashes"
-			options = []string{"1 Nur melden (Konfliktzustand bleibt)", "2 Zurücksetzen + melden (Konflikt verwerfen)", "Der Stash bleibt in beiden Fällen erhalten"}
+			q = "? " + safeText(it.label) + " " + safeText(it.entry.Path) + ": conflict while restoring the stash"
+			options = []string{"1 Report only (the conflict stays in place)", "2 Discard + report (the conflict is discarded)", "The stash is kept in both cases"}
 		} else {
-			q = "? " + safeText(it.label) + " " + safeText(it.entry.Path) + ": lokale Änderungen, steht auf „" +
-				safeText(it.ask.branch) + "“ (Default-Branch: „" + safeText(it.ask.def) + "“)"
-			options = []string{"1 Überspringen · 2 Stashen · 3 Stashen + zurückholen", "4 Nur aktualisieren · 5 Vorgang abbrechen"}
+			q = "? " + safeText(it.label) + " " + safeText(it.entry.Path) + ": local changes, currently on “" +
+				safeText(it.ask.branch) + "” (default branch: “" + safeText(it.ask.def) + "”)"
+			options = []string{"1 Skip · 2 Stash · 3 Stash + restore", "4 Update only · 5 Abort run"}
 		}
 		if n := len(v.queue) - 1; n > 0 {
-			q += fmt.Sprintf(" · %d weitere warten", n)
+			q += fmt.Sprintf(" · %d more waiting", n)
 		}
 		ask(q, options...)
 	default:
@@ -1148,26 +1148,26 @@ func (v *checkoutView) footer(l layout) []string {
 }
 
 func (v *checkoutView) View() string {
-	const title = "Auschecken / Aktualisieren"
+	const title = "Check out / update"
 	l := newLayout(v.width, v.height)
 
 	if v.blocked != nil {
-		body := []string{"", l.text(mcErr, "Die Repo-Liste lässt sich nicht lesen:")}
+		body := []string{"", l.text(mcErr, "The repo list cannot be read:")}
 		for _, s := range strings.Split(v.blocked.Error(), "\n") {
 			body = append(body, l.textLines(mcBase, "  "+safeText(s))...)
 		}
-		body = append(body, "", l.text(mcDim, "Config-Datei korrigieren und neu öffnen."))
+		body = append(body, "", l.text(mcDim, "Fix the config file and open this view again."))
 		return l.render(title, body, keysCheckBack)
 	}
 	if len(v.items) == 0 {
-		body := append([]string{""}, l.textLines(mcBase, "Die Repo-Liste ist leer. Wähle zuerst unter „Repo-Liste pflegen“ Repos aus.")...)
+		body := append([]string{""}, l.textLines(mcBase, "The repo list is empty. Choose repos with “Manage repo list” first.")...)
 		return l.render(title, body, keysCheckBack)
 	}
 	if v.details {
 		return v.detailsView(l, title)
 	}
 	if v.loading {
-		return l.render(title, []string{"", l.text(mcBase, "Übersicht lädt…")}, keysCheckLoad)
+		return l.render(title, []string{"", l.text(mcBase, "Loading overview…")}, keysCheckLoad)
 	}
 
 	rows := make([]tableRow, len(v.items))
@@ -1191,7 +1191,7 @@ func (v *checkoutView) detailsView(l layout, title string) string {
 			body = append(body, l.textLines(mcBase, "  "+safeText(s))...)
 		}
 	} else {
-		body = append(body, l.text(mcDim, "  (keine Ausgabe von git)"))
+		body = append(body, l.text(mcDim, "  (no output from git)"))
 	}
 	return l.render(title, body, keysCheckDetails)
 }

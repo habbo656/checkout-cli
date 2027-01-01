@@ -74,7 +74,7 @@ A small terminal tool. In a directory of my choice I pick the repositories that 
 - The default branch is read locally from `origin/HEAD` and refreshed on every fetch.
 - Branches are deleted within one repository only, never across repositories.
 - All views share the same layout building blocks. Text from external sources is escaped before it is displayed.
-- User-facing text, documentation and issues are English. Not implemented yet for the user interface: its text is still German and will be migrated.
+- User-facing text, documentation and issues are English.
 
 ## Testing Decisions
 
