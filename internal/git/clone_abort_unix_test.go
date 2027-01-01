@@ -127,3 +127,21 @@ exec git "$@"`)
 		t.Errorf("Inhalt des vorhandenen Ordners = %q, %v", b, err)
 	}
 }
+
+// Beim Abbruch kommt erst SIGTERM: git hat Zeit, selbst aufzuräumen.
+func TestCancelLetsGitCleanUp(t *testing.T) {
+	dir := t.TempDir()
+	pidFile, cleaned := filepath.Join(dir, "pid"), filepath.Join(dir, "aufgeraeumt")
+	r := testRunner()
+	r.Path = writeScript(t, dir, "git", `for a in "$@"; do [ "$a" = clone ] && {
+  trap 'sleep 0.2; touch "`+cleaned+`"; exit 1' TERM
+  sleep 30 &
+  echo $! > '`+pidFile+`'
+  wait
+}; done
+exec git "$@"`)
+	waitForExit(t, abortClone(t, r, t.TempDir(), "git@example.com:r.git", pidFile))
+	if _, err := os.Stat(cleaned); err != nil {
+		t.Errorf("git konnte nach dem Abbruch nicht aufräumen: %v", err)
+	}
+}
