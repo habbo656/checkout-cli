@@ -96,7 +96,8 @@ func graceContext(ctx context.Context, d time.Duration) (context.Context, contex
 // workTracker counts work in progress, so that the program can wait for it
 // before it ends (Ctrl+C). notes are notes on repos whose result nobody sees
 // any more after closing. open are the notes on entries whose question about a
-// conflict the user has not dealt with yet; they are held here and not derived
+// conflict the user has not dealt with yet, or whose failed removal the view has
+// not shown yet; they are held here and not derived
 // from the queue, because a result may not have reached the view when the
 // program ends.
 type workTracker struct {

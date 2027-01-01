@@ -103,6 +103,8 @@ Removes **one** repo at a time: the directory `<start directory>/<dir>` is delet
 3. **Confirm:** The tool always asks: `1` removes, `2` or `Esc` cancels. If there is unsecured work, a warning on a red background is shown above the question in the status area and lists it (changes, branches with the number of commits); if there are more branches than fit in the status area, the list is shortened ("… and N more branches with unpushed commits") and the question stays visible. If the directory is missing, only the entry is removed from the list.
 4. **Result:** First the directory is deleted, then the entry is removed from `.checkout-cli/config.yaml`. On success the view returns directly to the updated repo selection (the cursor is on the neighbouring entry) and briefly shows `<repo> removed` in the status area; the message disappears with the next key. If deleting the directory or writing the list fails, the entry stays in the list; in both cases the view shows the error, and `Esc` leads to the repo selection.
 
+**Quitting during a removal:** A removal that has begun cannot be aborted. `Ctrl+C` quits without asking, but the program first waits until the directory is deleted and the entry is removed. If one of these steps fails, it prints a note in the terminal that names the repo and the failed step; on success it prints nothing.
+
 | Key | Effect |
 |---|---|
 | `↑` / `↓`, `k` / `j` | Move the cursor (the list scrolls) |
