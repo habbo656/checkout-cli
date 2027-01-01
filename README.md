@@ -329,3 +329,13 @@ Personal Access Token (gitlab.com und eigene Server gleichermaßen):
 Schreibrechte (`api`, `write_repository`) werden nicht benötigt.
 
 Ohne `groups` lädt das Tool alle Projekte, bei denen du Mitglied bist (`membership=true`). Mit `groups` lädt es die Projekte der Gruppen samt Untergruppen (nicht die nur mit der Gruppe geteilten Projekte); verschachtelte Gruppen gibst du mit Pfad an, z. B. `groups: [firma/team-a]`. Meldet das Tool für eine Gruppe „Nicht gefunden“ (HTTP 404), existiert sie nicht, oder du hast keinen Zugriff. Bei „Authentifizierung fehlgeschlagen“ (HTTP 401) ist der Token ungültig oder abgelaufen, bei „Zugriff verweigert“ (HTTP 403) fehlen ihm Rechte.
+
+## License
+
+[PolyForm Internal Use License 1.0.0](LICENSE.md) with an additional permission for personal use. In short:
+
+- You may use checkout-cli for free, privately and within your company.
+- You may modify it for your own use.
+- You may not distribute it, neither the original nor a modified version, whether paid or free of charge.
+
+Only the text in [LICENSE.md](LICENSE.md) is binding. This is a source-available project, not open source.
