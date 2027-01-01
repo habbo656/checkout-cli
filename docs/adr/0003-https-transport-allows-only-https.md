@@ -1,0 +1,8 @@
+# HTTPS transport allows only HTTPS
+
+When git runs with the HTTPS transport, every other protocol is forbidden, including plain `http`. Without this, a `url.<base>.insteadOf` rule in the user's git config could silently start ssh, bypassing the checks from ADR-0001, or send a token in clear text.
+
+## Consequences
+
+- A GitLab server that only offers `http` can be listed, but not cloned with `protocol: https`.
+- The transport must match the URL git actually uses. It is currently derived from the provider's `protocol`, which breaks clones made with the other protocol (see issue #3).
