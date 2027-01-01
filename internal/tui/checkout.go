@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -66,6 +68,10 @@ type action struct {
 // the stash.
 var errStashLeft = errors.New("the changes are still in the stash (git stash list)")
 
+// errDiscarded is added to the conflict the user has answered with "Discard +
+// report", once it is discarded.
+var errDiscarded = errors.New("conflict discarded")
+
 // errResetStopped reports a repo that was not reset any more because the view
 // was left.
 var errResetStopped = errors.New("not reset because of the abort")
@@ -89,12 +95,16 @@ func graceContext(ctx context.Context, d time.Duration) (context.Context, contex
 
 // workTracker counts work in progress, so that the program can wait for it
 // before it ends (Ctrl+C). notes are notes on repos whose result nobody sees
-// any more after closing.
+// any more after closing. open are the notes on entries whose question about a
+// conflict the user has not dealt with yet; they are held here and not derived
+// from the queue, because a result may not have reached the view when the
+// program ends.
 type workTracker struct {
 	mu     sync.Mutex
 	wg     sync.WaitGroup
 	closed bool
 	notes  []string
+	open   map[int]string // by index of the entry
 }
 
 // begin registers work; false if the view is already closed.
@@ -116,6 +126,35 @@ func (w *workTracker) end(note string) {
 	}
 	w.mu.Unlock()
 	w.wg.Done()
+}
+
+// hold keeps note for entry idx until settle.
+func (w *workTracker) hold(idx int, note string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.open == nil {
+		w.open = map[int]string{}
+	}
+	w.open[idx] = note
+}
+
+// settle drops the note held for entry idx.
+func (w *workTracker) settle(idx int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.open, idx)
+}
+
+// wait waits for work in progress and returns all notes.
+func (w *workTracker) wait() []string {
+	w.wg.Wait()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	notes := slices.Clone(w.notes)
+	for _, idx := range slices.Sorted(maps.Keys(w.open)) {
+		notes = append(notes, w.open[idx])
+	}
+	return notes
 }
 
 func (w *workTracker) close() {
@@ -247,10 +286,14 @@ type syncResult struct {
 
 // leftover returns the error if the repo was left in a state the user has to
 // take care of (changes in the stash, conflict, remains of a stopped pull or of
-// a clone), otherwise nil.
+// a clone), otherwise nil. A conflict discarded on request is not one of them:
+// the user has already dealt with it.
 func (r syncResult) leftover() error {
 	if r.ask != nil {
 		return r.ask.conflict
+	}
+	if errors.Is(r.err, errDiscarded) {
+		return nil
 	}
 	for _, left := range []error{errStashLeft, git.ErrConflict, git.ErrPullStopped, git.ErrPartialClone} {
 		if errors.Is(r.err, left) {
@@ -290,7 +333,7 @@ type checkoutView struct {
 	leaveAsk  bool  // Esc while work is in progress: the question Continue / Abort and leave is open
 	stopping  bool  // abort confirmed, steps in progress are still finishing
 	stopped   bool  // aborted, the view stays open because of a note
-	kept      bool  // the abort left something behind that the user has to know about
+	kept      int   // entry in which the abort left something behind that the user has to know about, -1 for none
 	queue     []int // entries waiting for an answer (the first one is asked)
 	items     []checkoutItem
 	next      int  // next entry to be started
@@ -307,7 +350,7 @@ type checkoutView struct {
 
 func newCheckoutView(cfg *config.Config, id viewID) *checkoutView {
 	ctx, cancel := context.WithCancel(context.Background())
-	v := &checkoutView{id: id, cfg: cfg, git: git.New(), ctx: ctx, cancel: cancel, width: 80, height: 24}
+	v := &checkoutView{id: id, cfg: cfg, git: git.New(), ctx: ctx, cancel: cancel, kept: -1, width: 80, height: 24}
 	repos, err := config.LoadRepos(cfg.WorkDir)
 	if err != nil {
 		v.blocked = err
@@ -354,11 +397,9 @@ func (v *checkoutView) Close() {
 }
 
 // Wait waits after Close until steps that have begun have ended cleanly, and
-// returns notes on repos in which something was left behind (see Run).
-func (v *checkoutView) Wait() []string {
-	v.work.wg.Wait()
-	return v.work.notes
-}
+// returns notes on repos in which something was left behind (see Run), also for
+// questions about a conflict that are still open.
+func (v *checkoutView) Wait() []string { return v.work.wait() }
 
 // sync carries out the step of work f on entry idx and reports its result.
 func (v *checkoutView) sync(idx int, f func() syncResult) tea.Cmd {
@@ -371,6 +412,10 @@ func (v *checkoutView) sync(idx int, f func() syncResult) tea.Cmd {
 		note := ""
 		if err := res.leftover(); err != nil {
 			note = safeText(path) + ": " + errText(err)
+		}
+		if res.ask != nil && res.ask.conflict != nil {
+			v.work.hold(idx, note+"; the conflict stays in place; "+errText(errStashLeft))
+			note = ""
 		}
 		v.work.end(note)
 		return syncDoneMsg{idx: idx, syncResult: res}
@@ -405,7 +450,10 @@ func (v *checkoutView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		v.running--
 		if v.stopping {
 			if err := msg.leftover(); err != nil {
-				v.kept = true
+				// A question the user has never seen takes precedence.
+				if v.kept < 0 || msg.ask != nil {
+					v.kept = msg.idx
+				}
 				v.finish(msg.idx, outUpdated, err)
 			} else if msg.ask != nil || errors.Is(msg.err, context.Canceled) {
 				v.finish(msg.idx, outAborted, nil)
@@ -433,7 +481,9 @@ func (v *checkoutView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if err := msg.errs[i]; err != nil {
 				v.items[i].resetErr = err
-				v.kept = true
+				if v.kept < 0 {
+					v.kept = i
+				}
 			} else {
 				v.items[i].reset = true
 			}
@@ -458,12 +508,14 @@ func (v *checkoutView) askReset() {
 
 // dropPending ends all entries that are not being worked on yet: the waiting
 // ones and those with an open question. A question about a conflict ends like
-// "Report only".
+// "Report only"; kept is then the last one in the queue, because the user may
+// have seen only the first one.
 func (v *checkoutView) dropPending() {
 	v.next = len(v.items)
 	for _, i := range v.queue {
 		if c := v.items[i].ask.conflict; c != nil {
 			v.finish(i, outUpdated, c)
+			v.kept = i
 		} else {
 			v.finish(i, outAborted, nil)
 		}
@@ -476,36 +528,42 @@ func (v *checkoutView) dropPending() {
 	}
 }
 
-// stop aborts after the prompt. Steps that have begun still end cleanly; only
-// then does stopDone leave the view.
+// stop aborts the run and drops the open questions. Steps that have begun still
+// end cleanly; only then does stopDone leave the view.
 func (v *checkoutView) stop() tea.Cmd {
-	v.leaveAsk = false
-	if !v.busy() {
-		return backCmd(v.id)
-	}
-	v.stopping, v.kept = true, false
+	v.leaveAsk, v.resetAsk = false, false
+	v.stopping, v.kept = true, -1
 	v.cancel()
 	v.dropPending()
-	return nil
+	return v.stopDone()
+}
+
+// leaveQuestion handles Esc on a question while nothing is in progress. The
+// user has seen the visible question, but not the ones waiting behind it: if one
+// of them is about a conflict, the view stays open and shows it.
+func (v *checkoutView) leaveQuestion() (tea.Model, tea.Cmd) {
+	for _, i := range v.queue[1:] {
+		if v.items[i].ask.conflict != nil {
+			return v, v.stop()
+		}
+	}
+	return v.leave()
 }
 
 // stopDone leaves the view as soon as nothing is in progress any more after
 // stop. If something was left behind in a repo (stash, conflict, rebase), the
-// view stays open and shows it.
+// view stays open and shows it. Conflicts answered before do not count.
 func (v *checkoutView) stopDone() tea.Cmd {
 	if v.busy() {
 		return nil
 	}
 	v.stopping = false
-	if !v.kept {
+	if v.kept < 0 {
 		return backCmd(v.id)
 	}
-	v.stopped = true
+	v.stopped, v.cursor = true, v.kept
 	for i := range v.items {
-		if it := v.items[i]; it.resetErr != nil || (syncResult{err: it.err}).leftover() != nil {
-			v.cursor = i
-			break
-		}
+		v.work.settle(i) // the view shows it now
 	}
 	return nil
 }
@@ -585,7 +643,8 @@ func resetEntry(ctx context.Context, g *git.Runner, path string, actions []actio
 	return nil
 }
 
-// finish ends entry idx with the result out or the error err.
+// finish ends entry idx with the result out or the error err. During an abort
+// the note on an open conflict is held until stopDone shows it.
 func (v *checkoutView) finish(idx int, out outcome, err error) {
 	it := &v.items[idx]
 	it.out, it.err, it.ask = out, err, nil
@@ -594,6 +653,9 @@ func (v *checkoutView) finish(idx int, out outcome, err error) {
 		it.state = stateFailed
 	}
 	v.finished++
+	if !v.stopping {
+		v.work.settle(idx)
+	}
 }
 
 // answer handles the answer dec to the prompt for the first entry in the queue.
@@ -632,10 +694,11 @@ func (v *checkoutView) answerConflict(discard bool) (tea.Model, tea.Cmd) {
 		return v, nil
 	}
 	it.state, it.ask = stateRunning, nil
+	v.work.settle(idx)
 	v.running++
 	path, ctx, g := filepath.Join(v.cfg.WorkDir, it.entry.Dir), v.ctx, v.git
 	return v, wrapCmd(v.id, v.sync(idx, func() syncResult {
-		res := syncResult{out: outUpdated, err: fmt.Errorf("%w; conflict discarded", cerr)}
+		res := syncResult{out: outUpdated, err: fmt.Errorf("%w; %w", cerr, errDiscarded)}
 		if err := g.DiscardConflict(context.WithoutCancel(ctx), path); err != nil {
 			res.err = fmt.Errorf("%w; discarding the conflict failed: %w", cerr, err)
 		}
@@ -686,7 +749,7 @@ func (v *checkoutView) key(s string) (tea.Model, tea.Cmd) {
 	if len(v.queue) > 0 && v.items[v.queue[0]].ask.conflict != nil {
 		switch s {
 		case "esc":
-			return v.leave()
+			return v.leaveQuestion()
 		case "1":
 			return v.answerConflict(false)
 		case "2":
@@ -697,7 +760,7 @@ func (v *checkoutView) key(s string) (tea.Model, tea.Cmd) {
 	if len(v.queue) > 0 {
 		switch s {
 		case "esc":
-			return v.leave()
+			return v.leaveQuestion()
 		case "1":
 			return v.answer(decSkip)
 		case "2":
