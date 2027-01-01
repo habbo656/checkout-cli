@@ -178,22 +178,22 @@ func TestSSHFailClosed(t *testing.T) {
 
 	t.Run("GIT_SSH", func(t *testing.T) {
 		err := run(t, "", "GIT_SSH=/usr/bin/ssh")
-		assertSSHError(t, err, "GIT_SSH wird nicht unterstützt")
+		assertSSHError(t, err, "GIT_SSH is not supported")
 		assertSSHError(t, err, "GIT_SSH_COMMAND")
 	})
 	t.Run("komplexes GIT_SSH_COMMAND", func(t *testing.T) {
 		err := run(t, "", "GIT_SSH_COMMAND=FOO=geheim ssh -i k")
-		assertSSHError(t, err, "nicht eindeutig auswertbar")
+		assertSSHError(t, err, "cannot be parsed unambiguously")
 		if strings.Contains(err.Error(), "geheim") {
 			t.Errorf("Meldung enthält den Wert: %s", err)
 		}
 	})
 	t.Run("komplexes core.sshCommand", func(t *testing.T) {
-		assertSSHError(t, run(t, "[core]\n\tsshCommand = env X=1 ssh\n"), "nicht eindeutig auswertbar")
+		assertSSHError(t, run(t, "[core]\n\tsshCommand = env X=1 ssh\n"), "cannot be parsed unambiguously")
 	})
 	t.Run("core.sshCommand nicht lesbar", func(t *testing.T) {
 		// Kaputte Config: git config scheitert mit einem anderen Code als 1.
-		assertSSHError(t, run(t, "[core\n\tsshCommand = ssh\n"), "core.sshCommand konnte nicht gelesen werden")
+		assertSSHError(t, run(t, "[core\n\tsshCommand = ssh\n"), "core.sshCommand could not be read")
 	})
 	t.Run("Unterkommando ohne Remote ist nicht betroffen", func(t *testing.T) {
 		if err := os.WriteFile(cfg, []byte(""), 0o644); err != nil {

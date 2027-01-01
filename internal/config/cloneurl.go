@@ -31,13 +31,13 @@ func checkWebURL(raw string, schemes ...string) string {
 	u, err := url.Parse(raw)
 	switch {
 	case err != nil:
-		return "ungültig"
+		return "invalid"
 	case !slices.Contains(schemes, u.Scheme):
-		return "kein " + strings.Join(schemes, "/")
+		return "not " + strings.Join(schemes, "/")
 	case u.Hostname() == "":
-		return "ohne Host"
+		return "no host"
 	case u.User != nil:
-		return "enthält Zugangsdaten"
+		return "contains credentials"
 	}
 	return ""
 }
@@ -50,22 +50,22 @@ func CheckSSHURL(raw string) string {
 		u, err := url.Parse(raw)
 		switch {
 		case err != nil:
-			return "ungültig"
+			return "invalid"
 		case u.Scheme != "ssh":
-			return "kein ssh"
+			return "not ssh"
 		case u.Hostname() == "":
-			return "ohne Host"
+			return "no host"
 		}
 		if u.User != nil {
 			if _, hasPassword := u.User.Password(); hasPassword {
-				return "enthält Zugangsdaten"
+				return "contains credentials"
 			}
 		}
 		return ""
 	}
 	// "::" ist die Helper-Syntax von git (`ext::...`), keine SCP-Form.
 	if strings.Contains(raw, "::") || !scpLikeRe.MatchString(raw) {
-		return "ungültig"
+		return "invalid"
 	}
 	return ""
 }
@@ -76,15 +76,15 @@ var scpLikeRe = regexp.MustCompile(`^([^@/\s:]+@)?[^@/\s:]+:[^\s]+$`)
 func commonURLCheck(raw string) string {
 	switch {
 	case raw == "":
-		return "fehlt"
+		return "missing"
 	case strings.HasPrefix(raw, "-"):
-		return "beginnt mit -"
+		return "starts with -"
 	case strings.ContainsAny(raw, "?#"):
-		return "enthält Query oder Fragment"
+		return "contains a query or fragment"
 	}
 	for _, c := range raw {
 		if c <= ' ' || c == 0x7f {
-			return "enthält Leer- oder Steuerzeichen"
+			return "contains whitespace or control characters"
 		}
 	}
 	return ""

@@ -27,7 +27,7 @@ const (
 
 // errNotRepo meldet einen Ordner, der kein eigenes Git-Repo ist. Er wird nicht
 // gelöscht: Es ließe sich nicht prüfen, ob etwas verloren ginge.
-var errNotRepo = errors.New("der Ordner ist kein Git-Repo")
+var errNotRepo = errors.New("the directory is not a git repo")
 
 // removeRepo ist ein Eintrag der Repo-Liste.
 type removeRepo struct {
@@ -92,7 +92,7 @@ func newRemoveView(cfg *config.Config, id viewID) *removeView {
 	for _, r := range repos {
 		label, ok := labels[r.Provider]
 		if !ok {
-			label = "(unbekannter Provider)"
+			label = "(unknown provider)"
 		}
 		_, err := os.Lstat(filepath.Join(cfg.WorkDir, r.Dir))
 		v.repos = append(v.repos, removeRepo{entry: r, label: label, missing: errors.Is(err, os.ErrNotExist)})
@@ -140,7 +140,7 @@ func (v *removeView) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return v, nil
 		}
 		// Erfolg: direkt zurück zur Auswahl ohne den entfernten Eintrag.
-		v.notice = safeText(v.repos[v.repo].entry.Path) + " entfernt"
+		v.notice = safeText(v.repos[v.repo].entry.Path) + " removed"
 		v.repos = append(v.repos[:v.repo], v.repos[v.repo+1:]...)
 		v.toRepos()
 	case tea.KeyMsg:
@@ -286,34 +286,34 @@ func (v *removeView) scroll() {
 
 func commits(n int) string {
 	if n == 1 {
-		return "1 Commit"
+		return "1 commit"
 	}
-	return fmt.Sprintf("%d Commits", n)
+	return fmt.Sprintf("%d commits", n)
 }
 
 // Tastenleisten der Ansicht.
 var (
-	keysRemBack   = []keyHint{{"Esc", "zurück"}}
-	keysRemRepos  = []keyHint{keysMove, {"Enter", "Repo entfernen"}, {"Esc", "zurück"}}
-	keysRemCheck  = []keyHint{{"Esc", "abbrechen und zurück"}}
-	keysRemAsk    = []keyHint{{"1", "Entfernen"}, {"2", "Abbrechen"}, {"Esc", "Abbrechen"}}
-	keysRemResult = []keyHint{{"Esc", "zurück zur Repo-Auswahl"}}
+	keysRemBack   = []keyHint{{"Esc", "back"}}
+	keysRemRepos  = []keyHint{keysMove, {"Enter", "remove repo"}, {"Esc", "back"}}
+	keysRemCheck  = []keyHint{{"Esc", "abort and go back"}}
+	keysRemAsk    = []keyHint{{"1", "Remove"}, {"2", "Cancel"}, {"Esc", "Cancel"}}
+	keysRemResult = []keyHint{{"Esc", "back to the repo selection"}}
 )
 
 func (v *removeView) View() string {
-	const title = "Repository entfernen"
+	const title = "Remove repository"
 	l := newLayout(v.width, v.height)
 
 	if v.blocked != nil {
-		body := []string{"", l.text(mcErr, "Die Repo-Liste lässt sich nicht lesen:")}
+		body := []string{"", l.text(mcErr, "The repo list cannot be read:")}
 		for _, s := range strings.Split(v.blocked.Error(), "\n") {
 			body = append(body, l.textLines(mcBase, "  "+safeText(s))...)
 		}
-		body = append(body, "", l.text(mcDim, "Config-Datei korrigieren und neu öffnen."))
+		body = append(body, "", l.text(mcDim, "Fix the config file and open this view again."))
 		return l.render(title, body, keysRemBack)
 	}
 	if len(v.repos) == 0 {
-		body := []string{"", l.text(mcBase, "Die Repo-Liste ist leer.")}
+		body := []string{"", l.text(mcBase, "The repo list is empty.")}
 		if v.notice != "" {
 			body = append(body, "", l.text(mcBase, v.notice))
 		}
@@ -324,9 +324,9 @@ func (v *removeView) View() string {
 	// gewählten Repo.
 	rows := make([]tableRow, len(v.repos))
 	for i, r := range v.repos {
-		status := "ausgecheckt"
+		status := "checked out"
 		if r.missing {
-			status = "nicht ausgecheckt"
+			status = "not checked out"
 		}
 		rows[i] = tableRow{cells: []string{safeText(r.entry.Path), safeText(r.label), status}}
 	}
@@ -338,7 +338,7 @@ func (v *removeView) View() string {
 // aktuellen Schritts.
 func (v *removeView) footer(l layout) ([]string, []keyHint) {
 	if v.phase == remRepos {
-		footer := []string{l.text(mcDim, fmt.Sprintf("Repo wählen (%d in der Repo-Liste)", len(v.repos)))}
+		footer := []string{l.text(mcDim, fmt.Sprintf("Choose a repo (%d in the repo list)", len(v.repos)))}
 		if v.notice != "" {
 			footer = append(footer, l.text(mcBase, v.notice))
 		}
@@ -348,11 +348,11 @@ func (v *removeView) footer(l layout) ([]string, []keyHint) {
 	footer := []string{l.text(mcDim, safeText(r.label)+" "+safeText(r.entry.Path))}
 	switch v.phase {
 	case remChecking:
-		return append(footer, l.text(mcBase, "Ungesicherte Arbeit wird geprüft…")), keysRemCheck
+		return append(footer, l.text(mcBase, "Checking for unsecured work…")), keysRemCheck
 	case remConfirm:
 		return v.confirmFooter(l, footer, r)
 	case remRemoving:
-		return append(footer, l.text(mcBase, "Entfernen läuft…")), nil
+		return append(footer, l.text(mcBase, "Removing…")), nil
 	}
 	return v.resultFooter(l, footer, r)
 }
@@ -362,25 +362,25 @@ func (v *removeView) footer(l layout) ([]string, []keyHint) {
 // Statusbereich, werden sie gekürzt; die Nachfrage bleibt sichtbar.
 func (v *removeView) confirmFooter(l layout, footer []string, r removeRepo) ([]string, []keyHint) {
 	if v.checkErr != nil {
-		footer = append(footer, l.textLines(mcErr, "! Ungesicherte Arbeit lässt sich nicht prüfen: "+errText(v.checkErr))...)
-		return append(footer, l.text(mcBase, "Das Repo wird nicht entfernt.")), keysRemBack
+		footer = append(footer, l.textLines(mcErr, "! Unsecured work cannot be checked: "+errText(v.checkErr))...)
+		return append(footer, l.text(mcBase, "The repo will not be removed.")), keysRemBack
 	}
 	if r.missing {
-		footer = append(footer, l.text(mcBase, "Der Ordner "+safeText(r.entry.Dir)+" ist nicht vorhanden."))
+		footer = append(footer, l.text(mcBase, "The directory "+safeText(r.entry.Dir)+" does not exist."))
 	}
-	question := "? Ordner " + safeText(r.entry.Dir) + " löschen und " + safeText(r.entry.Path) + " aus der Repo-Liste entfernen?"
+	question := "? Delete directory " + safeText(r.entry.Dir) + " and remove " + safeText(r.entry.Path) + " from the repo list?"
 	if r.missing {
-		question = "? Eintrag " + safeText(r.entry.Path) + " aus der Repo-Liste entfernen?"
+		question = "? Remove entry " + safeText(r.entry.Path) + " from the repo list?"
 	}
 	ask := l.textLines(mcWarn, question)
 
 	if v.unsecured.Any() {
-		footer = append(footer, l.text(mcErr, "! Warnung: Ungesicherte Arbeit geht beim Entfernen verloren!"))
+		footer = append(footer, l.text(mcErr, "! Warning: removing this repo loses unsecured work!"))
 		if v.unsecured.Changes {
-			footer = append(footer, l.text(mcErr, "  - uncommittete Änderungen (auch neue, nicht versionierte Dateien)"))
+			footer = append(footer, l.text(mcErr, "  - uncommitted changes (including new, untracked files)"))
 		}
 		if n := v.unsecured.Detached; n > 0 {
-			footer = append(footer, l.text(mcErr, "  - detached HEAD: "+commits(n)+" in keinem Branch"))
+			footer = append(footer, l.text(mcErr, "  - detached HEAD: "+commits(n)+" not in any branch"))
 		}
 		brs := v.unsecured.Branches
 		shown := len(brs)
@@ -389,13 +389,13 @@ func (v *removeView) confirmFooter(l layout, footer []string, r removeRepo) ([]s
 		}
 		for _, br := range brs[:shown] {
 			if br.NoUpstream {
-				footer = append(footer, l.text(mcErr, "  - Branch "+safeText(br.Name)+": "+commits(br.Ahead)+" in keinem Remote-Branch (kein Upstream)"))
+				footer = append(footer, l.text(mcErr, "  - branch "+safeText(br.Name)+": "+commits(br.Ahead)+" not in any remote branch (no upstream)"))
 			} else {
-				footer = append(footer, l.text(mcErr, "  - Branch "+safeText(br.Name)+": "+commits(br.Ahead)+" vor dem Upstream"))
+				footer = append(footer, l.text(mcErr, "  - branch "+safeText(br.Name)+": "+commits(br.Ahead)+" ahead of the upstream"))
 			}
 		}
 		if shown < len(brs) {
-			footer = append(footer, l.text(mcErr, fmt.Sprintf("  - … und %d weitere Branches mit ungepushten Commits", len(brs)-shown)))
+			footer = append(footer, l.text(mcErr, fmt.Sprintf("  - … and %d more branches with unpushed commits", len(brs)-shown)))
 		}
 	}
 	return append(footer, ask...), keysRemAsk
@@ -407,13 +407,13 @@ func (v *removeView) resultFooter(l layout, footer []string, r removeRepo) ([]st
 	res := v.removed
 	switch {
 	case res.delErr != nil:
-		footer = append(footer, l.textLines(mcErr, "! Der Ordner ließ sich nicht löschen: "+errText(res.delErr))...)
-		footer = append(footer, l.text(mcBase, "Der Eintrag bleibt in der Repo-Liste erhalten."))
+		footer = append(footer, l.textLines(mcErr, "! The directory could not be deleted: "+errText(res.delErr))...)
+		footer = append(footer, l.text(mcBase, "The entry stays in the repo list."))
 	case res.saveErr != nil:
 		if !r.missing {
-			footer = append(footer, l.text(mcBase, "Der Ordner wurde gelöscht."))
+			footer = append(footer, l.text(mcBase, "The directory was deleted."))
 		}
-		footer = append(footer, l.textLines(mcErr, "! Der Eintrag ließ sich nicht aus der Repo-Liste entfernen: "+errText(res.saveErr))...)
+		footer = append(footer, l.textLines(mcErr, "! The entry could not be removed from the repo list: "+errText(res.saveErr))...)
 	}
 	return footer, keysRemResult
 }

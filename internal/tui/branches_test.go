@@ -17,7 +17,7 @@ func (f *checkoutFixture) openBranches(t *testing.T) tea.Model {
 	t.Helper()
 	orig := menuItems
 	t.Cleanup(func() { menuItems = orig })
-	menuItems = []menuItem{{"Branches pflegen", func(c *config.Config, id viewID) tea.Model {
+	menuItems = []menuItem{{"Manage branches", func(c *config.Config, id viewID) tea.Model {
 		v := newBranchesView(c, id)
 		v.git = f.g
 		return v
@@ -114,7 +114,7 @@ func TestBranchesListsOnlyCheckedOutRepos(t *testing.T) {
 	if len(v.repos) != 1 || v.repos[0].entry.Dir != "da" {
 		t.Fatalf("erwartet nur das ausgecheckte Repo, bekam %+v", v.repos)
 	}
-	for _, want := range []string{"Branches pflegen", "Repo wählen (1 ausgecheckt)", "grp/da"} {
+	for _, want := range []string{"Manage branches", "Choose a repo (1 checked out)", "grp/da"} {
 		if !strings.Contains(flat(m.View()), want) {
 			t.Errorf("View enthält %q nicht:\n%s", want, m.View())
 		}
@@ -125,7 +125,7 @@ func TestBranchesEmptyList(t *testing.T) {
 	f := newCheckoutFixture(t)
 	f.remote(t, "fehlt")
 	m := f.openBranches(t)
-	if !strings.Contains(m.View(), "Kein Repo der Repo-Liste ist ausgecheckt") {
+	if !strings.Contains(m.View(), "No repo in the repo list is checked out") {
 		t.Errorf("Hinweis erwartet:\n%s", m.View())
 	}
 	// Enter wirkt nicht, Esc führt zurück.
@@ -147,7 +147,7 @@ func TestBranchesInvalidRepoList(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := f.openBranches(t)
-	if !strings.Contains(m.View(), "Die Repo-Liste lässt sich nicht lesen") {
+	if !strings.Contains(m.View(), "The repo list cannot be read") {
 		t.Errorf("Fehler erwartet:\n%s", m.View())
 	}
 	if m, _ = send(t, m, keyEnter); !inSubview(m) {
@@ -167,7 +167,7 @@ func TestBranchesDeleteFlow(t *testing.T) {
 		t.Fatalf("phase = %v; Branches erwartet, Fehler %v", v.phase, v.loadErr)
 	}
 	view := m.View()
-	for _, want := range []string{"0 von 4 Branches ausgewählt", "[-] main gesperrt: Default-Branch, aktueller Branch", "[ ] gemergt", "[ ] ungemergt"} {
+	for _, want := range []string{"0 of 4 branches selected", "[-] main protected: default branch, current branch", "[ ] gemergt", "[ ] ungemergt"} {
 		if !strings.Contains(flat(view), want) {
 			t.Errorf("View enthält %q nicht:\n%s", want, view)
 		}
@@ -188,13 +188,13 @@ func TestBranchesDeleteFlow(t *testing.T) {
 		m = moveTo(t, m, name)
 		m, _ = send(t, m, keySpace)
 	}
-	if !strings.Contains(m.View(), "2 von 4 Branches ausgewählt") {
+	if !strings.Contains(m.View(), "2 of 4 branches selected") {
 		t.Errorf("Zähler erwartet:\n%s", m.View())
 	}
 
 	// Bestätigung: Abbrechen löscht nichts.
 	m, _ = send(t, m, keyEnter)
-	if bv(m).phase != phaseConfirm || !strings.Contains(m.View(), "? 2 Branches in grp/r mit `git branch -d` löschen?") {
+	if bv(m).phase != phaseConfirm || !strings.Contains(m.View(), "? Delete 2 branches in grp/r with `git branch -d`?") {
 		t.Fatalf("Nachfrage erwartet:\n%s", m.View())
 	}
 	m, _ = send(t, m, runes("2"))
@@ -216,7 +216,7 @@ func TestBranchesDeleteFlow(t *testing.T) {
 		t.Errorf("Branches = %q; nur gemergt soll gelöscht sein", got)
 	}
 	view = m.View()
-	for _, want := range []string{"1 gelöscht · 1 nicht gemergt (nicht gelöscht) · 0 Fehler", "gemergt gelöscht", "ungemergt nicht gelöscht: nicht gemergt"} {
+	for _, want := range []string{"1 deleted · 1 not merged (not deleted) · 0 errors", "gemergt deleted", "ungemergt not deleted: not merged"} {
 		if !strings.Contains(flat(view), want) {
 			t.Errorf("Ergebnis enthält %q nicht:\n%s", want, view)
 		}
@@ -243,10 +243,10 @@ func TestBranchesCurrentAndDefaultAreProtected(t *testing.T) {
 
 	m, _ := send(t, f.openBranches(t), keyEnter)
 	v := bv(m)
-	if got := v.branch(t, "main").protect; got != "Default-Branch" {
+	if got := v.branch(t, "main").protect; got != "default branch" {
 		t.Errorf("main: %q", got)
 	}
-	if got := v.branch(t, "dev").protect; got != "aktueller Branch" {
+	if got := v.branch(t, "dev").protect; got != "current branch" {
 		t.Errorf("dev: %q", got)
 	}
 	for _, name := range []string{"main", "dev"} {
@@ -256,7 +256,7 @@ func TestBranchesCurrentAndDefaultAreProtected(t *testing.T) {
 			t.Errorf("%s darf nicht auswählbar sein", name)
 		}
 	}
-	if !strings.Contains(flat(m.View()), "[-] dev gesperrt: aktueller Branch") {
+	if !strings.Contains(flat(m.View()), "[-] dev protected: current branch") {
 		t.Errorf("Sperre sichtbar erwartet:\n%s", m.View())
 	}
 }
@@ -270,7 +270,7 @@ func TestBranchesDetachedHEAD(t *testing.T) {
 	if v.phase != phaseBranches || !v.detached {
 		t.Fatalf("phase = %v, detached = %v", v.phase, v.detached)
 	}
-	if got := v.branch(t, "main").protect; got != "Default-Branch" {
+	if got := v.branch(t, "main").protect; got != "default branch" {
 		t.Errorf("main: %q", got)
 	}
 	if got := v.branch(t, "dev").protect; got != "" {
@@ -287,7 +287,7 @@ func TestBranchesUnknownDefaultBranchBlocks(t *testing.T) {
 
 	m, _ := send(t, f.openBranches(t), keyEnter)
 	view := m.View()
-	for _, want := range []string{"! Default-Branch unbekannt", "Aktualisiere das Repo zuerst"} {
+	for _, want := range []string{"! default branch unknown", "Update the repo first"} {
 		if !strings.Contains(flat(view), want) {
 			t.Errorf("View enthält %q nicht:\n%s", want, view)
 		}
@@ -334,7 +334,7 @@ func TestBranchesFailedDeleteIsReported(t *testing.T) {
 	m, _ = send(t, m, keyEnter)
 	m, _ = send(t, m, runes("1"))
 
-	if !strings.Contains(flat(m.View()), "0 gelöscht · 0 nicht gemergt (nicht gelöscht) · 1 Fehler") || !strings.Contains(flat(m.View()), "dev Fehler: git branch fehlgeschlagen") {
+	if !strings.Contains(flat(m.View()), "0 deleted · 0 not merged (not deleted) · 1 errors") || !strings.Contains(flat(m.View()), "dev Error: git branch failed") {
 		t.Errorf("Fehler erwartet:\n%s", m.View())
 	}
 }
@@ -350,7 +350,7 @@ func TestBranchesCountShownPerRepo(t *testing.T) {
 
 	m := f.openBranches(t)
 	view := m.View()
-	for _, want := range []string{"p grp/r 2", "p grp/eins 1", "p grp/kaputt Anzahl unbekannt: Default-Branch unbekannt"} {
+	for _, want := range []string{"p grp/r 2", "p grp/eins 1", "p grp/kaputt Count unknown: default branch unknown"} {
 		if !strings.Contains(flat(view), want) {
 			t.Errorf("View enthält %q nicht:\n%s", want, view)
 		}
@@ -368,7 +368,7 @@ func TestBranchesCountDoesNotBlockSelection(t *testing.T) {
 	orig := menuItems
 	t.Cleanup(func() { menuItems = orig })
 	var v *branchesView
-	menuItems = []menuItem{{"Branches pflegen", func(c *config.Config, id viewID) tea.Model {
+	menuItems = []menuItem{{"Manage branches", func(c *config.Config, id viewID) tea.Model {
 		v = newBranchesView(c, id)
 		v.git = f.g
 		return v
@@ -462,7 +462,7 @@ func TestBranchesLayoutFillsTerminal(t *testing.T) {
 		checkSize(t, m.View(), w, h) // Nachfrage
 		m, _ = send(t, m, runes("1"))
 		checkSize(t, m.View(), w, h) // Ergebnis
-		if !strings.Contains(m.View(), "Esc zurück zur Repo-Auswahl") {
+		if !strings.Contains(m.View(), "Esc back to the repo selection") {
 			t.Errorf("Tastenleiste erwartet:\n%s", m.View())
 		}
 	}

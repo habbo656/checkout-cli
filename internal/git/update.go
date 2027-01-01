@@ -9,21 +9,21 @@ import (
 )
 
 // ErrDetachedHEAD meldet, dass das Repo auf keinem Branch steht.
-var ErrDetachedHEAD = errors.New("kein Branch ausgecheckt (detached HEAD)")
+var ErrDetachedHEAD = errors.New("no branch checked out (detached HEAD)")
 
 // ErrNoDefaultBranch meldet, dass `origin/HEAD` fehlt (kein origin oder noch
 // nie gefetcht bzw. geklont). Ein Fetch (mit `remote set-head --auto`) legt
 // die Referenz an.
-var ErrNoDefaultBranch = errors.New("Default-Branch unbekannt (origin/HEAD fehlt)")
+var ErrNoDefaultBranch = errors.New("default branch unknown (origin/HEAD is missing)")
 
 // ErrConflict meldet einen Konflikt bei `pull --rebase` oder `stash pop`. Der
 // Konfliktzustand bleibt im Repo bestehen; der Fehler umhüllt zusätzlich den
 // *ExitError von git (soweit git fehlschlug), dessen Details den git-Text
 // liefern.
-var ErrConflict = errors.New("Konflikt")
+var ErrConflict = errors.New("conflict")
 
 // ErrStashMissing meldet, dass der gesuchte Stash nicht (mehr) existiert.
-var ErrStashMissing = errors.New("der Stash des Tools existiert nicht mehr")
+var ErrStashMissing = errors.New("the stash created by this tool no longer exists")
 
 // CurrentBranch liefert den Namen des ausgecheckten Branches in dir. Steht das
 // Repo auf keinem Branch, ist der Fehler ErrDetachedHEAD.

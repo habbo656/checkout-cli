@@ -146,10 +146,10 @@ type Result struct {
 // Variable setzt. Die Meldung nennt den Namen der Variable, nie ihren Wert.
 // Geerbte Werte geschützter Variablen aus der Programmumgebung werden dagegen
 // still entfernt bzw. überschrieben.
-var ErrProtectedEnv = errors.New("geschützte Umgebungsvariable darf nicht gesetzt werden")
+var ErrProtectedEnv = errors.New("protected environment variable must not be set")
 
 // ErrInvalidCommand meldet ein fehlendes oder ungültiges Unterkommando.
-var ErrInvalidCommand = errors.New("ungültiges git-Unterkommando")
+var ErrInvalidCommand = errors.New("invalid git subcommand")
 
 var subcommandRe = regexp.MustCompile(`^[a-z][a-z-]*$`)
 
@@ -203,7 +203,7 @@ func (r *Runner) Run(ctx context.Context, c Command) (Result, error) {
 			ssh, err := sshCommand(ctx, resolved, c.Dir, env)
 			if ctxErr := ctx.Err(); ctxErr != nil && err != nil {
 				// Abbruch ist kein SSH-Fehler und wird unverändert gemeldet.
-				return Result{ExitCode: -1}, fmt.Errorf("%s abgebrochen: %w", commandName(c.Subcommand), ctxErr)
+				return Result{ExitCode: -1}, fmt.Errorf("%s aborted: %w", commandName(c.Subcommand), ctxErr)
 			}
 			if err != nil {
 				return Result{ExitCode: -1}, fmt.Errorf("%s: %w", commandName(c.Subcommand), err)
@@ -246,14 +246,14 @@ func execute(ctx context.Context, path, dir, sub string, args, env []string) (Re
 	res.ExitCode = -1
 
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return res, fmt.Errorf("%s abgebrochen: %w", commandName(sub), ctxErr)
+		return res, fmt.Errorf("%s aborted: %w", commandName(sub), ctxErr)
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		res.ExitCode = exitErr.ExitCode()
 		return res, &ExitError{Subcommand: sub, ExitCode: res.ExitCode, stderr: res.Stderr}
 	}
-	return res, fmt.Errorf("%s konnte nicht ausgeführt werden: %w", commandName(sub), err)
+	return res, fmt.Errorf("%s could not be run: %w", commandName(sub), err)
 }
 
 // repoEnv sind Variablen, mit denen git ein anderes Repo benutzt als das im

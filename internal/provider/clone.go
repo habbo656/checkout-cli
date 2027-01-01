@@ -19,7 +19,7 @@ type Clone struct {
 }
 
 // ErrInvalidCloneURL meldet eine fehlende oder unbrauchbare Klon-URL.
-var ErrInvalidCloneURL = errors.New("keine brauchbare Klon-URL")
+var ErrInvalidCloneURL = errors.New("not a usable clone URL")
 
 // TransportFor liefert den git-Transport zum konfigurierten `protocol`
 // ("ssh" oder "https").
@@ -30,7 +30,7 @@ func TransportFor(protocol string) (git.Transport, error) {
 	case "https":
 		return git.TransportHTTPS, nil
 	}
-	return git.TransportUnknown, fmt.Errorf("unbekanntes Klon-Protokoll (erwartet ssh oder https)")
+	return git.TransportUnknown, fmt.Errorf("unknown clone protocol (expected ssh or https)")
 }
 
 // CloneSpec wählt die Klon-URL zum konfigurierten `protocol` ("ssh" oder

@@ -7,7 +7,7 @@ import (
 )
 
 // errBaseURL ist bewusst ohne Wert: base_url könnte Zugangsdaten enthalten.
-var errBaseURL = errors.New("base_url ist keine verwendbare Server-Adresse")
+var errBaseURL = errors.New("base_url is not a usable server address")
 
 // githubAPI ist die API-Adresse von github.com.
 const githubAPI = "https://api.github.com"
@@ -44,19 +44,19 @@ func GitHubAPIURL(baseURL string) (string, error) {
 	host := strings.TrimRight(u.Hostname(), ".")
 	switch {
 	case strings.EqualFold(host, "api.github.com"):
-		return "", errors.New("base_url ist die API-Adresse von GitHub; stattdessen https://github.com verwenden")
+		return "", errors.New("base_url is the API address of GitHub; use https://github.com instead")
 	case strings.EqualFold(host, "ghe.com") || strings.HasSuffix(strings.ToLower(host), ".ghe.com"):
 		name := strings.TrimSuffix(strings.ToLower(host), ".ghe.com")
 		switch {
 		case strings.EqualFold(host, "ghe.com"), strings.Contains(name, "."):
-			return "", errors.New("base_url für GitHub Enterprise Cloud muss https://<name>.ghe.com lauten (genau eine Subdomain)")
+			return "", errors.New("base_url for GitHub Enterprise Cloud must be https://<name>.ghe.com (exactly one subdomain)")
 		case strings.Trim(u.Path, "/") != "" || (u.Port() != "" && u.Port() != "443"):
-			return "", errors.New("base_url für <name>.ghe.com darf keinen Pfad und keinen Port enthalten (https://<name>.ghe.com)")
+			return "", errors.New("base_url for <name>.ghe.com must not contain a path or port (https://<name>.ghe.com)")
 		}
 		return "https://api." + name + ".ghe.com", nil
 	case strings.EqualFold(host, "github.com") && (u.Port() == "" || u.Port() == "443"):
 		if strings.Trim(u.Path, "/") != "" {
-			return "", errors.New("base_url für github.com darf keinen Pfad enthalten (https://github.com)")
+			return "", errors.New("base_url for github.com must not contain a path (https://github.com)")
 		}
 		return githubAPI, nil
 	}

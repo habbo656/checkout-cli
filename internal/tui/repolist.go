@@ -173,7 +173,7 @@ func (v *repoListView) merge(results []provider.Result) {
 	}
 	for i := range v.items {
 		it := &v.items[i]
-		it.label = "(unbekannter Provider)"
+		it.label = "(unknown provider)"
 		if l, ok := labels[it.entry.Provider]; ok {
 			it.label = l
 		}
@@ -407,11 +407,11 @@ func (v *repoListView) keyConfirm(s string) (tea.Model, tea.Cmd) {
 func (v *repoListView) dirProblem(i int, dir string) string {
 	for j, o := range v.items {
 		if j != i && o.checked && strings.EqualFold(o.entry.Dir, dir) {
-			return fmt.Sprintf("Verzeichnisname „%s“ ist schon vergeben", safeText(dir))
+			return fmt.Sprintf("Directory name “%s” is already taken", safeText(dir))
 		}
 	}
 	if v.foreignDir(v.items[i].entry, dir) {
-		return fmt.Sprintf("Ordner „%s“ existiert im Startordner und gehört nicht zu diesem Repo", safeText(dir))
+		return fmt.Sprintf("Directory “%s” exists in the start directory and does not belong to this repo", safeText(dir))
 	}
 	return ""
 }
@@ -440,7 +440,7 @@ func sameRemote(a, b string) bool {
 func (v *repoListView) tryCheck(i int) (reason string, collision bool) {
 	e := v.items[i].entry
 	if config.ValidateRepos([]config.Repo{e}) != nil {
-		return "nicht speicherbar (ungültiger Name oder Klon-URL)", false
+		return "cannot be saved (invalid name or clone URL)", false
 	}
 	if reason := v.dirProblem(i, e.Dir); reason != "" {
 		return reason, true
@@ -459,7 +459,7 @@ func (v *repoListView) toggle(i int) {
 	case collision:
 		v.rename = &renameState{idx: i, reason: reason}
 	case reason != "":
-		v.say("Nicht angehakt: "+reason, true)
+		v.say("Not checked: "+reason, true)
 	}
 }
 
@@ -478,7 +478,7 @@ func (v *repoListView) checkVisible(on bool) {
 		}
 	}
 	if refused > 0 {
-		v.say(fmt.Sprintf("%d nicht angehakt (Namenskollision oder nicht speicherbar; einzeln mit Leertaste anhaken)", refused), true)
+		v.say(fmt.Sprintf("%d not checked (name collision or cannot be saved; check singly with Space)", refused), true)
 	}
 }
 
@@ -492,7 +492,7 @@ func (v *repoListView) keyRename(k tea.KeyMsg) {
 		e := v.items[r.idx].entry
 		e.Dir = r.input
 		if config.ValidateRepos([]config.Repo{e}) != nil {
-			r.reason = "Kein gültiger Ordnername (nicht leer, kein /, \\, . oder .. und keine Steuerzeichen)"
+			r.reason = "Not a valid directory name (not empty, no /, \\, . or .. and no control characters)"
 			return
 		}
 		if reason := v.dirProblem(r.idx, r.input); reason != "" {
@@ -519,39 +519,39 @@ func (v *repoListView) save() bool {
 		}
 	}
 	if err := config.SaveRepos(v.cfg.WorkDir, entries); err != nil {
-		v.say("Speichern fehlgeschlagen: "+safeText(strings.ReplaceAll(err.Error(), "\n", "; ")), true)
+		v.say("Saving failed: "+safeText(strings.ReplaceAll(err.Error(), "\n", "; ")), true)
 		return false
 	}
 	v.baseline = v.checkedKeys()
-	v.say(fmt.Sprintf("gespeichert (%d Repos)", len(entries)), false)
+	v.say(fmt.Sprintf("saved (%d repos)", len(entries)), false)
 	return true
 }
 
 // Tastenleisten der Ansicht. Die Liste braucht mehr Tasten, als bei 80 Spalten
 // Platz haben; A und F stehen deshalb im Statusbereich.
 var (
-	keysRepoBack   = []keyHint{{"Esc", "zurück"}}
-	keysRepoLoad   = []keyHint{{"Esc", "abbrechen und zurück"}}
-	keysRepoList   = []keyHint{{"↑↓", "bewegen"}, {"Leertaste", "an/ab"}, {"a/n", "alle an/ab"}, {"/", "Suche"}, {"s", "speichern"}, {"Esc", "zurück"}}
-	keysRepoSearch = []keyHint{{"Enter", "Filter übernehmen"}, {"Esc", "Suche leeren und schließen"}}
-	keysRepoRename = []keyHint{{"Enter", "Name übernehmen und anhaken"}, {"Esc", "abbrechen, Repo wird nicht angehakt"}}
-	keysRepoLeave  = []keyHint{{"s", "speichern"}, {"v", "verwerfen"}, {"Esc", "abbrechen"}}
+	keysRepoBack   = []keyHint{{"Esc", "back"}}
+	keysRepoLoad   = []keyHint{{"Esc", "abort and go back"}}
+	keysRepoList   = []keyHint{{"↑↓", "move"}, {"Space", "on/off"}, {"a/n", "all on/off"}, {"/", "search"}, {"s", "save"}, {"Esc", "back"}}
+	keysRepoSearch = []keyHint{{"Enter", "apply filter"}, {"Esc", "clear and close search"}}
+	keysRepoRename = []keyHint{{"Enter", "use name and check"}, {"Esc", "cancel, repo stays unchecked"}}
+	keysRepoLeave  = []keyHint{{"s", "save"}, {"v", "discard"}, {"Esc", "cancel"}}
 )
 
 func (v *repoListView) View() string {
-	const title = "Repo-Liste pflegen"
+	const title = "Manage repo list"
 	l := newLayout(v.width, v.height)
 
 	if v.blocked != nil {
-		body := []string{"", l.text(mcErr, "Die Repo-Liste lässt sich nicht lesen:")}
+		body := []string{"", l.text(mcErr, "The repo list cannot be read:")}
 		for _, s := range strings.Split(v.blocked.Error(), "\n") {
 			body = append(body, l.textLines(mcBase, "  "+safeText(s))...)
 		}
-		body = append(body, "", l.text(mcDim, "Config-Datei korrigieren und neu öffnen."))
+		body = append(body, "", l.text(mcDim, "Fix the config file and open this view again."))
 		return l.render(title, body, keysRepoBack)
 	}
 	if v.loading {
-		return l.render(title, []string{"", l.text(mcBase, "Provider-Abfrage lädt…")}, keysRepoLoad)
+		return l.render(title, []string{"", l.text(mcBase, "Loading repos from the providers…")}, keysRepoLoad)
 	}
 
 	rows := make([]tableRow, len(v.vis))
@@ -565,7 +565,7 @@ func (v *repoListView) View() string {
 		for _, m := range []struct {
 			on   bool
 			text string
-		}{{it.archived, "archiviert"}, {it.fork, "Fork"}, {it.empty, "leer"}, {it.missing, "nicht gefunden"}} {
+		}{{it.archived, "archived"}, {it.fork, "fork"}, {it.empty, "empty"}, {it.missing, "not found"}} {
 			if m.on {
 				notes = append(notes, m.text)
 			}
@@ -574,7 +574,7 @@ func (v *repoListView) View() string {
 	}
 	cursor := v.cursor
 	if len(rows) == 0 {
-		rows = []tableRow{{cells: []string{"", "(keine Treffer)"}, dim: true}}
+		rows = []tableRow{{cells: []string{"", "(no matches)"}, dim: true}}
 		cursor = -1
 	}
 
@@ -584,36 +584,36 @@ func (v *repoListView) View() string {
 			checked++
 		}
 	}
-	status := fmt.Sprintf("Angehakt: %d von %d · sichtbar: %d", checked, len(v.items), len(v.vis))
+	status := fmt.Sprintf("Checked: %d of %d · visible: %d", checked, len(v.items), len(v.vis))
 	if v.dirty() {
-		status += " · ungespeicherte Änderungen"
+		status += " · unsaved changes"
 	}
 	onOff := func(on bool) string {
 		if on {
-			return "an"
+			return "on"
 		}
-		return "aus"
+		return "off"
 	}
-	toggles := fmt.Sprintf("Archivierte (A): %s · Forks (F): %s", onOff(v.showArch), onOff(v.showFork))
+	toggles := fmt.Sprintf("Archived (A): %s · Forks (F): %s", onOff(v.showArch), onOff(v.showFork))
 
 	footer := []string{l.text(mcDim, status), "", ""}
 	keys := keysRepoList
 	switch {
 	case v.rename != nil:
-		footer[1] = l.text(mcBase, "Anderer Verzeichnisname für "+safeText(v.items[v.rename.idx].entry.Path)+": "+safeText(v.rename.input)+"█")
+		footer[1] = l.text(mcBase, "Another directory name for "+safeText(v.items[v.rename.idx].entry.Path)+": "+safeText(v.rename.input)+"█")
 		footer[2] = l.text(mcErr, safeText(v.rename.reason))
 		keys = keysRepoRename
 	case v.searching:
-		footer[1] = l.text(mcBase, "Suche: "+safeText(v.filter)+"█")
+		footer[1] = l.text(mcBase, "Search: "+safeText(v.filter)+"█")
 		keys = keysRepoSearch
 	case v.filter != "":
-		footer[1] = l.text(mcDim, fmt.Sprintf("Filter: „%s“ · %s", safeText(v.filter), toggles))
+		footer[1] = l.text(mcDim, fmt.Sprintf("Filter: “%s” · %s", safeText(v.filter), toggles))
 	default:
 		footer[1] = l.text(mcDim, toggles)
 	}
 	switch {
 	case v.confirm:
-		footer[2] = l.text(mcWarn, "? Ungespeicherte Änderungen: speichern oder verwerfen?")
+		footer[2] = l.text(mcWarn, "? Unsaved changes: save or discard?")
 		keys = keysRepoLeave
 	case v.rename != nil: // die Zeile zeigt schon den Ablehnungsgrund
 	case v.msg != "" && v.msgErr:
@@ -623,6 +623,6 @@ func (v *repoListView) View() string {
 	}
 	footer = append(footer, v.errLines(l)...)
 
-	cols := []string{"Auswahl", "Repo", "Provider", "Hinweis"}
+	cols := []string{"Select", "Repo", "Provider", "Note"}
 	return l.renderTable(title, tableSpec{cols, rows, cursor, v.offset}, footer, keys)
 }

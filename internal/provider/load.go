@@ -40,7 +40,7 @@ func LoadAll(ctx context.Context, providers []Provider) []Result {
 		info, ok := safeInfo(p, i+1)
 		infos[i] = info
 		if !ok {
-			results[i] = Result{Info: info, Err: fmt.Errorf("%s: interner Fehler beim Laden", info.Label)}
+			results[i] = Result{Info: info, Err: fmt.Errorf("%s: internal error while loading", info.Label)}
 			got[i] = true
 			continue
 		}
@@ -65,7 +65,7 @@ func LoadAll(ctx context.Context, providers []Provider) []Result {
 			}
 			for i := range providers {
 				if !got[i] {
-					results[i] = Result{Info: infos[i], Err: fmt.Errorf("%s: abgebrochen: %w", infos[i].Label, ctx.Err())}
+					results[i] = Result{Info: infos[i], Err: fmt.Errorf("%s: aborted: %w", infos[i].Label, ctx.Err())}
 				}
 			}
 			return results
@@ -89,7 +89,7 @@ func load(ctx context.Context, p Provider, info Info) (res Result) {
 	res.Info = info
 	defer func() {
 		if recover() != nil {
-			res = Result{Info: res.Info, Err: fmt.Errorf("%s: interner Fehler beim Laden", res.Info.Label)}
+			res = Result{Info: res.Info, Err: fmt.Errorf("%s: internal error while loading", res.Info.Label)}
 		}
 	}()
 	repos, err := p.ListRepos(ctx)

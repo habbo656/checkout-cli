@@ -12,11 +12,11 @@ import (
 )
 
 func main() {
-	configPath := flag.String("config", "", "Pfad zu einer Config-Datei; ersetzt lokale und Root-Config")
+	configPath := flag.String("config", "", "path to a config file; replaces the local and root config")
 	flag.Parse()
 
 	if err := run(*configPath); err != nil {
-		fmt.Fprintln(os.Stderr, "Fehler:", err)
+		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)
 	}
 }
@@ -36,11 +36,11 @@ func run(configPath string) error {
 	}
 	cfg, err := config.Load(opts)
 	if errors.Is(err, config.ErrExampleCreated) {
-		fmt.Printf("Keine Config gefunden. Beispiel angelegt unter %s\nBitte anpassen und erneut starten.\n", opts.RootPath)
+		fmt.Printf("No config found. Example created at %s\nPlease edit it and start again.\n", opts.RootPath)
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("Config ungültig:\n%w", err)
+		return fmt.Errorf("invalid config:\n%w", err)
 	}
 	cfg.WorkDir = workDir
 	return tui.Run(cfg)
@@ -76,7 +76,7 @@ func checkConfigFlag(configPath, workDir string) error {
 	}
 	local, err := os.Stat(filepath.Join(workDir, config.LocalFile))
 	if err == nil && os.SameFile(given, local) {
-		return errors.New("--config darf nicht auf .checkout-cli/config.yaml zeigen; ohne --config starten")
+		return errors.New("--config must not point to .checkout-cli/config.yaml; start without --config")
 	}
 	return nil
 }

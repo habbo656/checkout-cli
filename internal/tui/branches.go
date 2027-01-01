@@ -118,7 +118,7 @@ func newBranchesView(cfg *config.Config, id viewID) *branchesView {
 		}
 		label, ok := labels[r.Provider]
 		if !ok {
-			label = "(unbekannter Provider)"
+			label = "(unknown provider)"
 		}
 		v.repos = append(v.repos, branchRepo{entry: r, label: label})
 	}
@@ -339,11 +339,11 @@ func loadBranches(ctx context.Context, g *git.Runner, idx int, path string) bran
 		it := branchItem{name: name}
 		switch {
 		case name == def && name == cur:
-			it.protect = "Default-Branch, aktueller Branch"
+			it.protect = "default branch, current branch"
 		case name == def:
-			it.protect = "Default-Branch"
+			it.protect = "default branch"
 		case name == cur:
-			it.protect = "aktueller Branch"
+			it.protect = "current branch"
 		}
 		msg.items = append(msg.items, it)
 	}
@@ -356,7 +356,7 @@ func (r branchRepo) countText() string {
 	case !r.counted:
 		return "…"
 	case r.countErr != nil:
-		return "Anzahl unbekannt: " + errText(r.countErr)
+		return "Count unknown: " + errText(r.countErr)
 	}
 	return strconv.Itoa(r.count)
 }
@@ -394,25 +394,25 @@ func (v *branchesView) scroll() {
 }
 
 var (
-	keysBack   = []keyHint{{"Esc", "zurück"}}
-	keysMove   = keyHint{"↑↓/jk", "bewegen"}
-	keysRepos  = []keyHint{keysMove, {"Enter", "Branches anzeigen"}, {"Esc", "zurück"}}
-	keysLoad   = []keyHint{{"Esc", "abbrechen und zurück"}}
-	keysList   = []keyHint{keysMove, {"Leertaste", "an-/abhaken"}, {"Enter", "ausgewählte löschen"}, {"Esc", "zurück"}}
-	keysAsk    = []keyHint{{"1", "Löschen"}, {"2", "Abbrechen"}, {"Esc", "Abbrechen"}}
-	keysResult = []keyHint{keysMove, {"Esc", "zurück zur Repo-Auswahl"}}
+	keysBack   = []keyHint{{"Esc", "back"}}
+	keysMove   = keyHint{"↑↓/jk", "move"}
+	keysRepos  = []keyHint{keysMove, {"Enter", "show branches"}, {"Esc", "back"}}
+	keysLoad   = []keyHint{{"Esc", "abort and go back"}}
+	keysList   = []keyHint{keysMove, {"Space", "check/uncheck"}, {"Enter", "delete selected"}, {"Esc", "back"}}
+	keysAsk    = []keyHint{{"1", "Delete"}, {"2", "Cancel"}, {"Esc", "Cancel"}}
+	keysResult = []keyHint{keysMove, {"Esc", "back to the repo selection"}}
 )
 
 func (v *branchesView) View() string {
-	const title = "Branches pflegen"
+	const title = "Manage branches"
 	l := newLayout(v.width, v.height)
 
 	if v.blocked != nil {
-		body := []string{"", l.text(mcErr, "Die Repo-Liste lässt sich nicht lesen:")}
+		body := []string{"", l.text(mcErr, "The repo list cannot be read:")}
 		for _, s := range strings.Split(v.blocked.Error(), "\n") {
 			body = append(body, l.text(mcBase, "  "+safeText(s)))
 		}
-		body = append(body, "", l.text(mcDim, "Config-Datei korrigieren und neu öffnen."))
+		body = append(body, "", l.text(mcDim, "Fix the config file and open this view again."))
 		return l.render(title, body, keysBack)
 	}
 
@@ -421,17 +421,17 @@ func (v *branchesView) View() string {
 		if len(v.repos) == 0 {
 			return l.render(title, []string{
 				"",
-				l.text(mcBase, "Kein Repo der Repo-Liste ist ausgecheckt. Checke zuerst unter „Auschecken / Aktualisieren“ Repos aus."),
+				l.text(mcBase, "No repo in the repo list is checked out. Use “Check out / update” first."),
 			}, keysBack)
 		}
 		rows := make([]tableRow, len(v.repos))
 		for i, r := range v.repos {
 			rows[i] = tableRow{cells: []string{safeText(r.label) + " " + safeText(r.entry.Path), r.countText()}}
 		}
-		footer := []string{l.text(mcDim, fmt.Sprintf("Repo wählen (%d ausgecheckt)", len(v.repos)))}
+		footer := []string{l.text(mcDim, fmt.Sprintf("Choose a repo (%d checked out)", len(v.repos)))}
 		return l.renderTable(title, tableSpec{[]string{"Repo", "Branches"}, rows, v.cursor, v.offset}, footer, keysRepos)
 	case phaseLoading:
-		return l.render(title, []string{"", l.text(mcBase, "Branches laden…")}, keysLoad)
+		return l.render(title, []string{"", l.text(mcBase, "Loading branches…")}, keysLoad)
 	case phaseResult:
 		return v.resultView(l, title)
 	}
@@ -442,19 +442,19 @@ func (v *branchesView) View() string {
 	if v.loadErr != nil {
 		body := []string{repoLine, "", l.text(mcErr, "! "+errText(v.loadErr))}
 		if errors.Is(v.loadErr, git.ErrNoDefaultBranch) {
-			body = append(body, l.text(mcBase, "Aktualisiere das Repo zuerst unter „Auschecken / Aktualisieren“."))
+			body = append(body, l.text(mcBase, "Update the repo first with “Check out / update”."))
 		}
 		return l.render(title, body, keysBack)
 	}
-	head := fmt.Sprintf("%d von %d Branches ausgewählt", v.checked(), len(v.items))
+	head := fmt.Sprintf("%d of %d branches selected", v.checked(), len(v.items))
 	if v.detached {
-		head += " · kein Branch ausgecheckt (detached HEAD)"
+		head += " · no branch checked out (detached HEAD)"
 	}
 	rows := make([]tableRow, len(v.items))
 	for i, it := range v.items {
 		switch {
 		case it.protect != "":
-			rows[i] = tableRow{cells: []string{"[-]", safeText(it.name), "gesperrt: " + it.protect}, dim: true}
+			rows[i] = tableRow{cells: []string{"[-]", safeText(it.name), "protected: " + it.protect}, dim: true}
 		case it.checked:
 			rows[i] = tableRow{cells: []string{"[x]", safeText(it.name), ""}}
 		default:
@@ -465,14 +465,14 @@ func (v *branchesView) View() string {
 	keys := keysList
 	switch v.phase {
 	case phaseConfirm:
-		footer[2] = l.text(mcWarn, fmt.Sprintf("? %d Branches in %s mit `git branch -d` löschen?", v.checked(), safeText(r.entry.Path)))
-		footer[3] = l.text(mcDim, "Nur gemergte Branches lassen sich löschen.")
+		footer[2] = l.text(mcWarn, fmt.Sprintf("? Delete %d branches in %s with `git branch -d`?", v.checked(), safeText(r.entry.Path)))
+		footer[3] = l.text(mcDim, "Only merged branches can be deleted.")
 		keys = keysAsk
 	case phaseDeleting:
-		footer[2] = l.text(mcBase, "Löschen läuft…")
+		footer[2] = l.text(mcBase, "Deleting…")
 		keys = nil
 	}
-	return l.renderTable(title, tableSpec{[]string{"Auswahl", "Branch", "Hinweis"}, rows, v.cursor, v.offset}, footer, keys)
+	return l.renderTable(title, tableSpec{[]string{"Select", "Branch", "Note"}, rows, v.cursor, v.offset}, footer, keys)
 }
 
 // resultView zeigt das Ergebnis pro Branch.
@@ -484,18 +484,18 @@ func (v *branchesView) resultView(l layout, title string) string {
 		switch {
 		case res.err == nil:
 			deleted++
-			rows[i] = tableRow{cells: []string{safeText(res.name), "gelöscht"}}
+			rows[i] = tableRow{cells: []string{safeText(res.name), "deleted"}}
 		case errors.Is(res.err, git.ErrNotMerged):
 			notMerged++
-			rows[i] = tableRow{cells: []string{safeText(res.name), "nicht gelöscht: nicht gemergt"}}
+			rows[i] = tableRow{cells: []string{safeText(res.name), "not deleted: not merged"}}
 		default:
 			failed++
-			rows[i] = tableRow{cells: []string{safeText(res.name), "Fehler: " + errText(res.err)}}
+			rows[i] = tableRow{cells: []string{safeText(res.name), "Error: " + errText(res.err)}}
 		}
 	}
 	footer := []string{
 		l.text(mcDim, safeText(r.label)+" "+safeText(r.entry.Path)),
-		l.text(mcBase, fmt.Sprintf("%d gelöscht · %d nicht gemergt (nicht gelöscht) · %d Fehler", deleted, notMerged, failed)),
+		l.text(mcBase, fmt.Sprintf("%d deleted · %d not merged (not deleted) · %d errors", deleted, notMerged, failed)),
 	}
-	return l.renderTable(title, tableSpec{[]string{"Branch", "Ergebnis"}, rows, v.cursor, v.offset}, footer, keysResult)
+	return l.renderTable(title, tableSpec{[]string{"Branch", "Result"}, rows, v.cursor, v.offset}, footer, keysResult)
 }

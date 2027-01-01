@@ -28,7 +28,7 @@ func (c Credential) httpsAuth(tr Transport) (globalArgs, env []string, err error
 	}
 	u, err := url.Parse(c.BaseURL)
 	if err != nil || u.Scheme == "" || u.Host == "" {
-		return nil, nil, fmt.Errorf("base_url des Providers ist nicht auswertbar")
+		return nil, nil, fmt.Errorf("the provider's base_url cannot be parsed")
 	}
 	helper := `!f() { echo username=x-access-token; echo "password=$` + tokenEnv + `"; }; f`
 	return []string{"-c", "credential." + u.Scheme + "://" + u.Host + ".helper=" + helper},

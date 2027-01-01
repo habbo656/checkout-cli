@@ -128,7 +128,7 @@ func (f *checkoutFixture) open(t *testing.T) tea.Model {
 	t.Helper()
 	orig := menuItems
 	t.Cleanup(func() { menuItems = orig })
-	menuItems = []menuItem{{"Auschecken / Aktualisieren", func(c *config.Config, id viewID) tea.Model {
+	menuItems = []menuItem{{"Check out / update", func(c *config.Config, id viewID) tea.Model {
 		v := newCheckoutView(c, id)
 		v.git = f.g
 		return v
@@ -173,7 +173,7 @@ func TestCheckoutOverviewAndRun(t *testing.T) {
 	m := f.open(t)
 	v := cv(m)
 	view := m.View()
-	for _, want := range []string{"4 Repos in der Repo-Liste", "nicht ausgecheckt", "ausgecheckt · main", "ausgecheckt · dev · lokale Änderungen", "Enter alle aktualisieren"} {
+	for _, want := range []string{"4 repos in the repo list", "not checked out", "checked out · main", "checked out · dev · local changes", "Enter update all"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Übersicht enthält %q nicht:\n%s", want, view)
 		}
@@ -197,7 +197,7 @@ func TestCheckoutOverviewAndRun(t *testing.T) {
 		t.Errorf("aktuell nicht aktualisiert: %q", got)
 	}
 	view = m.View()
-	for _, want := range []string{"Fertig: 1 geklont · 1 aktualisiert · 2 unverändert · 0 Fehler/Konflikt", "geklont", "aktualisiert", "unverändert"} {
+	for _, want := range []string{"Done: 1 cloned · 1 updated · 2 unchanged · 0 errors/conflicts", "cloned", "updated", "unchanged"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Ergebnis enthält %q nicht:\n%s", want, view)
 		}
@@ -248,9 +248,9 @@ func TestCheckoutErrorsDoNotStopOthers(t *testing.T) {
 		t.Errorf("anderes: %v, %v, %v; erwartet geklont", it.state, it.out, it.err)
 	}
 	for dir, msg := range map[string]string{
-		"kein-git":      "kein Git-Repo",
-		"fremd":         "anderes Remote",
-		"ohne-provider": "Provider steht nicht",
+		"kein-git":      "not a git repo",
+		"fremd":         "different remote",
+		"ohne-provider": "provider is not",
 	} {
 		it := v.item(t, dir)
 		if it.state != stateFailed || it.err == nil || !strings.Contains(it.err.Error(), msg) {
@@ -267,10 +267,10 @@ func TestCheckoutErrorsDoNotStopOthers(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(fremd, "c.txt")); err == nil {
 		t.Error("fremd: darf nicht aktualisiert werden")
 	}
-	if !strings.Contains(m.View(), "Fertig: 1 geklont · 0 aktualisiert · 1 unverändert · 3 Fehler/Konflikt") {
+	if !strings.Contains(m.View(), "Done: 1 cloned · 0 updated · 1 unchanged · 3 errors/conflicts") {
 		t.Errorf("Zusammenfassung erwartet:\n%s", m.View())
 	}
-	if !strings.Contains(m.View(), "Fehler") {
+	if !strings.Contains(m.View(), "Error") {
 		t.Errorf("Status Fehler erwartet:\n%s", m.View())
 	}
 }
@@ -310,10 +310,10 @@ func TestCheckoutConflict(t *testing.T) {
 
 	m, _ := send(t, f.open(t), keyEnter)
 	it := cv(m).item(t, "r")
-	if it.state != stateFailed || !strings.Contains(it.status(), "Konflikt") {
+	if it.state != stateFailed || !strings.Contains(it.status(), "Conflict") {
 		t.Fatalf("state=%v err=%v; erwartet Konflikt", it.state, it.err)
 	}
-	if !strings.Contains(m.View(), "Konflikt") {
+	if !strings.Contains(m.View(), "Conflict") {
 		t.Errorf("View soll Konflikt zeigen:\n%s", m.View())
 	}
 }
@@ -332,7 +332,7 @@ func TestCheckoutDetailsOnRequest(t *testing.T) {
 
 	m, _ := send(t, f.open(t), keyEnter)
 	view := m.View()
-	if !strings.Contains(view, "git fetch fehlgeschlagen (Exit-Code 128)") {
+	if !strings.Contains(view, "git fetch failed (exit code 128)") {
 		t.Errorf("kurze Fehlermeldung erwartet:\n%s", view)
 	}
 	if strings.Contains(view, "boom") {
@@ -381,7 +381,7 @@ func TestCheckoutParallelLimit(t *testing.T) {
 		t.Errorf("läuft=%d wartet=%d; erwartet %d/%d", counts[stateRunning], counts[stateWaiting], maxParallel, n-maxParallel)
 	}
 	view := m2.View()
-	if !strings.Contains(view, "läuft…") || !strings.Contains(view, "wartet") || !strings.Contains(view, "0 von 10 fertig") {
+	if !strings.Contains(view, "running…") || !strings.Contains(view, "waiting") || !strings.Contains(view, "0 of 10 done") {
 		t.Errorf("Status läuft/wartet erwartet:\n%s", view)
 	}
 }
@@ -395,7 +395,7 @@ func TestCheckoutLeaveCancelsWork(t *testing.T) {
 	v := cv(m)
 	m, work := m.Update(keyEnter) // Arbeit gestartet, Ergebnis nicht abgeholt
 	m, _ = send(t, m, keyEsc)
-	if !inSubview(m) || v.ctx.Err() != nil || !strings.Contains(m.View(), "Wirklich abbrechen") {
+	if !inSubview(m) || v.ctx.Err() != nil || !strings.Contains(m.View(), "Really abort") {
 		t.Fatalf("Nachfrage ohne Abbruch erwartet:\n%s", m.View())
 	}
 	checkSize(t, m.View(), 100, 30)
@@ -405,7 +405,7 @@ func TestCheckoutLeaveCancelsWork(t *testing.T) {
 	}
 	m, _ = send(t, m, keyEsc)
 	m, _ = send(t, m, runes("2"))
-	if !inSubview(m) || !strings.Contains(m.View(), "Wird abgebrochen") {
+	if !inSubview(m) || !strings.Contains(m.View(), "Aborting") {
 		t.Fatalf("Ansicht soll auf laufende Schritte warten:\n%s", m.View())
 	}
 	m, quit := send(t, m, work())
@@ -420,7 +420,7 @@ func TestCheckoutLeaveCancelsWork(t *testing.T) {
 func TestCheckoutEmptyAndBlocked(t *testing.T) {
 	f := newCheckoutFixture(t)
 	m := f.open(t)
-	if !strings.Contains(m.View(), "Die Repo-Liste ist leer") {
+	if !strings.Contains(m.View(), "The repo list is empty") {
 		t.Errorf("Hinweis auf leere Liste erwartet:\n%s", m.View())
 	}
 	if _, cmd := m.Update(keyEnter); cmd != nil {
@@ -434,7 +434,7 @@ func TestCheckoutEmptyAndBlocked(t *testing.T) {
 	}
 	writeTestFile(t, dir, "config.yaml", "repos:\n  - provider: p\n")
 	m = f.open(t)
-	if !strings.Contains(m.View(), "lässt sich nicht lesen") {
+	if !strings.Contains(m.View(), "cannot be read") {
 		t.Errorf("Fehler der Repo-Liste erwartet:\n%s", m.View())
 	}
 	if _, cmd := m.Update(keyEnter); cmd != nil {
@@ -450,11 +450,11 @@ func TestCheckoutToggleDefaultBranch(t *testing.T) {
 	f := newCheckoutFixture(t)
 	f.remote(t, "r")
 	m := f.open(t)
-	if cv(m).toDefault || !strings.Contains(m.View(), "[ ] Vor dem Aktualisieren auf Default-Branch wechseln") {
+	if cv(m).toDefault || !strings.Contains(m.View(), "[ ] Switch to the default branch before updating") {
 		t.Errorf("Schalter soll aus sein:\n%s", m.View())
 	}
 	m, _ = send(t, m, runes("w"))
-	if !cv(m).toDefault || !strings.Contains(m.View(), "[x] Vor dem Aktualisieren auf Default-Branch wechseln") {
+	if !cv(m).toDefault || !strings.Contains(m.View(), "[x] Switch to the default branch before updating") {
 		t.Errorf("Schalter soll an sein:\n%s", m.View())
 	}
 	m, _ = send(t, m, runes("w"))
@@ -584,7 +584,7 @@ func TestCheckoutAsksOnChanges(t *testing.T) {
 		t.Fatalf("state=%v; erwartet Nachfrage", it.state)
 	}
 	view := m.View()
-	for _, want := range []string{"lokale Änderungen, steht auf „feature“ (Default-Branch: „main“)", "1 Überspringen", "2 Stashen", "3 Stashen + zurückholen", "4 Nur aktualisieren", "5 Vorgang abbrechen", "wartet auf Antwort", "0 von 1 fertig"} {
+	for _, want := range []string{"local changes, currently on “feature” (default branch: “main”)", "1 Skip", "2 Stash", "3 Stash + restore", "4 Update only", "5 Abort run", "waiting for answer", "0 of 1 done"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Nachfrage enthält %q nicht:\n%s", want, view)
 		}
@@ -626,7 +626,7 @@ func TestCheckoutSkip(t *testing.T) {
 
 	m, _ := send(t, f.asked(t), runes("1"))
 	it := cv(m).item(t, "r")
-	if it.state != stateDone || it.out != outSkipped || it.status() != "übersprungen" || len(it.actions) != 0 {
+	if it.state != stateDone || it.out != outSkipped || it.status() != "skipped" || len(it.actions) != 0 {
 		t.Fatalf("state=%v out=%v actions=%v; erwartet übersprungen", it.state, it.out, it.actions)
 	}
 	if branchOf(t, clone) != "feature" || readTestFile(t, clone, "a.txt") != "lokal\n" {
@@ -638,7 +638,7 @@ func TestCheckoutSkip(t *testing.T) {
 	if out := gitIn(t, clone, "stash", "list"); out != "" {
 		t.Errorf("kein Stash erwartet: %q", out)
 	}
-	if !strings.Contains(m.View(), "Fertig: 0 geklont · 0 aktualisiert · 0 unverändert · 1 übersprungen · 0 Fehler/Konflikt") {
+	if !strings.Contains(m.View(), "Done: 0 cloned · 0 updated · 0 unchanged · 1 skipped · 0 errors/conflicts") {
 		t.Errorf("Zusammenfassung erwartet:\n%s", m.View())
 	}
 }
@@ -747,7 +747,7 @@ func TestCheckoutStashPopConflictAsks(t *testing.T) {
 		t.Fatalf("state=%v ask=%v; erwartet Frage zum Konflikt", it.state, it.ask)
 	}
 	view := m.View()
-	for _, want := range []string{"Konflikt beim Zurückholen des Stashes", "1 Nur melden", "2 Zurücksetzen + melden", "Der Stash bleibt in beiden Fällen erhalten", "0 von 1 fertig"} {
+	for _, want := range []string{"conflict while restoring the stash", "1 Report only", "2 Discard + report", "The stash is kept in both cases", "0 of 1 done"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Frage enthält %q nicht:\n%s", want, view)
 		}
@@ -773,7 +773,7 @@ func TestCheckoutStashPopConflictReport(t *testing.T) {
 	m, _ = send(t, m, runes("1"))
 	v := cv(m)
 	it := v.item(t, "r")
-	if it.state != stateFailed || it.status() != "Konflikt" || !errors.Is(it.err, git.ErrConflict) {
+	if it.state != stateFailed || it.status() != "Conflict" || !errors.Is(it.err, git.ErrConflict) {
 		t.Fatalf("state=%v status=%q err=%v; erwartet Konflikt", it.state, it.status(), it.err)
 	}
 	// Der Konfliktzustand bleibt, der Stash auch.
@@ -783,7 +783,7 @@ func TestCheckoutStashPopConflictReport(t *testing.T) {
 	if out := gitIn(t, clone, "stash", "list"); strings.Count(out, "\n") != 1 {
 		t.Errorf("Stash muss erhalten bleiben: %q", out)
 	}
-	if !strings.Contains(m.View(), "1 Fehler/Konflikt") || !strings.Contains(m.View(), "Zurückholen des Stashes") {
+	if !strings.Contains(m.View(), "1 errors/conflicts") || !strings.Contains(m.View(), "restoring the stash") {
 		t.Errorf("Zusammenfassung und Meldung erwartet:\n%s", m.View())
 	}
 	// Der Text von git steht in den Details.
@@ -798,7 +798,7 @@ func TestCheckoutStashPopConflictDiscard(t *testing.T) {
 
 	m, _ = send(t, m, runes("2"))
 	it := cv(m).item(t, "r")
-	if it.state != stateFailed || it.status() != "Konflikt" || !errors.Is(it.err, git.ErrConflict) || !strings.Contains(it.err.Error(), "Konflikt verworfen") {
+	if it.state != stateFailed || it.status() != "Conflict" || !errors.Is(it.err, git.ErrConflict) || !strings.Contains(it.err.Error(), "conflict discarded") {
 		t.Fatalf("state=%v status=%q err=%v; erwartet markierten Konflikt", it.state, it.status(), it.err)
 	}
 	// Der Konflikt ist verworfen: sauberes Arbeitsverzeichnis auf main, Stash erhalten.
@@ -826,13 +826,13 @@ func TestCheckoutStashPopConflictPerRepo(t *testing.T) {
 	m = answerFor(t, m, "r1", "3")
 	m = answerFor(t, m, "r2", "3")
 	m = answerFor(t, m, "r1", "1")
-	if !strings.Contains(m.View(), "Konflikt beim Zurückholen des Stashes") {
+	if !strings.Contains(m.View(), "conflict while restoring the stash") {
 		t.Errorf("zweite Frage erwartet:\n%s", m.View())
 	}
 	m = answerFor(t, m, "r2", "2")
 	v := cv(m)
 	for _, n := range []string{"r1", "r2"} {
-		if it := v.item(t, n); it.state != stateFailed || it.status() != "Konflikt" {
+		if it := v.item(t, n); it.state != stateFailed || it.status() != "Conflict" {
 			t.Errorf("%s: state=%v", n, it.state)
 		}
 	}
@@ -860,7 +860,7 @@ func TestCheckoutAbortWithConflictAsk(t *testing.T) {
 	}
 	m = answerFor(t, m, "r2", "5")
 	v := cv(m)
-	if it := v.item(t, "r1"); it.state != stateFailed || it.status() != "Konflikt" {
+	if it := v.item(t, "r1"); it.state != stateFailed || it.status() != "Conflict" {
 		t.Errorf("r1: state=%v err=%v; erwartet Konflikt", it.state, it.err)
 	}
 	if it := v.item(t, "r2"); it.out != outAborted {
@@ -902,7 +902,7 @@ func TestCheckoutResetAfterStashPopConflict(t *testing.T) {
 				}
 				return
 			}
-			if !strings.Contains(err.Error(), "Zurücksetzen") {
+			if !strings.Contains(err.Error(), "reset (") {
 				t.Errorf("Fehler = %v", err)
 			}
 			if branchOf(t, clone) != "main" {
@@ -928,7 +928,7 @@ func TestCheckoutAbort(t *testing.T) {
 	m, _ := send(t, f.asked(t), runes("5"))
 	v := cv(m)
 	for _, n := range []string{"r1", "r2"} {
-		if it := v.item(t, n); it.state != stateDone || it.out != outAborted || it.status() != "abgebrochen" {
+		if it := v.item(t, n); it.state != stateDone || it.out != outAborted || it.status() != "aborted" {
 			t.Errorf("%s: state=%v out=%v; erwartet abgebrochen", n, it.state, it.out)
 		}
 	}
@@ -943,7 +943,7 @@ func TestCheckoutAbort(t *testing.T) {
 	if !v.aborted || len(v.queue) != 0 {
 		t.Errorf("aborted=%v queue=%v", v.aborted, v.queue)
 	}
-	if !strings.Contains(m.View(), "Abgebrochen: 0 geklont · 0 aktualisiert · 1 unverändert · 2 nicht bearbeitet · 0 Fehler/Konflikt") {
+	if !strings.Contains(m.View(), "Aborted: 0 cloned · 0 updated · 1 unchanged · 2 not processed · 0 errors/conflicts") {
 		t.Errorf("Zusammenfassung erwartet:\n%s", m.View())
 	}
 }
@@ -1021,7 +1021,7 @@ func TestCheckoutAbortAsksKeepOrReset(t *testing.T) {
 	f := newCheckoutFixture(t)
 	m, clones, _ := abortedWithWork(t, f)
 	view := m.View()
-	for _, want := range []string{"Vorgang abgebrochen", "1 Belassen", "2 Zurücksetzen", "Klone und Updates bleiben"} {
+	for _, want := range []string{"Run aborted", "1 Keep", "2 Reset", "Clones and pulled commits stay"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Frage enthält %q nicht:\n%s", want, view)
 		}
@@ -1038,7 +1038,7 @@ func TestCheckoutAbortAsksKeepOrReset(t *testing.T) {
 	if v.resetAsk || v.resetting || v.resetDone {
 		t.Errorf("resetAsk=%v resetting=%v resetDone=%v", v.resetAsk, v.resetting, v.resetDone)
 	}
-	if !strings.Contains(m.View(), "Abgebrochen: 0 geklont · 3 aktualisiert") {
+	if !strings.Contains(m.View(), "Aborted: 0 cloned · 3 updated") {
 		t.Errorf("Zusammenfassung erwartet:\n%s", m.View())
 	}
 	// Belassen: nichts wird zurückgesetzt.
@@ -1087,7 +1087,7 @@ func TestCheckoutAbortReset(t *testing.T) {
 		if main := gitIn(t, c, "show", "main:b.txt"); main != "b\n" {
 			t.Errorf("%s: main muss aktualisiert bleiben: %q", n, main)
 		}
-		if it := v.item(t, n); !it.reset || it.resetErr != nil || !strings.HasSuffix(it.status(), "· zurückgesetzt") {
+		if it := v.item(t, n); !it.reset || it.resetErr != nil || !strings.HasSuffix(it.status(), "· reset") {
 			t.Errorf("%s: reset=%v err=%v status=%q", n, it.reset, it.resetErr, it.status())
 		}
 	}
@@ -1100,7 +1100,7 @@ func TestCheckoutAbortReset(t *testing.T) {
 	if it := v.item(t, "r3"); it.reset || it.resetErr != nil || branchOf(t, clones["r3"]) != "feature" {
 		t.Errorf("r3: reset=%v err=%v", it.reset, it.resetErr)
 	}
-	if !strings.Contains(m.View(), "Abgebrochen und zurückgesetzt: 3 Repos zurückgesetzt · 0 Fehler beim Zurücksetzen") {
+	if !strings.Contains(m.View(), "Aborted and reset: 3 repos reset · 0 errors while resetting") {
 		t.Errorf("Zusammenfassung erwartet:\n%s", m.View())
 	}
 }
@@ -1114,11 +1114,11 @@ func TestCheckoutAbortResetErrorsPerRepo(t *testing.T) {
 	m, _ = send(t, m, runes("2"))
 	v := cv(m)
 	it := v.item(t, "r1")
-	if it.reset || it.resetErr == nil || !strings.HasSuffix(it.status(), "· Zurücksetzen fehlgeschlagen") {
+	if it.reset || it.resetErr == nil || !strings.HasSuffix(it.status(), "· reset failed") {
 		t.Fatalf("r1: reset=%v err=%v status=%q", it.reset, it.resetErr, it.status())
 	}
 	var ee *git.ExitError
-	if !errors.As(it.resetErr, &ee) || !strings.Contains(it.resetErr.Error(), "Zurücksetzen") {
+	if !errors.As(it.resetErr, &ee) || !strings.Contains(it.resetErr.Error(), "reset (") {
 		t.Errorf("Fehler = %v", it.resetErr)
 	}
 	// Der Stash geht nicht verloren.
@@ -1131,12 +1131,12 @@ func TestCheckoutAbortResetErrorsPerRepo(t *testing.T) {
 			t.Errorf("%s: reset=%v err=%v", n, it.reset, it.resetErr)
 		}
 	}
-	if !strings.Contains(m.View(), "Abgebrochen und zurückgesetzt: 2 Repos zurückgesetzt · 1 Fehler beim Zurücksetzen") {
+	if !strings.Contains(m.View(), "Aborted and reset: 2 repos reset · 1 errors while resetting") {
 		t.Errorf("Zusammenfassung erwartet:\n%s", m.View())
 	}
 	// Die Meldung steht unter der Liste, der git-Text auf Wunsch in den Details.
 	v.cursor = 0
-	if view := m.View(); !strings.Contains(view, "! Zurücksetzen (Wechsel zurück auf „feature“)") {
+	if view := m.View(); !strings.Contains(view, "! reset (switching back to “feature”)") {
 		t.Errorf("Fehlermeldung erwartet:\n%s", view)
 	}
 	m, _ = send(t, m, runes("d"))
@@ -1248,16 +1248,16 @@ func TestCheckoutKeyBarFollowsState(t *testing.T) {
 	f := newCheckoutFixture(t)
 	f.dirty(t, "r")
 	m := f.open(t)
-	if !strings.Contains(m.View(), "Enter alle aktualisieren") || !strings.Contains(m.View(), "w Default-Branch") {
+	if !strings.Contains(m.View(), "Enter update all") || !strings.Contains(m.View(), "w default branch") {
 		t.Errorf("Leiste der Übersicht erwartet:\n%s", m.View())
 	}
 	m, _ = send(t, m, runes("w"))
 	m, _ = send(t, m, keyEnter)
-	if !strings.Contains(m.View(), "1-5 Antwort wählen") {
+	if !strings.Contains(m.View(), "1-5 choose an answer") {
 		t.Errorf("Leiste der Nachfrage erwartet:\n%s", m.View())
 	}
 	m = answerFor(t, m, "r", "2")
-	if view := m.View(); !strings.Contains(view, "d Fehlertext") || !strings.Contains(view, "Esc zurück") {
+	if view := m.View(); !strings.Contains(view, "d error text") || !strings.Contains(view, "Esc back") {
 		t.Errorf("Leiste nach dem Lauf erwartet:\n%s", view)
 	}
 }
@@ -1331,7 +1331,7 @@ func TestCheckoutPullFailureRestoresStash(t *testing.T) {
 	f.script(t, failPull)
 	m, _ = send(t, m, runes("3"))
 	it := cv(m).item(t, "r")
-	if it.state != stateFailed || len(it.actions) != 0 || !strings.Contains(it.err.Error(), "wiederhergestellt") {
+	if it.state != stateFailed || len(it.actions) != 0 || !strings.Contains(it.err.Error(), "restored") {
 		t.Fatalf("state=%v err=%v actions=%v", it.state, it.err, it.actions)
 	}
 	if branchOf(t, clone) != "feature" || readTestFile(t, clone, "a.txt") != "lokal\n" || gitIn(t, clone, "stash", "list") != "" {
@@ -1448,7 +1448,7 @@ func TestCheckoutStopShowsLeftover(t *testing.T) {
 	m, _ = send(t, m, keyEsc)
 	m, _ = send(t, m, runes("2"))
 	m, _ = send(t, m, <-done)
-	if !inSubview(m) || !strings.Contains(m.View(), "Konflikt") || !strings.Contains(m.View(), "Abgebrochen") {
+	if !inSubview(m) || !strings.Contains(m.View(), "Conflict") || !strings.Contains(m.View(), "Aborted") {
 		t.Fatalf("Ansicht soll den Konflikt zeigen:\n%s", m.View())
 	}
 	if m, _ = send(t, m, keyEsc); inSubview(m) {

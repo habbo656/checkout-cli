@@ -147,13 +147,22 @@ func TestLoadCreatesExample(t *testing.T) {
 	if _, err := readFile(e.root, false); err != nil {
 		t.Fatalf("Beispiel-Config nicht lesbar: %v", err)
 	}
+	data, err := os.ReadFile(e.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"# Configuration for checkout-cli.", "start directory", "without API path", "orgs: [my-org]", "groups: [my-group]"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%q fehlt in der Beispiel-Config:\n%s", want, data)
+		}
+	}
 }
 
 func TestLoadUnknownField(t *testing.T) {
 	e := setup(t)
 	writeFile(t, e.root, "\ntarget: x\n"+providerYAML)
 	_, err := Load(e.opts())
-	if err == nil || !strings.Contains(err.Error(), "Zeile 2: unbekanntes Feld") {
+	if err == nil || !strings.Contains(err.Error(), "line 2: unknown field") {
 		t.Fatalf("Fehler für unbekanntes Feld erwartet, bekam %v", err)
 	}
 	if strings.Contains(err.Error(), "target:") || strings.Contains(err.Error(), `"target"`) {
@@ -176,19 +185,19 @@ func TestValidateReportsAllErrors(t *testing.T) {
 		t.Fatal("Fehler erwartet")
 	}
 	for _, want := range []string{
-		"provider a: type ungültig (erlaubt: github, gitlab)",
-		"provider a: base_url muss mit http:// oder https:// beginnen",
-		"provider a: protocol ungültig (erlaubt: ssh, https)",
-		"provider a: die in token_env angegebene Umgebungsvariable ist nicht gesetzt",
-		"provider b: groups gilt nur für gitlab",
-		"provider b: base_url fehlt",
-		"provider b: protocol fehlt",
-		"provider b: token_env fehlt",
-		"provider b: name doppelt vergeben",
-		"provider b: orgs gilt nur für github",
-		"provider b: die in token_env angegebene Umgebungsvariable ist nicht gesetzt",
-		"provider #4: name fehlt",
-		"provider #4: type fehlt",
+		"provider a: type invalid (allowed: github, gitlab)",
+		"provider a: base_url must start with http:// or https://",
+		"provider a: protocol invalid (allowed: ssh, https)",
+		"provider a: the environment variable named in token_env is not set",
+		"provider b: groups is only valid for gitlab",
+		"provider b: base_url missing",
+		"provider b: protocol missing",
+		"provider b: token_env missing",
+		"provider b: duplicate name",
+		"provider b: orgs is only valid for github",
+		"provider b: the environment variable named in token_env is not set",
+		"provider #4: name missing",
+		"provider #4: type missing",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
@@ -204,7 +213,7 @@ func TestValidateReportsAllErrors(t *testing.T) {
 func TestValidateNoProviders(t *testing.T) {
 	cfg := &Config{}
 	err := cfg.Validate()
-	if err == nil || !strings.Contains(err.Error(), "keine providers") {
+	if err == nil || !strings.Contains(err.Error(), "no providers") {
 		t.Fatalf("unerwartet: %v", err)
 	}
 }
@@ -244,7 +253,7 @@ providers:
     protocol: ssh
 `)
 		_, err := Load(e.opts())
-		if err == nil || !strings.Contains(err.Error(), "provider p: base_url") || !strings.Contains(err.Error(), "ohne API-Pfad") {
+		if err == nil || !strings.Contains(err.Error(), "provider p: base_url") || !strings.Contains(err.Error(), "without an API path") {
 			t.Errorf("%s: Fehler zu API-Pfad erwartet, bekam %v", tc.url, err)
 		}
 	}
@@ -260,21 +269,21 @@ func TestValidateBaseURL(t *testing.T) {
 		{"https://github.com:8443", ""},
 		{"http://localhost:8080", ""},
 		{"https://gitlab.example.com/gitlab", ""},
-		{"ftp://x", "muss mit http:// oder https:// beginnen"},
-		{"github.com", "muss mit http:// oder https:// beginnen"},
-		{"https://", "enthält keinen Host"},
-		{"https://:443", "enthält keinen Host"},
-		{"https://api.github.com", "https://github.com verwenden"},
-		{"https://API.GitHub.com/", "https://github.com verwenden"},
-		{"https://api.github.com.", "https://github.com verwenden"},
-		{"https://API.GitHub.com.:443/", "https://github.com verwenden"},
-		{"https://api.github.com/api/v3", "https://github.com verwenden"},
-		{"https://user:pw@github.com", "keine Zugangsdaten"},
-		{"https://ghp_token@github.com", "keine Zugangsdaten"},
-		{"https:///api/v3", "enthält keinen Host"},
-		{"https://github.example.com/api/v3", "ohne API-Pfad"},
-		{"https://gitlab.example.com/api/v4", "ohne API-Pfad"},
-		{"https://exa mple.com", "keine gültige URL"},
+		{"ftp://x", "must start with http:// or https://"},
+		{"github.com", "must start with http:// or https://"},
+		{"https://", "has no host"},
+		{"https://:443", "has no host"},
+		{"https://api.github.com", "use https://github.com"},
+		{"https://API.GitHub.com/", "use https://github.com"},
+		{"https://api.github.com.", "use https://github.com"},
+		{"https://API.GitHub.com.:443/", "use https://github.com"},
+		{"https://api.github.com/api/v3", "use https://github.com"},
+		{"https://user:pw@github.com", "must not contain credentials"},
+		{"https://ghp_token@github.com", "must not contain credentials"},
+		{"https:///api/v3", "has no host"},
+		{"https://github.example.com/api/v3", "without an API path"},
+		{"https://gitlab.example.com/api/v4", "without an API path"},
+		{"https://exa mple.com", "not a valid URL"},
 	} {
 		cfg := &Config{
 			Providers: []Provider{{Name: "p", Type: "github", BaseURL: tc.url, TokenEnv: "TEST_GH_TOKEN", Protocol: "ssh"}},
@@ -429,8 +438,8 @@ providers:
     protocol: ssh
 `)
 	_, err := Load(e.opts())
-	if err == nil || !strings.Contains(err.Error(), "provider gh-1: type ungültig") ||
-		!strings.Contains(err.Error(), "provider #2: type ungültig") || strings.Contains(err.Error(), "secretname") {
+	if err == nil || !strings.Contains(err.Error(), "provider gh-1: type invalid") ||
+		!strings.Contains(err.Error(), "provider #2: type invalid") || strings.Contains(err.Error(), "secretname") {
 		t.Fatalf("unerwartet: %v", err)
 	}
 }
@@ -441,7 +450,7 @@ func TestTokenEnvMustBeVariableName(t *testing.T) {
 			Providers: []Provider{{Name: "p", Type: "github", BaseURL: "https://github.com", TokenEnv: v, Protocol: "ssh"}},
 		}
 		err := cfg.Validate()
-		if err == nil || !strings.Contains(err.Error(), "provider p: token_env muss der Name einer Umgebungsvariable sein") {
+		if err == nil || !strings.Contains(err.Error(), "provider p: token_env must be the name of an environment variable") {
 			t.Fatalf("%q: unerwartet: %v", v, err)
 		}
 	}
@@ -453,7 +462,7 @@ func TestTokenEnvUnsetDoesNotPrintName(t *testing.T) {
 		Providers: []Provider{{Name: "p", Type: "github", BaseURL: "https://github.com", TokenEnv: "TEST_NOT_SET_VAR", Protocol: "ssh"}},
 	}
 	err := cfg.Validate()
-	if err == nil || !strings.Contains(err.Error(), "provider p: die in token_env angegebene Umgebungsvariable ist nicht gesetzt") ||
+	if err == nil || !strings.Contains(err.Error(), "provider p: the environment variable named in token_env is not set") ||
 		strings.Contains(err.Error(), "TEST_NOT_SET_VAR") {
 		t.Fatalf("unerwartet: %v", err)
 	}
@@ -474,7 +483,7 @@ providers:
 	if err == nil {
 		t.Fatal("Fehler erwartet")
 	}
-	for _, want := range []string{"Zeile 2: unbekanntes Feld", "provider a: base_url enthält einen API-Pfad", e.root} {
+	for _, want := range []string{"line 2: unknown field", "provider a: base_url contains an API path", e.root} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
 		}
@@ -501,16 +510,16 @@ providers:
 		t.Fatal("Fehler erwartet")
 	}
 	for _, want := range []string{
-		"Zeile 6: provider a: unbekanntes Feld",
-		"provider a: protocol ungültig",
-		"provider a: token_env fehlt",
-		"provider b: Feld token_env hat nicht den erwarteten Typ",
+		"line 6: provider a: unknown field",
+		"provider a: protocol invalid",
+		"provider a: token_env missing",
+		"provider b: field token_env does not have the expected type",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
 		}
 	}
-	for _, unwanted := range []string{"keine providers", "provider b: token_env fehlt"} {
+	for _, unwanted := range []string{"no providers", "provider b: token_env missing"} {
 		if strings.Contains(err.Error(), unwanted) {
 			t.Errorf("unerwartete Meldung %q\nbekam:\n%s", unwanted, err)
 		}
@@ -521,7 +530,7 @@ func TestLoadDuplicateKeys(t *testing.T) {
 	e := setup(t)
 	writeFile(t, e.root, "\nproviders: []\n"+providerYAML)
 	_, err := Load(e.opts())
-	if err == nil || !strings.Contains(err.Error(), "Zeile 4: Feld providers mehrfach angegeben") {
+	if err == nil || !strings.Contains(err.Error(), "line 4: field providers given more than once") {
 		t.Fatalf("unerwartet: %v", err)
 	}
 }
@@ -538,7 +547,7 @@ func TestLoadRejectsMultipleDocuments(t *testing.T) {
 	e := setup(t)
 	writeFile(t, e.root, providerYAML+"---\nproviders: []\n")
 	_, err := Load(e.opts())
-	if err == nil || !strings.Contains(err.Error(), "mehrere YAML-Dokumente") {
+	if err == nil || !strings.Contains(err.Error(), "multiple YAML documents") {
 		t.Fatalf("unerwartet: %v", err)
 	}
 }
@@ -552,10 +561,10 @@ func TestLoadRejectsMultipleDocumentsWhenFirstIsBroken(t *testing.T) {
 		e := setup(t)
 		writeFile(t, e.root, body)
 		_, err := Load(e.opts())
-		if err == nil || !strings.Contains(err.Error(), "mehrere YAML-Dokumente") {
+		if err == nil || !strings.Contains(err.Error(), "multiple YAML documents") {
 			t.Errorf("%s: unerwartet: %v", name, err)
 		}
-		if name != "Typfehler" && (err == nil || !strings.Contains(err.Error(), "möglicherweise mehrere YAML-Dokumente")) {
+		if name != "Typfehler" && (err == nil || !strings.Contains(err.Error(), "possibly multiple YAML documents")) {
 			t.Errorf("%s: heuristische Erkennung muss als unsicher formuliert sein: %v", name, err)
 		}
 	}
@@ -565,7 +574,7 @@ func TestLoadSyntaxErrorAborts(t *testing.T) {
 	e := setup(t)
 	writeFile(t, e.root, "providers: [\n")
 	_, err := Load(e.opts())
-	if err == nil || !strings.Contains(err.Error(), "kein gültiges YAML") || !strings.Contains(err.Error(), e.root) {
+	if err == nil || !strings.Contains(err.Error(), "not valid YAML") || !strings.Contains(err.Error(), e.root) {
 		t.Fatalf("unerwartet: %v", err)
 	}
 }
@@ -582,7 +591,7 @@ func TestLoadDuplicateProviderNamesInOneFile(t *testing.T) {
     protocol: https
 `)
 	_, err := Load(e.opts())
-	if err == nil || !strings.Contains(err.Error(), local) || strings.Count(err.Error(), "name doppelt vergeben") != 1 {
+	if err == nil || !strings.Contains(err.Error(), local) || strings.Count(err.Error(), "duplicate name") != 1 {
 		t.Fatalf("genau eine Meldung mit Dateipfad erwartet, bekam %v", err)
 	}
 }
@@ -600,7 +609,7 @@ providers:
     `+field+`: []
 `)
 		_, err := Load(e.opts())
-		if err == nil || !strings.Contains(err.Error(), "provider p: "+field+" gilt nur für") {
+		if err == nil || !strings.Contains(err.Error(), "provider p: "+field+" is only valid for") {
 			t.Errorf("%s/%s: Fehler erwartet, bekam %v", typ, field, err)
 		}
 	}
@@ -632,16 +641,16 @@ providers:
 		}
 	}
 	for _, want := range []string{
-		"provider #1: Feld name hat nicht den erwarteten Typ",
-		"provider #1: type ungültig",
-		"provider #2: Feld name hat nicht den erwarteten Typ",
-		"provider #2: Feld type hat nicht den erwarteten Typ",
+		"provider #1: field name does not have the expected type",
+		"provider #1: type invalid",
+		"provider #2: field name does not have the expected type",
+		"provider #2: field type does not have the expected type",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
 		}
 	}
-	for _, unwanted := range []string{"name fehlt", "type fehlt"} {
+	for _, unwanted := range []string{"name missing", "type missing"} {
 		if strings.Contains(err.Error(), unwanted) {
 			t.Errorf("unerwartete Meldung %q\nbekam:\n%s", unwanted, err)
 		}
@@ -656,14 +665,14 @@ func TestLoadNonTextValuesAreTypeErrors(t *testing.T) {
 		t.Fatal("Fehler erwartet")
 	}
 	for _, want := range []string{
-		"provider p: Feld protocol hat nicht den erwarteten Typ",
-		"provider p: Feld orgs hat nicht den erwarteten Typ",
+		"provider p: field protocol does not have the expected type",
+		"provider p: field orgs does not have the expected type",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
 		}
 	}
-	for _, unwanted := range []string{"protocol fehlt"} {
+	for _, unwanted := range []string{"protocol missing"} {
 		if strings.Contains(err.Error(), unwanted) {
 			t.Errorf("unerwartete Meldung %q\nbekam:\n%s", unwanted, err)
 		}
@@ -682,10 +691,10 @@ func TestLoadDuplicateProviderIsStillValidated(t *testing.T) {
 	if err == nil {
 		t.Fatal("Fehler erwartet")
 	}
-	if n := strings.Count(err.Error(), "name doppelt vergeben"); n != 1 {
+	if n := strings.Count(err.Error(), "duplicate name"); n != 1 {
 		t.Errorf("genau eine Duplikat-Meldung erwartet, %d:\n%s", n, err)
 	}
-	for _, want := range []string{"provider gh: base_url enthält einen API-Pfad", "provider gh: protocol ungültig", "provider gh: token_env fehlt"} {
+	for _, want := range []string{"provider gh: base_url contains an API path", "provider gh: protocol invalid", "provider gh: token_env missing"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
 		}
@@ -702,7 +711,7 @@ func TestLoadDuplicateInLocalReplacingRootIsStillValidated(t *testing.T) {
     protocol: ssh
 `)
 	_, err := Load(e.opts())
-	if err == nil || !strings.Contains(err.Error(), "provider gh: token_env fehlt") || strings.Count(err.Error(), "name doppelt vergeben") != 1 {
+	if err == nil || !strings.Contains(err.Error(), "provider gh: token_env missing") || strings.Count(err.Error(), "duplicate name") != 1 {
 		t.Fatalf("unerwartet: %v", err)
 	}
 }
@@ -724,17 +733,17 @@ providers: [
 		t.Fatal("Fehler erwartet")
 	}
 	for _, want := range []string{
-		"Zeile 2: unbekanntes Feld",
-		"provider a: protocol ungültig",
-		"provider a: token_env fehlt",
-		"enthält mehrere YAML-Dokumente",
-		"kein gültiges YAML",
+		"line 2: unknown field",
+		"provider a: protocol invalid",
+		"provider a: token_env missing",
+		"contains multiple YAML documents",
+		"not valid YAML",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
 		}
 	}
-	if strings.Contains(err.Error(), "möglicherweise") {
+	if strings.Contains(err.Error(), "possibly") {
 		t.Errorf("sichere Erkennung darf nicht als unsicher gemeldet werden:\n%s", err)
 	}
 }
@@ -755,7 +764,7 @@ providers: [
 	if err == nil {
 		t.Fatal("Fehler erwartet")
 	}
-	for _, want := range []string{"provider gh: protocol ungültig", "provider gh: token_env fehlt", "enthält mehrere YAML-Dokumente", "kein gültiges YAML"} {
+	for _, want := range []string{"provider gh: protocol invalid", "provider gh: token_env missing", "contains multiple YAML documents", "not valid YAML"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("Meldung fehlt: %q\nbekam:\n%s", want, err)
 		}
@@ -775,10 +784,10 @@ providers:
     protocol: ssh
 `)
 	_, err := Load(e.opts())
-	if err == nil || !strings.Contains(err.Error(), "Zeile 5: provider p: YAML-Merge-Key << wird nicht unterstützt") {
+	if err == nil || !strings.Contains(err.Error(), "line 5: provider p: YAML merge key << is not supported") {
 		t.Fatalf("unerwartet: %v", err)
 	}
-	if strings.Contains(err.Error(), "Zeile 5: provider p: unbekanntes Feld") {
+	if strings.Contains(err.Error(), "line 5: provider p: unknown field") {
 		t.Errorf("Merge-Key darf nicht als unbekanntes Feld gemeldet werden: %v", err)
 	}
 }
@@ -844,7 +853,7 @@ func TestLoadTargetDirIsRejected(t *testing.T) {
 			}
 			writeFile(t, path, body)
 			_, err := Load(e.opts())
-			if err == nil || !strings.Contains(err.Error(), "target_dir wird nicht mehr unterstützt; Repos liegen im Startordner") {
+			if err == nil || !strings.Contains(err.Error(), "target_dir is no longer supported; repos live in the start directory") {
 				t.Errorf("%s/%s: unerwartet: %v", name, where, err)
 				continue
 			}
@@ -869,7 +878,7 @@ func TestProviderNameMustBeHarmless(t *testing.T) {
 			{Name: name, Type: "github", BaseURL: "https://github.com", TokenEnv: "TEST_GH_TOKEN", Protocol: "ssh"},
 		}}
 		err := cfg.Validate()
-		if err == nil || !strings.Contains(err.Error(), "provider #2: name muss 1–40 Zeichen aus Buchstaben, Ziffern, - und _ sein") {
+		if err == nil || !strings.Contains(err.Error(), "provider #2: name must be 1–40 characters: letters, digits, - and _") {
 			t.Errorf("%q: unerwartet: %v", name, err)
 			continue
 		}

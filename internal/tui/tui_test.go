@@ -64,13 +64,13 @@ func inSubview(m tea.Model) bool { return m.(model).active != nil }
 
 func TestMenuView(t *testing.T) {
 	v := flat(newTestModel().View())
-	for _, want := range []string{"checkout-cli", "Startordner: /tmp/start", "Nr. Menüpunkt", "1 Repo-Liste pflegen", "2 Auschecken / Aktualisieren", "3 Branches pflegen", "4 Repository entfernen", "5 Beenden"} {
+	for _, want := range []string{"checkout-cli", "Start directory: /tmp/start", "No. Menu item", "1 Manage repo list", "2 Check out / update", "3 Manage branches", "4 Remove repository", "5 Quit"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("View enthält %q nicht:\n%s", want, v)
 		}
 	}
 	// Tastenleiste in Langform, linksbündig.
-	for _, want := range []string{"↑↓/jk bewegen", "Enter öffnen", "1–5 direkt wählen", "q/Esc beenden"} {
+	for _, want := range []string{"↑↓/jk move", "Enter open", "1–5 choose directly", "q/Esc quit"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("Tastenleiste enthält %q nicht:\n%s", want, v)
 		}
@@ -93,14 +93,14 @@ func TestMenuViewFillsTerminal(t *testing.T) {
 	for range 4 {
 		m, _ = send(t, m, keyDown)
 	}
-	if v := flat(m.View()); !strings.Contains(v, "5 Beenden") {
+	if v := flat(m.View()); !strings.Contains(v, "5 Quit") {
 		t.Errorf("gewählter Eintrag muss sichtbar sein:\n%s", v)
 	}
 }
 
 func TestMenuViewWithoutConfig(t *testing.T) {
 	v := newModel(nil).View()
-	if strings.Contains(v, "Startordner") {
+	if strings.Contains(v, "Start directory") {
 		t.Errorf("ohne Config kein Startordner erwartet:\n%s", v)
 	}
 }
@@ -139,7 +139,7 @@ func TestNavigation(t *testing.T) {
 }
 
 func TestEnterOpensSubview(t *testing.T) {
-	for i, title := range []string{"Repo-Liste pflegen", "Auschecken / Aktualisieren", "Branches pflegen", "Repository entfernen"} {
+	for i, title := range []string{"Manage repo list", "Check out / update", "Manage branches", "Remove repository"} {
 		m := newTestModel()
 		for range i {
 			m, _ = send(t, m, keyDown)
@@ -151,16 +151,16 @@ func TestEnterOpensSubview(t *testing.T) {
 		v := m.View()
 		wants := []string{title, "Noch nicht umgesetzt", "Esc: zurück"}
 		if i == 0 { // echte Ansicht, siehe repolist_test.go
-			wants = []string{title, "Angehakt: 0 von 0", "Esc zurück"}
+			wants = []string{title, "Checked: 0 of 0", "Esc back"}
 		}
 		if i == 1 { // echte Ansicht, siehe checkout_test.go
-			wants = []string{title, "Die Repo-Liste ist leer", "Esc zurück"}
+			wants = []string{title, "The repo list is empty", "Esc back"}
 		}
 		if i == 2 { // echte Ansicht, siehe branches_test.go
-			wants = []string{title, "Kein Repo der Repo-Liste ist ausgecheckt", "Esc zurück"}
+			wants = []string{title, "No repo in the repo list is checked out", "Esc back"}
 		}
 		if i == 3 { // echte Ansicht, siehe remove_test.go
-			wants = []string{title, "Die Repo-Liste ist leer", "Esc zurück"}
+			wants = []string{title, "The repo list is empty", "Esc back"}
 		}
 		for _, want := range wants {
 			if !strings.Contains(v, want) {
@@ -181,7 +181,7 @@ func TestEnterOnBeendenQuits(t *testing.T) {
 }
 
 func TestDirectSelection(t *testing.T) {
-	for i, title := range []string{"Repo-Liste pflegen", "Auschecken / Aktualisieren", "Branches pflegen", "Repository entfernen"} {
+	for i, title := range []string{"Manage repo list", "Check out / update", "Manage branches", "Remove repository"} {
 		m, quit := send(t, newTestModel(), runes(string(rune('1'+i))))
 		if quit || !inSubview(m) {
 			t.Fatalf("Ziffer %d: Unteransicht erwartet", i+1)
@@ -217,7 +217,7 @@ func TestBackToMenuFromEverySubview(t *testing.T) {
 		if got := cursorOf(t, m); got != i {
 			t.Errorf("Eintrag %d: Auswahl nach Zurück = %d, erwartet %d", i+1, got, i)
 		}
-		if !strings.Contains(flat(m.View()), "1 Repo-Liste pflegen") {
+		if !strings.Contains(flat(m.View()), "1 Manage repo list") {
 			t.Errorf("Eintrag %d: Menü erwartet:\n%s", i+1, m.View())
 		}
 	}

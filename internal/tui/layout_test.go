@@ -24,7 +24,7 @@ func checkSize(t *testing.T, view string, w, h int) {
 }
 
 func TestLayoutRenderFillsTerminal(t *testing.T) {
-	keys := []keyHint{{"Enter", "öffnen"}, {"Esc", "zurück"}}
+	keys := []keyHint{{"Enter", "open"}, {"Esc", "back"}}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {200, 60}} {
 		w, h := size[0], size[1]
 		view := newLayout(w, h).render("Titel", []string{"eins", "zwei"}, keys)
@@ -36,7 +36,7 @@ func TestLayoutRenderFillsTerminal(t *testing.T) {
 		if !strings.HasPrefix(lines[h-2], "╚") {
 			t.Errorf("unterer Rand erwartet: %q", lines[h-2])
 		}
-		if !strings.Contains(lines[h-1], "Enter öffnen") || !strings.Contains(lines[h-1], "Esc zurück") {
+		if !strings.Contains(lines[h-1], "Enter open") || !strings.Contains(lines[h-1], "Esc back") {
 			t.Errorf("Tastenleiste erwartet: %q", lines[h-1])
 		}
 	}
@@ -57,10 +57,10 @@ func TestLayoutMinimumSize(t *testing.T) {
 
 func sampleTable() tableSpec {
 	return tableSpec{
-		cols: []string{"Auswahl", "Branch", "Hinweis"},
+		cols: []string{"Select", "Branch", "Note"},
 		rows: []tableRow{
 			{cells: []string{"[ ]", "kurz", ""}},
-			{cells: []string{"[-]", "ein-langer-branch-name", "gesperrt"}, dim: true},
+			{cells: []string{"[-]", "ein-langer-branch-name", "protected"}, dim: true},
 		},
 		cursor: 1,
 	}
@@ -83,8 +83,8 @@ func TestLayoutTableJoinsFrame(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 40}} {
 		w, h := size[0], size[1]
 		l := newLayout(w, h)
-		footer := []string{l.text(mcBase, "Status"), l.text(mcDim, "Hinweis")}
-		view := l.renderTable("Titel", sampleTable(), footer, []keyHint{{"Esc", "zurück"}})
+		footer := []string{l.text(mcBase, "Status"), l.text(mcDim, "Note")}
+		view := l.renderTable("Titel", sampleTable(), footer, []keyHint{{"Esc", "back"}})
 		checkSize(t, view, w, h)
 		lines := strings.Split(view, "\n")
 
@@ -119,7 +119,7 @@ func TestLayoutTableJoinsFrame(t *testing.T) {
 		if !strings.HasPrefix(sep, "╟") || !strings.HasSuffix(sep, "╢") || fmt.Sprint(runeCols(sep, '┴')) != fmt.Sprint(seps) {
 			t.Errorf("Trenner mit ╟ ┴ ╢ erwartet: %q", sep)
 		}
-		if !strings.Contains(lines[4+rows], "Status") || !strings.Contains(lines[5+rows], "Hinweis") || !strings.HasPrefix(lines[6+rows], "╚") {
+		if !strings.Contains(lines[4+rows], "Status") || !strings.Contains(lines[5+rows], "Note") || !strings.HasPrefix(lines[6+rows], "╚") {
 			t.Errorf("Statusbereich und unterer Rand erwartet:\n%s", view)
 		}
 	}
@@ -181,17 +181,17 @@ func TestLayoutTableScrolls(t *testing.T) {
 func TestLayoutTableSmallTerminalKeepsSize(t *testing.T) {
 	l := newLayout(1, 1)
 	footer := []string{"a", "b", "c", "d"}
-	checkSize(t, l.renderTable("T", sampleTable(), footer, []keyHint{{"Esc", "zurück"}}), minWidth, minHeight)
+	checkSize(t, l.renderTable("T", sampleTable(), footer, []keyHint{{"Esc", "back"}}), minWidth, minHeight)
 }
 
 func TestLayoutKeyBarIsLeftAligned(t *testing.T) {
 	l := newLayout(80, 24)
-	keys := []keyHint{{"1", "Löschen"}, {"2", "Abbrechen"}, {"Esc", "Abbrechen"}}
+	keys := []keyHint{{"1", "Delete"}, {"2", "Cancel"}, {"Esc", "Cancel"}}
 	bar := l.keyBar(keys)
 	if got := lipgloss.Width(bar); got != 80 {
 		t.Errorf("Breite %d, erwartet 80", got)
 	}
-	if want := " 1 Löschen  2 Abbrechen  Esc Abbrechen "; !strings.HasPrefix(bar, want) {
+	if want := " 1 Delete  2 Cancel  Esc Cancel "; !strings.HasPrefix(bar, want) {
 		t.Errorf("Felder kompakt von links erwartet: %q", bar)
 	}
 	if got := lipgloss.Width(l.keyBar(nil)); got != 80 {

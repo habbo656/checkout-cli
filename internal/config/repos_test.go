@@ -184,15 +184,15 @@ func TestLoadReposInvalidEntries(t *testing.T) {
 		body string
 		want []string
 	}{
-		{"fehlende Felder", "repos:\n  - provider: gh\n", []string{"repos #1: path fehlt", "repos #1: dir fehlt", "repos #1: ssh_url fehlt", "repos #1: https_url fehlt"}},
-		{"leeres Feld", "repos:\n  - {provider: gh, path: '', dir: a, ssh_url: s, https_url: h}\n", []string{"repos #1: path ist leer"}},
-		{"doppeltes dir", "repos:\n  - {provider: gh, path: a/x, dir: x, ssh_url: s, https_url: h}\n  - {provider: gh, path: b/x, dir: X, ssh_url: s, https_url: h}\n", []string{"repos #2: dir doppelt vergeben (wie repos #1)"}},
-		{"unbekanntes Feld", "repos:\n  - {provider: gh, path: a/x, dir: x, ssh_url: s, https_url: h, " + secret + ": 1}\n", []string{"unbekanntes Feld"}},
-		{"Typfehler", "repos:\n  - {provider: gh, path: 12, dir: x, ssh_url: s, https_url: h}\n", []string{"Feld path hat nicht den erwarteten Typ"}},
-		{"Eintrag kein Mapping", "repos:\n  - " + secret + "\n", []string{"repos #1: Eintrag muss ein Mapping sein"}},
-		{"repos kein Liste", "repos: " + secret + "\n", []string{"Feld repos hat nicht den erwarteten Typ"}},
-		{"Syntaxfehler", "repos: [\n", []string{"kein gültiges YAML"}},
-		{"mehrere Dokumente", "repos: []\n---\nx: 1\n", []string{"mehrere YAML-Dokumente"}},
+		{"fehlende Felder", "repos:\n  - provider: gh\n", []string{"repos #1: path missing", "repos #1: dir missing", "repos #1: ssh_url missing", "repos #1: https_url missing"}},
+		{"leeres Feld", "repos:\n  - {provider: gh, path: '', dir: a, ssh_url: s, https_url: h}\n", []string{"repos #1: path is empty"}},
+		{"doppeltes dir", "repos:\n  - {provider: gh, path: a/x, dir: x, ssh_url: s, https_url: h}\n  - {provider: gh, path: b/x, dir: X, ssh_url: s, https_url: h}\n", []string{"repos #2: duplicate dir (same as repos #1)"}},
+		{"unbekanntes Feld", "repos:\n  - {provider: gh, path: a/x, dir: x, ssh_url: s, https_url: h, " + secret + ": 1}\n", []string{"unknown field"}},
+		{"Typfehler", "repos:\n  - {provider: gh, path: 12, dir: x, ssh_url: s, https_url: h}\n", []string{"field path does not have the expected type"}},
+		{"Eintrag kein Mapping", "repos:\n  - " + secret + "\n", []string{"repos #1: entry must be a mapping"}},
+		{"repos kein Liste", "repos: " + secret + "\n", []string{"field repos does not have the expected type"}},
+		{"Syntaxfehler", "repos: [\n", []string{"not valid YAML"}},
+		{"mehrere Dokumente", "repos: []\n---\nx: 1\n", []string{"multiple YAML documents"}},
 	}
 	for _, d := range []string{"", ".", "..", "a/b", `a\b`, "a\x00b", "a\nb", "a\x1bb"} {
 		tests = append(tests, struct {
@@ -200,7 +200,7 @@ func TestLoadReposInvalidEntries(t *testing.T) {
 			want       []string
 		}{"ungültiges dir " + strings.NewReplacer("\x00", "NUL", "\n", "LF", "\x1b", "ESC").Replace(d),
 			"repos:\n  - {provider: gh, path: a/x, dir: " + yamlQuote(d) + ", ssh_url: s, https_url: h}\n",
-			[]string{"repos #1: dir ist kein einfacher Ordnername", "repos #1: dir ist leer"}[boolIdx(d == ""):][:1]})
+			[]string{"repos #1: dir is not a simple directory name", "repos #1: dir is empty"}[boolIdx(d == ""):][:1]})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -252,7 +252,7 @@ func TestReposInRootConfigIsAnError(t *testing.T) {
 	e := setup(t)
 	writeFile(t, e.root, providerYAML+"repos: []\n")
 	_, err := Load(e.opts())
-	if err == nil || !strings.Contains(err.Error(), "repos ist nur in der lokalen Config (.checkout-cli/config.yaml im Startordner) erlaubt") {
+	if err == nil || !strings.Contains(err.Error(), "repos is only allowed in the local config (.checkout-cli/config.yaml in the start directory)") {
 		t.Fatalf("unerwartet: %v", err)
 	}
 	// Auch bei --config.
@@ -260,7 +260,7 @@ func TestReposInRootConfigIsAnError(t *testing.T) {
 	writeFile(t, explicit, providerYAML+"repos: []\n")
 	o := e.opts()
 	o.ExplicitPath = explicit
-	if _, err := Load(o); err == nil || !strings.Contains(err.Error(), "repos ist nur in der lokalen Config") {
+	if _, err := Load(o); err == nil || !strings.Contains(err.Error(), "repos is only allowed in the local config") {
 		t.Fatalf("--config: unerwartet: %v", err)
 	}
 }
@@ -306,14 +306,14 @@ func TestReposWithExplicitConfigUseLocalFileOfWorkDir(t *testing.T) {
 func TestSaveReposErrorsOnBrokenFile(t *testing.T) {
 	work := t.TempDir()
 	writeFile(t, localFile(work), "providers: [\n")
-	if err := SaveRepos(work, sampleRepos); err == nil || !strings.Contains(err.Error(), "kein gültiges YAML") {
+	if err := SaveRepos(work, sampleRepos); err == nil || !strings.Contains(err.Error(), "not valid YAML") {
 		t.Errorf("unerwartet: %v", err)
 	}
 	if out, _ := os.ReadFile(localFile(work)); string(out) != "providers: [\n" {
 		t.Errorf("Datei verändert:\n%s", out)
 	}
 	writeFile(t, localFile(work), "- a\n- b\n")
-	if err := SaveRepos(work, sampleRepos); err == nil || !strings.Contains(err.Error(), "Mapping") {
+	if err := SaveRepos(work, sampleRepos); err == nil || !strings.Contains(err.Error(), "mapping") {
 		t.Errorf("unerwartet: %v", err)
 	}
 }
@@ -344,7 +344,7 @@ func TestReposURLChecks(t *testing.T) {
 			if err == nil || got != nil {
 				t.Fatalf("Fehler erwartet, bekam %v, %v", got, err)
 			}
-			if strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "keine brauchbare Klon-URL") {
+			if strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "not a usable clone URL") {
 				t.Errorf("Meldung = %v", err)
 			}
 		})
@@ -358,7 +358,7 @@ func TestReposURLChecks(t *testing.T) {
 			work := t.TempDir()
 			writeFile(t, localFile(work), "providers: []\n")
 			err := SaveRepos(work, []Repo{r})
-			if err == nil || strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "keine brauchbare Klon-URL") {
+			if err == nil || strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "not a usable clone URL") {
 				t.Fatalf("Meldung = %v", err)
 			}
 			if out, _ := os.ReadFile(localFile(work)); string(out) != "providers: []\n" {
@@ -391,11 +391,11 @@ func TestReposDirUniquenessUsesCaseFolding(t *testing.T) {
 		b := Repo{Provider: "gh", Path: "a/2", Dir: p[1], SSHURL: "git@h:a/2.git", HTTPSURL: "https://h/a/2.git"}
 
 		work := t.TempDir()
-		if err := SaveRepos(work, []Repo{a, b}); err == nil || !strings.Contains(err.Error(), "dir doppelt vergeben") {
+		if err := SaveRepos(work, []Repo{a, b}); err == nil || !strings.Contains(err.Error(), "duplicate dir") {
 			t.Errorf("speichern %q/%q: unerwartet: %v", p[0], p[1], err)
 		}
 		writeFile(t, localFile(work), "repos:\n  - {provider: gh, path: a/1, dir: "+yamlQuote(p[0])+", "+okURLs+"}\n  - {provider: gh, path: a/2, dir: "+yamlQuote(p[1])+", "+okURLs+"}\n")
-		if _, err := LoadRepos(work); err == nil || !strings.Contains(err.Error(), "repos #2: dir doppelt vergeben (wie repos #1)") {
+		if _, err := LoadRepos(work); err == nil || !strings.Contains(err.Error(), "repos #2: duplicate dir (same as repos #1)") {
 			t.Errorf("laden %q/%q: unerwartet: %v", p[0], p[1], err)
 		}
 	}
@@ -435,10 +435,10 @@ func TestDuplicateReposKeyIsAnError(t *testing.T) {
 	work := t.TempDir()
 	body := "repos: []\nproviders: []\nrepos: []\n"
 	writeFile(t, localFile(work), body)
-	if _, err := LoadRepos(work); err == nil || !strings.Contains(err.Error(), "Zeile 3: Feld repos mehrfach angegeben") {
+	if _, err := LoadRepos(work); err == nil || !strings.Contains(err.Error(), "line 3: field repos given more than once") {
 		t.Errorf("LoadRepos: unerwartet: %v", err)
 	}
-	if err := SaveRepos(work, sampleRepos); err == nil || !strings.Contains(err.Error(), "Feld repos mehrfach angegeben") {
+	if err := SaveRepos(work, sampleRepos); err == nil || !strings.Contains(err.Error(), "field repos given more than once") {
 		t.Errorf("SaveRepos: unerwartet: %v", err)
 	}
 	if out, _ := os.ReadFile(localFile(work)); string(out) != body {
@@ -460,7 +460,7 @@ kopie: *liste
 		t.Fatalf("Ausgangsdatei sollte lesbar sein: %v, %v", got, err)
 	}
 	err := SaveRepos(work, sampleRepos)
-	if err == nil || !strings.Contains(err.Error(), "nicht geschrieben") {
+	if err == nil || !strings.Contains(err.Error(), "not written") {
 		t.Fatalf("unerwartet: %v", err)
 	}
 	if out, _ := os.ReadFile(path); string(out) != body {
