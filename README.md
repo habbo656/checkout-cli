@@ -27,7 +27,7 @@ It does not commit, push or open pull requests. For the work inside a repository
 
 ## Features
 
-- **All your repositories in one list.** Repositories from GitHub, GitHub Enterprise Server, gitlab.com and your own GitLab servers appear together. Search and filter them, and check the ones you want in this directory.
+- **All your repositories in one list.** Repositories from GitHub, GitHub Enterprise Cloud with data residency (`ghe.com`), GitHub Enterprise Server, gitlab.com and your own GitLab servers appear together. Search and filter them, and check the ones you want in this directory.
 - **Clone and update in one go.** Missing repositories are cloned, existing ones updated, up to 8 at a time. An error in one does not stop the others, and each shows its result.
 - **Keeps your local changes.** Uncommitted changes survive an update. If you let the tool switch to the default branch first, it asks for each repository with changes: skip, stash, stash and restore, or update only.
 - **Clears out old branches.** Delete the merged local branches of a repository together. A branch is merged if its work is in the default branch on the remote, also through a squash or rebase merge. The default branch, the current branch and unmerged branches are kept, even if they are pushed.
