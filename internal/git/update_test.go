@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// updateRunner ist testRunner mit Identität, damit stash und rebase committen
-// können.
+// updateRunner is testRunner with an identity, so that stash and rebase can
+// commit.
 func updateRunner() *Runner {
 	r := testRunner()
 	r.Env = append(r.Env,
@@ -20,18 +20,18 @@ func updateRunner() *Runner {
 	return r
 }
 
-// newClone legt ein Remote (newRepo) und einen Klon davon an.
+// newClone creates a remote (newRepo) and a clone of it.
 func newClone(t *testing.T, r *Runner) (remote, clone string) {
 	t.Helper()
 	remote = newRepo(t, r)
 	start := t.TempDir()
-	if err := r.Clone(context.Background(), start, "klon", remote, TransportUnknown, Credential{}); err != nil {
+	if err := r.Clone(context.Background(), start, "cloned", remote, TransportUnknown, Credential{}); err != nil {
 		t.Fatal(err)
 	}
-	return remote, filepath.Join(start, "klon")
+	return remote, filepath.Join(start, "cloned")
 }
 
-// commitFile schreibt eine Datei und committet sie.
+// commitFile writes a file and commits it.
 func commitFile(t *testing.T, r *Runner, dir, name, content string) {
 	t.Helper()
 	writeFile(t, dir, name, content)
@@ -70,11 +70,11 @@ func TestCurrentBranch(t *testing.T) {
 	ctx := context.Background()
 
 	if b, err := r.CurrentBranch(ctx, clone); err != nil || b != "main" {
-		t.Fatalf("CurrentBranch = %q, %v; erwartet main", b, err)
+		t.Fatalf("CurrentBranch = %q, %v; want main", b, err)
 	}
 	mustRun(t, r, clone, "checkout", "-b", "feature/x")
 	if b, err := r.CurrentBranch(ctx, clone); err != nil || b != "feature/x" {
-		t.Fatalf("CurrentBranch = %q, %v; erwartet feature/x", b, err)
+		t.Fatalf("CurrentBranch = %q, %v; want feature/x", b, err)
 	}
 }
 
@@ -85,7 +85,7 @@ func TestCurrentBranchDetachedHEAD(t *testing.T) {
 
 	b, err := r.CurrentBranch(context.Background(), clone)
 	if !errors.Is(err, ErrDetachedHEAD) || b != "" {
-		t.Fatalf("CurrentBranch = %q, %v; erwartet ErrDetachedHEAD", b, err)
+		t.Fatalf("CurrentBranch = %q, %v; want ErrDetachedHEAD", b, err)
 	}
 }
 
@@ -93,7 +93,7 @@ func TestCurrentBranchNoRepoIsError(t *testing.T) {
 	r := updateRunner()
 	_, err := r.CurrentBranch(context.Background(), t.TempDir())
 	if err == nil || errors.Is(err, ErrDetachedHEAD) {
-		t.Fatalf("anderer Fehler erwartet, bekam %v", err)
+		t.Fatalf("want a different error, got %v", err)
 	}
 }
 
@@ -102,7 +102,7 @@ func TestDefaultBranch(t *testing.T) {
 	_, clone := newClone(t, r)
 
 	if b, err := r.DefaultBranch(context.Background(), clone); err != nil || b != "main" {
-		t.Fatalf("DefaultBranch = %q, %v; erwartet main", b, err)
+		t.Fatalf("DefaultBranch = %q, %v; want main", b, err)
 	}
 }
 
@@ -113,24 +113,24 @@ func TestDefaultBranchMissingOriginHEAD(t *testing.T) {
 
 	mustRun(t, r, clone, "remote", "set-head", "origin", "--delete")
 	if b, err := r.DefaultBranch(ctx, clone); !errors.Is(err, ErrNoDefaultBranch) || b != "" {
-		t.Errorf("DefaultBranch = %q, %v; erwartet ErrNoDefaultBranch", b, err)
+		t.Errorf("DefaultBranch = %q, %v; want ErrNoDefaultBranch", b, err)
 	}
 
-	// Auch ohne origin.
+	// Without origin as well.
 	if _, err := r.DefaultBranch(ctx, remote); !errors.Is(err, ErrNoDefaultBranch) {
-		t.Errorf("ohne origin: %v; erwartet ErrNoDefaultBranch", err)
+		t.Errorf("without origin: %v; want ErrNoDefaultBranch", err)
 	}
 }
 
-// Zeigt origin/HEAD nicht auf einen Branch von origin, ist der Default-Branch
-// unbekannt; ein falscher Name würde ihn ungeschützt lassen.
+// If origin/HEAD does not point to a branch of origin, the default branch is
+// unknown; a wrong name would leave it unprotected.
 func TestDefaultBranchOutsideOrigin(t *testing.T) {
 	r := updateRunner()
 	_, clone := newClone(t, r)
 	mustRun(t, r, clone, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/main")
 
 	if b, err := r.DefaultBranch(context.Background(), clone); !errors.Is(err, ErrNoDefaultBranch) || b != "" {
-		t.Errorf("DefaultBranch = %q, %v; erwartet ErrNoDefaultBranch", b, err)
+		t.Errorf("DefaultBranch = %q, %v; want ErrNoDefaultBranch", b, err)
 	}
 }
 
@@ -139,7 +139,7 @@ func TestFetchRefreshesOriginHEAD(t *testing.T) {
 	ctx := context.Background()
 	remote, clone := newClone(t, r)
 
-	// Das Remote wechselt seinen Default-Branch auf develop.
+	// The remote changes its default branch to develop.
 	mustRun(t, r, remote, "checkout", "-b", "develop")
 	commitFile(t, r, remote, "d.txt", "d\n")
 
@@ -147,20 +147,20 @@ func TestFetchRefreshesOriginHEAD(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b, err := r.DefaultBranch(ctx, clone); err != nil || b != "develop" {
-		t.Fatalf("DefaultBranch = %q, %v; erwartet develop", b, err)
+		t.Fatalf("DefaultBranch = %q, %v; want develop", b, err)
 	}
 
-	// Fehlendes origin/HEAD wird durch Fetch wieder angelegt.
+	// A missing origin/HEAD is created again by Fetch.
 	mustRun(t, r, clone, "remote", "set-head", "origin", "--delete")
 	if err := r.Fetch(ctx, clone, TransportUnknown, Credential{}); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := r.DefaultBranch(ctx, clone); err != nil || b != "develop" {
-		t.Fatalf("DefaultBranch = %q, %v; erwartet develop", b, err)
+		t.Fatalf("DefaultBranch = %q, %v; want develop", b, err)
 	}
 }
 
-// Folgt der aktuelle Branch einem anderen Remote, holt Fetch trotzdem origin.
+// If the current branch follows another remote, Fetch still fetches origin.
 func TestFetchUsesOriginWhenBranchTracksOtherRemote(t *testing.T) {
 	r := updateRunner()
 	remote, clone := newClone(t, r)
@@ -175,19 +175,19 @@ func TestFetchUsesOriginWhenBranchTracksOtherRemote(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := mustRun(t, r, clone, "rev-parse", "refs/remotes/origin/main").Stdout; got != want {
-		t.Errorf("origin/main = %q; erwartet %q", got, want)
+		t.Errorf("origin/main = %q; want %q", got, want)
 	}
 }
 
 func TestFetchFailureIsExitError(t *testing.T) {
 	r := updateRunner()
 	_, clone := newClone(t, r)
-	mustRun(t, r, clone, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gibt-es-nicht"))
+	mustRun(t, r, clone, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "does-not-exist"))
 
 	err := r.Fetch(context.Background(), clone, TransportUnknown, Credential{})
 	var ee *ExitError
 	if !errors.As(err, &ee) || ee.Subcommand != "fetch" {
-		t.Fatalf("erwartet *ExitError für fetch, bekam %v", err)
+		t.Fatalf("want *ExitError for fetch, got %v", err)
 	}
 }
 
@@ -200,16 +200,16 @@ func TestHasChanges(t *testing.T) {
 		t.Helper()
 		got, err := r.HasChanges(ctx, clone)
 		if err != nil || got != want {
-			t.Errorf("%s: HasChanges = %v, %v; erwartet %v", msg, got, err, want)
+			t.Errorf("%s: HasChanges = %v, %v; want %v", msg, got, err, want)
 		}
 	}
-	has(false, "sauber")
-	writeFile(t, clone, "neu.txt", "n\n")
-	has(false, "nur unversionierte Datei")
-	writeFile(t, clone, "a.txt", "geändert\n")
-	has(true, "geänderte Datei")
+	has(false, "clean")
+	writeFile(t, clone, "new.txt", "n\n")
+	has(false, "only an untracked file")
+	writeFile(t, clone, "a.txt", "changed\n")
+	has(true, "changed file")
 	mustRun(t, r, clone, "add", "a.txt")
-	has(true, "gestagte Änderung")
+	has(true, "staged change")
 }
 
 func TestCheckout(t *testing.T) {
@@ -222,23 +222,23 @@ func TestCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b, _ := r.CurrentBranch(ctx, clone); b != "main" {
-		t.Errorf("Branch = %q; erwartet main", b)
+		t.Errorf("branch = %q; want main", b)
 	}
 
-	// Branch nur auf dem Remote: git legt den lokalen Branch an.
-	mustRun(t, r, remote, "branch", "nur-remote")
+	// Branch only on the remote: git creates the local branch.
+	mustRun(t, r, remote, "branch", "remote-only")
 	if err := r.Fetch(ctx, clone, TransportUnknown, Credential{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Checkout(ctx, clone, "nur-remote"); err != nil {
+	if err := r.Checkout(ctx, clone, "remote-only"); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := r.CurrentBranch(ctx, clone); b != "nur-remote" {
-		t.Errorf("Branch = %q; erwartet nur-remote", b)
+	if b, _ := r.CurrentBranch(ctx, clone); b != "remote-only" {
+		t.Errorf("branch = %q; want remote-only", b)
 	}
 
-	if err := r.Checkout(ctx, clone, "gibt-es-nicht"); err == nil {
-		t.Error("Fehler für unbekannten Branch erwartet")
+	if err := r.Checkout(ctx, clone, "does-not-exist"); err == nil {
+		t.Error("expected an error for an unknown branch")
 	}
 }
 
@@ -246,27 +246,27 @@ func TestStashAndPop(t *testing.T) {
 	r := updateRunner()
 	ctx := context.Background()
 	_, clone := newClone(t, r)
-	writeFile(t, clone, "a.txt", "geändert\n")
+	writeFile(t, clone, "a.txt", "changed\n")
 
 	stash, err := r.Stash(ctx, clone)
 	if err != nil || stash == "" {
 		t.Fatalf("Stash = %q, %v", stash, err)
 	}
 	if has, _ := r.HasChanges(ctx, clone); has || readFile(t, clone, "a.txt") != "a\n" {
-		t.Error("nach Stash muss das Verzeichnis sauber sein")
+		t.Error("after Stash the directory must be clean")
 	}
 	if n := stashCount(t, r, clone); n != 1 {
-		t.Fatalf("Stashes = %d; erwartet 1", n)
+		t.Fatalf("stashes = %d; want 1", n)
 	}
 
 	if err := r.StashPop(ctx, clone, stash); err != nil {
 		t.Fatal(err)
 	}
-	if got := readFile(t, clone, "a.txt"); got != "geändert\n" {
-		t.Errorf("a.txt = %q nach Pop", got)
+	if got := readFile(t, clone, "a.txt"); got != "changed\n" {
+		t.Errorf("a.txt = %q after the pop", got)
 	}
 	if n := stashCount(t, r, clone); n != 0 {
-		t.Errorf("Stashes = %d nach Pop; erwartet 0", n)
+		t.Errorf("stashes = %d after the pop; want 0", n)
 	}
 }
 
@@ -285,81 +285,82 @@ func TestStashPopConflict(t *testing.T) {
 	err = r.StashPop(ctx, clone, stash)
 	var ee *ExitError
 	if !errors.Is(err, ErrConflict) || !errors.As(err, &ee) || ee.Subcommand != "stash" {
-		t.Fatalf("erwartet ErrConflict mit *ExitError, bekam %v", err)
+		t.Fatalf("want ErrConflict with *ExitError, got %v", err)
 	}
 	if n := stashCount(t, r, clone); n != 1 {
-		t.Errorf("Stashes = %d nach Konflikt; erwartet 1", n)
+		t.Errorf("stashes = %d after the conflict; want 1", n)
 	}
 	if !strings.Contains(readFile(t, clone, "a.txt"), "<<<<<<<") {
-		t.Error("Konfliktmarkierungen erwartet")
+		t.Error("expected conflict markers")
 	}
 
 	if err := r.DiscardConflict(ctx, clone); err != nil {
 		t.Fatal(err)
 	}
 	if has, _ := r.HasChanges(ctx, clone); has {
-		t.Error("nach DiscardConflict muss das Verzeichnis sauber sein")
+		t.Error("after DiscardConflict the directory must be clean")
 	}
 	if got := readFile(t, clone, "a.txt"); got != "commit\n" {
-		t.Errorf("a.txt = %q; erwartet den Commit-Stand", got)
+		t.Errorf("a.txt = %q; want the committed state", got)
 	}
 	if n := stashCount(t, r, clone); n != 1 {
-		t.Errorf("Stashes = %d nach DiscardConflict; erwartet 1", n)
+		t.Errorf("stashes = %d after DiscardConflict; want 1", n)
 	}
 }
 
-// Ohne den eigenen Stash wird kein fremder angefasst.
+// Without the tool's own stash, no other stash is touched.
 func TestStashPopMissing(t *testing.T) {
 	r := updateRunner()
 	ctx := context.Background()
 	_, clone := newClone(t, r)
-	writeFile(t, clone, "a.txt", "fremd\n")
+	writeFile(t, clone, "a.txt", "foreign\n")
 	if _, err := r.Stash(ctx, clone); err != nil {
 		t.Fatal(err)
 	}
 
 	err := r.StashPop(ctx, clone, strings.Repeat("0", 40))
 	if !errors.Is(err, ErrStashMissing) || errors.Is(err, ErrConflict) {
-		t.Fatalf("ErrStashMissing erwartet, bekam %v", err)
+		t.Fatalf("want ErrStashMissing, got %v", err)
 	}
 	if n := stashCount(t, r, clone); n != 1 {
-		t.Errorf("Stashes = %d; der fremde Stash muss bleiben", n)
+		t.Errorf("stashes = %d; the foreign stash must be kept", n)
 	}
 }
 
-// StashPop trifft den eigenen Stash, auch wenn ein neuerer darüber liegt.
+// StashPop hits the tool's own stash, even if a newer one is on top of it.
 func TestStashPopBelowNewer(t *testing.T) {
 	r := updateRunner()
 	ctx := context.Background()
 	_, clone := newClone(t, r)
-	writeFile(t, clone, "a.txt", "eigen\n")
+	writeFile(t, clone, "a.txt", "own\n")
 	stash, err := r.Stash(ctx, clone)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, clone, "a.txt", "neuer\n")
+	writeFile(t, clone, "a.txt", "newer\n")
 	if _, err := r.Stash(ctx, clone); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.StashPop(ctx, clone, stash); err != nil {
 		t.Fatal(err)
 	}
-	if got := readFile(t, clone, "a.txt"); got != "eigen\n" {
-		t.Errorf("a.txt = %q; erwartet den eigenen Stash", got)
+	if got := readFile(t, clone, "a.txt"); got != "own\n" {
+		t.Errorf("a.txt = %q; want the tool's own stash", got)
 	}
 }
 
-// Ohne stashbare Änderungen meldet Stash "" statt eines älteren Stashes.
+// Without changes that can be stashed, Stash returns "" instead of an older
+// stash.
 func TestStashNothing(t *testing.T) {
 	r := updateRunner()
 	ctx := context.Background()
 	_, clone := newClone(t, r)
-	writeFile(t, clone, "a.txt", "alt\n")
+	writeFile(t, clone, "a.txt", "old\n")
 	if _, err := r.Stash(ctx, clone); err != nil {
 		t.Fatal(err)
 	}
 	if stash, err := r.Stash(ctx, clone); err != nil || stash != "" {
-		t.Errorf("Stash = %q, %v; erwartet leer", stash, err)
+		t.Errorf("Stash = %q, %v; want empty", stash, err)
 	}
 }
 
@@ -373,7 +374,7 @@ func TestPull(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := readFile(t, clone, "b.txt"); got != "b\n" {
-		t.Errorf("b.txt = %q nach Pull", got)
+		t.Errorf("b.txt = %q after the pull", got)
 	}
 }
 
@@ -382,16 +383,16 @@ func TestPullAutostash(t *testing.T) {
 	ctx := context.Background()
 	remote, clone := newClone(t, r)
 	commitFile(t, r, remote, "b.txt", "b\n")
-	writeFile(t, clone, "a.txt", "lokal\n")
+	writeFile(t, clone, "a.txt", "local\n")
 
 	if err := r.Pull(ctx, clone, TransportUnknown, Credential{}); err != nil {
 		t.Fatal(err)
 	}
-	if readFile(t, clone, "b.txt") != "b\n" || readFile(t, clone, "a.txt") != "lokal\n" {
-		t.Error("Pull muss b.txt holen und die lokale Änderung behalten")
+	if readFile(t, clone, "b.txt") != "b\n" || readFile(t, clone, "a.txt") != "local\n" {
+		t.Error("Pull must fetch b.txt and keep the local change")
 	}
 	if n := stashCount(t, r, clone); n != 0 {
-		t.Errorf("Stashes = %d; erwartet 0", n)
+		t.Errorf("stashes = %d; want 0", n)
 	}
 }
 
@@ -400,53 +401,52 @@ func TestPullRebaseConflict(t *testing.T) {
 	ctx := context.Background()
 	remote, clone := newClone(t, r)
 	commitFile(t, r, remote, "a.txt", "remote\n")
-	commitFile(t, r, clone, "a.txt", "lokal\n")
+	commitFile(t, r, clone, "a.txt", "local\n")
 
 	err := r.Pull(ctx, clone, TransportUnknown, Credential{})
 	var ee *ExitError
 	if !errors.Is(err, ErrConflict) || !errors.As(err, &ee) || ee.Subcommand != "pull" {
-		t.Fatalf("erwartet ErrConflict mit *ExitError für pull, bekam %v", err)
+		t.Fatalf("want ErrConflict with *ExitError for pull, got %v", err)
 	}
-	// Der Rebase wird nicht abgebrochen.
+	// The rebase is not aborted.
 	gitDir := strings.TrimSpace(mustRun(t, r, clone, "rev-parse", "--git-path", "rebase-merge").Stdout)
 	if _, statErr := os.Stat(filepath.Join(clone, gitDir)); statErr != nil {
-		t.Errorf("Rebase sollte noch laufen: %v", statErr)
+		t.Errorf("the rebase should still be in progress: %v", statErr)
 	}
 }
 
-// Schlägt das Zurückholen des Autostash fehl, endet git ohne Fehler; der
-// Konflikt wird trotzdem gemeldet, die Änderungen bleiben im Stash.
+// If restoring the autostash fails, git ends without an error; the conflict is
+// reported anyway, and the changes stay in the stash.
 func TestPullAutostashConflict(t *testing.T) {
 	r := updateRunner()
 	ctx := context.Background()
 	remote, clone := newClone(t, r)
 	commitFile(t, r, remote, "a.txt", "remote\n")
-	writeFile(t, clone, "a.txt", "lokal\n")
+	writeFile(t, clone, "a.txt", "local\n")
 
 	err := r.Pull(ctx, clone, TransportUnknown, Credential{})
 	if !errors.Is(err, ErrConflict) {
-		t.Fatalf("erwartet ErrConflict, bekam %v", err)
+		t.Fatalf("want ErrConflict, got %v", err)
 	}
 	if n := stashCount(t, r, clone); n != 1 {
-		t.Errorf("Stashes = %d; erwartet 1", n)
+		t.Errorf("stashes = %d; want 1", n)
 	}
 }
 
 func TestPullFailureIsNoConflict(t *testing.T) {
 	r := updateRunner()
 	_, clone := newClone(t, r)
-	mustRun(t, r, clone, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gibt-es-nicht"))
+	mustRun(t, r, clone, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "does-not-exist"))
 
 	err := r.Pull(context.Background(), clone, TransportUnknown, Credential{})
 	var ee *ExitError
 	if err == nil || errors.Is(err, ErrConflict) || !errors.As(err, &ee) {
-		t.Fatalf("*ExitError ohne ErrConflict erwartet, bekam %v", err)
+		t.Fatalf("want *ExitError without ErrConflict, got %v", err)
 	}
 }
 
-// recordingGit ist ein "git", das jeden Aufruf (Argumente und relevante
-// Umgebung) an eine Datei anhängt. `config --get core.sshCommand` meldet
-// "nicht gesetzt".
+// recordingGit is a "git" that appends every call (arguments and relevant
+// environment) to a file. `config --get core.sshCommand` reports "not set".
 func recordingGit(t *testing.T) (r *Runner, record string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -457,8 +457,8 @@ func recordingGit(t *testing.T) (r *Runner, record string) {
 	return fakeGit(t, script), record
 }
 
-// Fetch und Pull setzen den Transport; bei unbekanntem Transport bleibt es bei
-// TransportUnknown (ssh abgesichert, keine https-Beschränkung, kein Token).
+// Fetch and Pull set the transport; with an unknown transport it stays
+// TransportUnknown (ssh secured, no https restriction, no token).
 func TestFetchPullTransport(t *testing.T) {
 	cred := Credential{BaseURL: "https://example.com", Token: "synth"}
 	ops := map[string]func(*Runner, string, Transport, Credential) error{
@@ -482,7 +482,7 @@ func TestFetchPullTransport(t *testing.T) {
 		} {
 			r, record := recordingGit(t)
 			if err := op(r, t.TempDir(), tc.tr, cred); err != nil {
-				t.Fatalf("%s, Transport %d: %v", name, tc.tr, err)
+				t.Fatalf("%s, transport %d: %v", name, tc.tr, err)
 			}
 			b, err := os.ReadFile(record)
 			if err != nil {
@@ -490,25 +490,25 @@ func TestFetchPullTransport(t *testing.T) {
 			}
 			got := string(b)
 			if has := strings.Contains(got, "GIT_ALLOW_PROTOCOL=https"); has != tc.https {
-				t.Errorf("%s, Transport %d: GIT_ALLOW_PROTOCOL=https vorhanden = %v:\n%s", name, tc.tr, has, got)
+				t.Errorf("%s, transport %d: GIT_ALLOW_PROTOCOL=https present = %v:\n%s", name, tc.tr, has, got)
 			}
 			if has := strings.Contains(got, "GIT_SSH_COMMAND=ssh -o BatchMode=yes"); has != tc.sshGuards {
-				t.Errorf("%s, Transport %d: BatchMode vorhanden = %v:\n%s", name, tc.tr, has, got)
+				t.Errorf("%s, transport %d: BatchMode present = %v:\n%s", name, tc.tr, has, got)
 			}
 			if has := strings.Contains(got, "CHECKOUT_CLI_TOKEN=synth"); has != tc.https {
-				t.Errorf("%s, Transport %d: Token vorhanden = %v:\n%s", name, tc.tr, has, got)
+				t.Errorf("%s, transport %d: token present = %v:\n%s", name, tc.tr, has, got)
 			}
 			if has := strings.Contains(got, "credential.https://example.com.helper="); has != tc.https {
-				t.Errorf("%s, Transport %d: Helper vorhanden = %v:\n%s", name, tc.tr, has, got)
+				t.Errorf("%s, transport %d: helper present = %v:\n%s", name, tc.tr, has, got)
 			}
 			if name == "fetch" && !strings.Contains(got, "--- -c credential.helper=") {
-				t.Errorf("fetch: Aufruf erwartet:\n%s", got)
+				t.Errorf("fetch: expected the call:\n%s", got)
 			}
 			if name == "fetch" && !strings.Contains(got, "remote set-head origin --auto") {
-				t.Errorf("fetch: set-head erwartet:\n%s", got)
+				t.Errorf("fetch: expected set-head:\n%s", got)
 			}
 			if strings.Count(got, "synth") != strings.Count(got, "CHECKOUT_CLI_TOKEN=synth") {
-				t.Errorf("%s: Token darf nur in der Umgebung stehen:\n%s", name, got)
+				t.Errorf("%s: the token may only be in the environment:\n%s", name, got)
 			}
 		}
 	}
@@ -524,10 +524,10 @@ func TestFetchPullHTTPSTokenNotStored(t *testing.T) {
 	ctx := context.Background()
 	cred := Credential{BaseURL: srv.URL, Token: testToken}
 	start := t.TempDir()
-	if err := r.Clone(ctx, start, "klon", srv.URL+"/repo.git", TransportHTTPS, cred); err != nil {
+	if err := r.Clone(ctx, start, "cloned", srv.URL+"/repo.git", TransportHTTPS, cred); err != nil {
 		t.Fatal(err)
 	}
-	clone := filepath.Join(start, "klon")
+	clone := filepath.Join(start, "cloned")
 
 	before := len(srv.authHeaders())
 	if err := r.Fetch(ctx, clone, TransportHTTPS, cred); err != nil {
@@ -535,16 +535,16 @@ func TestFetchPullHTTPSTokenNotStored(t *testing.T) {
 	}
 	afterFetch := len(srv.authHeaders())
 	if afterFetch == before {
-		t.Error("Fetch hat den Token nie gesendet")
+		t.Error("Fetch never sent the token")
 	}
 	if err := r.Pull(ctx, clone, TransportHTTPS, cred); err != nil {
 		t.Fatalf("Pull: %v", err)
 	}
 	if len(srv.authHeaders()) == afterFetch {
-		t.Error("Pull hat den Token nie gesendet")
+		t.Error("Pull never sent the token")
 	}
 	if b, err := r.DefaultBranch(ctx, clone); err != nil || b != "main" {
-		t.Errorf("DefaultBranch = %q, %v; erwartet main", b, err)
+		t.Errorf("DefaultBranch = %q, %v; want main", b, err)
 	}
 
 	err := filepath.WalkDir(filepath.Join(clone, ".git"), func(p string, d os.DirEntry, err error) error {
@@ -556,7 +556,7 @@ func TestFetchPullHTTPSTokenNotStored(t *testing.T) {
 			return err
 		}
 		if strings.Contains(string(b), testToken) {
-			t.Errorf("Token steht in %s", p)
+			t.Errorf("token is in %s", p)
 		}
 		return nil
 	})
@@ -564,17 +564,17 @@ func TestFetchPullHTTPSTokenNotStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg := readFile(t, filepath.Join(clone, ".git"), "config"); strings.Contains(cfg, "helper") {
-		t.Errorf(".git/config unerwartet:\n%s", cfg)
+		t.Errorf("unexpected .git/config:\n%s", cfg)
 	}
 
-	// Ohne gültigen Token schlagen beide fehl.
-	bad := Credential{BaseURL: srv.URL, Token: "falsch"}
+	// Without a valid token both fail.
+	bad := Credential{BaseURL: srv.URL, Token: "wrong"}
 	var ee *ExitError
 	if err := r.Fetch(ctx, clone, TransportHTTPS, bad); !errors.As(err, &ee) {
-		t.Errorf("Fetch mit falschem Token: erwartet *ExitError, bekam %v", err)
+		t.Errorf("Fetch with a wrong token: want *ExitError, got %v", err)
 	}
 	if err := r.Pull(ctx, clone, TransportHTTPS, bad); !errors.As(err, &ee) {
-		t.Errorf("Pull mit falschem Token: erwartet *ExitError, bekam %v", err)
+		t.Errorf("Pull with a wrong token: want *ExitError, got %v", err)
 	}
 }
 
@@ -585,31 +585,31 @@ func TestHead(t *testing.T) {
 
 	before, err := r.Head(ctx, clone)
 	if err != nil || len(before) != 40 {
-		t.Fatalf("Head = %q, %v; erwartet SHA", before, err)
+		t.Fatalf("Head = %q, %v; want a SHA", before, err)
 	}
 	commitFile(t, r, clone, "b.txt", "b\n")
 	after, err := r.Head(ctx, clone)
 	if err != nil || after == before || len(after) != 40 {
-		t.Fatalf("Head nach Commit = %q, %v; erwartet neue SHA", after, err)
+		t.Fatalf("Head after the commit = %q, %v; want a new SHA", after, err)
 	}
 
 	empty := t.TempDir()
 	mustRun(t, r, empty, "init")
 	if h, err := r.Head(ctx, empty); err != nil || h != "" {
-		t.Errorf("Head im leeren Repo = %q, %v; erwartet \"\" ohne Fehler", h, err)
+		t.Errorf("Head in an empty repo = %q, %v; want \"\" without an error", h, err)
 	}
 }
 
-// newEmptyClone legt ein Remote ohne Commits und einen Klon davon an.
+// newEmptyClone creates a remote without commits and a clone of it.
 func newEmptyClone(t *testing.T, r *Runner) (remote, clone string) {
 	t.Helper()
 	remote = t.TempDir()
 	mustRun(t, r, remote, "init", "-b", "main")
 	start := t.TempDir()
-	if err := r.Clone(context.Background(), start, "klon", remote, TransportUnknown, Credential{}); err != nil {
+	if err := r.Clone(context.Background(), start, "cloned", remote, TransportUnknown, Credential{}); err != nil {
 		t.Fatal(err)
 	}
-	return remote, filepath.Join(start, "klon")
+	return remote, filepath.Join(start, "cloned")
 }
 
 func TestFetchEmptyRemote(t *testing.T) {
@@ -618,48 +618,48 @@ func TestFetchEmptyRemote(t *testing.T) {
 	remote, clone := newEmptyClone(t, r)
 
 	if err := r.Fetch(ctx, clone, TransportUnknown, Credential{}); !errors.Is(err, ErrEmptyRemote) {
-		t.Fatalf("Fetch = %v; erwartet ErrEmptyRemote", err)
+		t.Fatalf("Fetch = %v; want ErrEmptyRemote", err)
 	}
 
 	commitFile(t, r, remote, "a.txt", "a\n")
 	if err := r.Fetch(ctx, clone, TransportUnknown, Credential{}); err != nil {
-		t.Fatalf("Fetch nach dem ersten Commit: %v", err)
+		t.Fatalf("Fetch after the first commit: %v", err)
 	}
 	if b, err := r.DefaultBranch(ctx, clone); err != nil || b != "main" {
-		t.Errorf("DefaultBranch = %q, %v; erwartet main", b, err)
+		t.Errorf("DefaultBranch = %q, %v; want main", b, err)
 	}
 }
 
-// Hat das Remote Branches, bleibt ein Fehler von set-head ein Fehler, auch wenn
-// git denselben Text wie beim leeren Remote ausgibt.
+// If the remote has branches, an error from set-head stays an error, even if
+// git prints the same text as for an empty remote.
 func TestFetchReportsOtherSetHeadErrors(t *testing.T) {
 	r := updateRunner()
 	remote, clone := newClone(t, r)
-	mustRun(t, r, remote, "symbolic-ref", "HEAD", "refs/heads/gibt-es-nicht")
+	mustRun(t, r, remote, "symbolic-ref", "HEAD", "refs/heads/does-not-exist")
 
 	err := r.Fetch(context.Background(), clone, TransportUnknown, Credential{})
 	var ee *ExitError
 	if errors.Is(err, ErrEmptyRemote) || !errors.As(err, &ee) || ee.Subcommand != "remote" {
-		t.Fatalf("erwartet *ExitError für remote, bekam %v", err)
+		t.Fatalf("want *ExitError for remote, got %v", err)
 	}
 }
 
-// Lässt sich nach einem Fehler von set-head nicht klären, ob das Remote leer
-// ist, wird der Fehler von set-head gemeldet.
+// If it cannot be determined after an error from set-head whether the remote is
+// empty, the error from set-head is reported.
 func TestFetchReportsSetHeadErrorWhenRemoteIsUnreachable(t *testing.T) {
 	r := fakeGit(t, `for a in "$@"; do case "$a" in set-head|ls-remote) exit 1;; esac; done`)
 
 	err := r.Fetch(context.Background(), t.TempDir(), TransportHTTPS, Credential{})
 	var ee *ExitError
 	if errors.Is(err, ErrEmptyRemote) || !errors.As(err, &ee) || ee.Subcommand != "remote" {
-		t.Fatalf("erwartet *ExitError für remote, bekam %v", err)
+		t.Fatalf("want *ExitError for remote, got %v", err)
 	}
 }
 
-// Der Wechsel auf den ersten Branch geschieht ohne Rückfrage und darf deshalb
-// keine Dateien des Nutzers überschreiben, auch keine ignorierten.
+// The switch to the first branch happens without a prompt and must therefore
+// not overwrite any files of the user, not even ignored ones.
 func TestCheckoutFirstBranchKeepsUserFiles(t *testing.T) {
-	for name, exclude := range map[string]string{"unversioniert": "", "ignoriert": ".env\n"} {
+	for name, exclude := range map[string]string{"untracked": "", "ignored": ".env\n"} {
 		t.Run(name, func(t *testing.T) {
 			r := updateRunner()
 			ctx := context.Background()
@@ -668,7 +668,7 @@ func TestCheckoutFirstBranchKeepsUserFiles(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(clone, ".git", "info", "exclude"), []byte(exclude), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(env, []byte("lokal\n"), 0o644); err != nil {
+			if err := os.WriteFile(env, []byte("local\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			mustRun(t, r, remote, "symbolic-ref", "HEAD", "refs/heads/trunk")
@@ -678,13 +678,13 @@ func TestCheckoutFirstBranchKeepsUserFiles(t *testing.T) {
 			}
 
 			if err := r.CheckoutFirstBranch(ctx, clone); err == nil {
-				t.Error("erwartet Fehler, bekam nil")
+				t.Error("want an error, got nil")
 			}
-			if got, err := os.ReadFile(env); err != nil || string(got) != "lokal\n" {
-				t.Errorf(".env = %q, %v; erwartet unverändert", got, err)
+			if got, err := os.ReadFile(env); err != nil || string(got) != "local\n" {
+				t.Errorf(".env = %q, %v; want it unchanged", got, err)
 			}
 			if h, err := r.Head(ctx, clone); err != nil || h != "" {
-				t.Errorf("Head = %q, %v; erwartet weiter ohne Commit", h, err)
+				t.Errorf("Head = %q, %v; want still no commit", h, err)
 			}
 		})
 	}

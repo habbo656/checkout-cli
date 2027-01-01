@@ -13,26 +13,26 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Repo ist ein Eintrag der Repo-Liste (Abschnitt `repos:` der lokalen Config).
-// Alle Felder sind Pflicht.
+// Repo is an entry of the repo list (section `repos:` of the local config). All
+// fields are required.
 type Repo struct {
-	// Provider ist der Name des Providers aus der Config.
+	// Provider is the name of the provider from the config.
 	Provider string
-	// Path ist der volle Pfad im Provider, z. B. "sample/foo" oder
-	// "gruppe/untergruppe/foo".
+	// Path is the full path at the provider, e.g. "sample/foo" or
+	// "group/subgroup/foo".
 	Path string
-	// Dir ist der Verzeichnisname im Startordner (eindeutig, ein einfacher
-	// Ordnername).
+	// Dir is the directory name in the start directory (unique, a simple
+	// directory name).
 	Dir string
-	// SSHURL und HTTPSURL sind die Klon-URLs.
+	// SSHURL and HTTPSURL are the clone URLs.
 	SSHURL, HTTPSURL string
 }
 
 var repoFields = []string{"provider", "path", "dir", "ssh_url", "https_url"}
 
-// HasProvider meldet, ob die Config einen Provider mit diesem Namen enthält.
-// Ein Repo-Eintrag mit unbekanntem Provider ist beim Laden kein Fehler; die
-// Ansichten markieren ihn mit Hilfe dieser Methode.
+// HasProvider reports whether the config contains a provider with this name. A
+// repo entry with an unknown provider is not an error when loading; the views
+// use this method to mark it.
 func (c *Config) HasProvider(name string) bool {
 	for _, p := range c.Providers {
 		if p.Name == name {
@@ -42,13 +42,13 @@ func (c *Config) HasProvider(name string) bool {
 	return false
 }
 
-// localPath ist die lokale Config im Startordner. Die Repo-Liste gehört zum
-// Startordner und liegt immer dort, auch bei --config.
+// localPath is the local config in the start directory. The repo list belongs
+// to the start directory and is always stored there, even with --config.
 func localPath(workDir string) string { return filepath.Join(workDir, LocalFile) }
 
-// LoadRepos liest die Repo-Liste (`repos:`) aus der lokalen Config im
-// Startordner. Fehlt die Datei oder der Abschnitt, ist die Liste leer. Alle
-// Fehler der Einträge werden gemeinsam gemeldet, ohne Werte aus der Datei.
+// LoadRepos reads the repo list (`repos:`) from the local config in the start
+// directory. If the file or the section is missing, the list is empty. All
+// errors in the entries are reported together, without values from the file.
 func LoadRepos(workDir string) ([]Repo, error) {
 	path := localPath(workDir)
 	_, doc, err := readDoc(path)
@@ -58,9 +58,9 @@ func LoadRepos(workDir string) ([]Repo, error) {
 	return reposFromDoc(path, doc)
 }
 
-// reposSection liefert den Wert des Schlüssels repos des Dokuments und seine
-// Position in top.Content (-1, wenn er fehlt). Ein doppelter Schlüssel ist
-// ein Fehler. top ist nil, wenn das Dokument leer ist.
+// reposSection returns the value of the document's key repos and its position
+// in top.Content (-1 if it is missing). A duplicate key is an error. top is nil
+// if the document is empty.
 func reposSection(path string, doc *yaml.Node) (top, value *yaml.Node, idx int, err error) {
 	if doc == nil || len(doc.Content) == 0 {
 		return nil, nil, -1, nil
@@ -84,7 +84,7 @@ func reposSection(path string, doc *yaml.Node) (top, value *yaml.Node, idx int, 
 	return top, value, idx, nil
 }
 
-// reposFromDoc wertet den Abschnitt repos eines Dokuments aus.
+// reposFromDoc evaluates the repos section of a document.
 func reposFromDoc(path string, doc *yaml.Node) ([]Repo, error) {
 	_, n, _, err := reposSection(path, doc)
 	if err != nil || n == nil {
@@ -129,7 +129,7 @@ func reposFromDoc(path string, doc *yaml.Node) ([]Repo, error) {
 			}
 			*s.dst = val
 		}
-		// Inhaltliche Prüfung wie beim Speichern; Zeile des Eintrags.
+		// Check the contents as when saving; line of the entry.
 		for _, msg := range entryProblems(e, true) {
 			r.add(item.Line, prefix, "%s", msg)
 		}
@@ -145,9 +145,9 @@ func reposFromDoc(path string, doc *yaml.Node) ([]Repo, error) {
 	return repos, nil
 }
 
-// entryProblems prüft den Inhalt eines Eintrags: dir und die Klon-URLs. Leere
-// Felder werden hier nicht gemeldet, wenn skipEmpty gesetzt ist (das Laden
-// meldet sie schon). Die Meldungen enthalten keine Werte.
+// entryProblems checks the contents of an entry: dir and the clone URLs. Empty
+// fields are not reported here if skipEmpty is set (loading reports them
+// already). The messages contain no values.
 func entryProblems(e Repo, skipEmpty bool) []string {
 	var out []string
 	if e.Dir != "" && !validDir(e.Dir) {
@@ -169,11 +169,10 @@ func entryProblems(e Repo, skipEmpty bool) []string {
 
 type dirDup struct{ idx, first int }
 
-// duplicateDirs liefert alle Einträge, deren dir schon bei einem früheren
-// Eintrag vorkam, verglichen paarweise mit strings.EqualFold (Unicode-
-// Case-Folding, z. B. Σ, σ und ς sind gleich, I und ı nicht), weil manche
-// Dateisysteme (macOS, Windows) Groß-/Kleinschreibung so ignorieren. Leere dir
-// werden übergangen.
+// duplicateDirs returns all entries whose dir already occurred in an earlier
+// entry, compared in pairs with strings.EqualFold (Unicode case folding, e.g.
+// Σ, σ and ς are equal, I and ı are not), because some file systems (macOS,
+// Windows) ignore case in this way. Empty dirs are skipped.
 func duplicateDirs(repos []Repo) []dirDup {
 	var out []dirDup
 	for i, e := range repos {
@@ -190,7 +189,7 @@ func duplicateDirs(repos []Repo) []dirDup {
 	return out
 }
 
-// validDir prüft, dass dir ein einfacher Ordnername ist.
+// validDir checks that dir is a simple directory name.
 func validDir(dir string) bool {
 	if dir == "" || dir == "." || dir == ".." || strings.ContainsAny(dir, `/\`) {
 		return false
@@ -203,8 +202,8 @@ func validDir(dir string) bool {
 	return true
 }
 
-// validateRepos prüft Einträge vor dem Schreiben nach denselben Regeln wie
-// beim Laden. Meldungen nennen nur die Position.
+// validateRepos checks entries before writing, by the same rules as when
+// loading. Messages give only the position.
 func validateRepos(repos []Repo) error {
 	var errs []error
 	for i, e := range repos {
@@ -224,16 +223,16 @@ func validateRepos(repos []Repo) error {
 	return errors.Join(errs...)
 }
 
-// ValidateRepos prüft Einträge nach denselben Regeln wie SaveRepos (Pflichtfelder,
-// dir, Klon-URLs, eindeutige dir). Die Meldungen enthalten keine Werte.
+// ValidateRepos checks entries by the same rules as SaveRepos (required fields,
+// dir, clone URLs, unique dir). The messages contain no values.
 func ValidateRepos(repos []Repo) error { return validateRepos(repos) }
 
-// SaveRepos schreibt die Repo-Liste in den Abschnitt `repos:` der lokalen
-// Config im Startordner. Nur dieser Knoten wird ersetzt bzw. angehängt; der
-// übrige Inhalt und Kommentare bleiben erhalten. Fehlen Datei oder Ordner,
-// werden sie angelegt. Die Datei wird atomar ersetzt (temporäre Datei im
-// selben Ordner, dann rename); die Rechte einer vorhandenen Datei bleiben
-// erhalten, neue Dateien bekommen 0644.
+// SaveRepos writes the repo list to the `repos:` section of the local config in
+// the start directory. Only this node is replaced or appended; the remaining
+// content and comments are preserved. If the file or directory is missing, it
+// is created. The file is replaced atomically (temporary file in the same
+// directory, then rename); the permissions of an existing file are preserved,
+// new files get 0644.
 func SaveRepos(workDir string, repos []Repo) error {
 	if err := validateRepos(repos); err != nil {
 		return fmt.Errorf("invalid repo list: %w", err)
@@ -264,8 +263,8 @@ func SaveRepos(workDir string, repos []Repo) error {
 
 	var out []byte
 	if doc == nil {
-		// Datei fehlt, ist leer oder enthält nur Kommentare: vorhandenen Text
-		// behalten und den Abschnitt anhängen.
+		// The file is missing, empty or contains only comments: keep the
+		// existing text and append the section.
 		top := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{
 			{Kind: yaml.ScalarNode, Tag: "!!str", Value: "repos"}, seq}}
 		enc, err := encode(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{top}})
@@ -293,10 +292,10 @@ func SaveRepos(workDir string, repos []Repo) error {
 			return err
 		}
 	}
-	// Das Ergebnis muss sich so lesen lassen, wie Load/LoadRepos es lesen
-	// würden und dieselbe Liste ergeben (z. B. scheitert ein Anker aus dem
-	// ersetzten Abschnitt, auf den anderswo verwiesen wird). Sonst bleibt das
-	// Original unangetastet.
+	// The result must be readable the way Load/LoadRepos would read it and
+	// yield the same list (this fails, for example, for an anchor from the
+	// replaced section that is referenced elsewhere). Otherwise the original
+	// stays untouched.
 	if err := verifyRepos(path, out, repos); err != nil {
 		return fmt.Errorf("config was not written, the result would be invalid: %w", err)
 	}
@@ -316,8 +315,8 @@ func encode(doc *yaml.Node) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// readDoc liest die Datei als yaml.Node. Fehlt sie oder enthält sie kein
-// Dokument (leer, nur Kommentare), ist doc nil. data ist der Dateiinhalt.
+// readDoc reads the file as a yaml.Node. If it is missing or contains no
+// document (empty, only comments), doc is nil. data is the file content.
 func readDoc(path string) (data []byte, doc *yaml.Node, err error) {
 	data, err = os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -330,7 +329,7 @@ func readDoc(path string) (data []byte, doc *yaml.Node, err error) {
 	return data, doc, err
 }
 
-// decodeDoc parst data als genau ein YAML-Dokument (nil bei leerem Inhalt).
+// decodeDoc parses data as exactly one YAML document (nil for empty content).
 func decodeDoc(path string, data []byte) (*yaml.Node, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var d yaml.Node
@@ -350,7 +349,7 @@ func decodeDoc(path string, data []byte) (*yaml.Node, error) {
 	return &d, nil
 }
 
-// verifyRepos liest data wie LoadRepos und prüft, dass want herauskommt.
+// verifyRepos reads data like LoadRepos and checks that the result is want.
 func verifyRepos(path string, data []byte, want []Repo) error {
 	doc, err := decodeDoc(path, data)
 	if err != nil {
@@ -371,8 +370,8 @@ func verifyRepos(path string, data []byte, want []Repo) error {
 	return nil
 }
 
-// writeAtomic schreibt data über eine temporäre Datei im selben Ordner und
-// benennt sie um. Die Rechte einer vorhandenen Datei bleiben erhalten.
+// writeAtomic writes data through a temporary file in the same directory and
+// renames it. The permissions of an existing file are preserved.
 func writeAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -386,7 +385,7 @@ func writeAtomic(path string, data []byte) error {
 	if err != nil {
 		return fmt.Errorf("config %s cannot be written: %w", path, err)
 	}
-	defer os.Remove(tmp.Name()) // nach erfolgreichem rename wirkungslos
+	defer os.Remove(tmp.Name()) // no effect after a successful rename
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		return fmt.Errorf("config %s cannot be written: %w", path, err)

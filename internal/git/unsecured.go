@@ -7,50 +7,49 @@ import (
 	"strings"
 )
 
-// UnpushedBranch ist ein lokaler Branch mit Commits, die nirgends im Remote
-// liegen.
+// UnpushedBranch is a local branch with commits that are nowhere in the remote.
 type UnpushedBranch struct {
-	// Name ist der Branch-Name, z. B. "feature/x".
+	// Name is the branch name, e.g. "feature/x".
 	Name string
-	// NoUpstream ist true, wenn der Branch keinen Upstream hat (oder dieser im
-	// Remote gelöscht wurde). Dann ist Ahead die Zahl der Commits, die in
-	// keinem Remote-Branch enthalten sind.
+	// NoUpstream is true if the branch has no upstream (or the upstream was
+	// deleted in the remote). Ahead is then the number of commits that are not
+	// contained in any remote branch.
 	NoUpstream bool
-	// Ahead ist die Zahl der Commits vor dem Upstream bzw. (bei NoUpstream)
-	// vor allen Remote-Branches. Immer > 0.
+	// Ahead is the number of commits ahead of the upstream or (with NoUpstream)
+	// of all remote branches. Always > 0.
 	Ahead int
 }
 
-// Unsecured ist die ungesicherte Arbeit eines Repos: Sie geht verloren, wenn
-// der Ordner gelöscht wird. Stashes zählen nicht dazu.
+// Unsecured is the unsecured work of a repo: it is lost if the directory is
+// deleted. Stashes do not count.
 type Unsecured struct {
-	// Changes ist true bei uncommitteten Änderungen, auch untracked Files.
+	// Changes is true if there are uncommitted changes, including untracked
+	// files.
 	Changes bool
-	// Branches sind die lokalen Branches mit ungepushten Commits, nach Namen
-	// sortiert.
+	// Branches are the local branches with unpushed commits, sorted by name.
 	Branches []UnpushedBranch
-	// Detached ist bei detached HEAD die Zahl der Commits, die in keinem
-	// lokalen Branch und in keinem Remote-Branch stehen.
+	// Detached is, for a detached HEAD, the number of commits that are in no
+	// local branch and in no remote branch.
 	Detached int
 }
 
-// Any meldet, ob etwas Ungesichertes vorliegt.
+// Any reports whether there is any unsecured work.
 func (u Unsecured) Any() bool { return u.Changes || len(u.Branches) > 0 || u.Detached > 0 }
 
 var aheadRe = regexp.MustCompile(`ahead (\d+)`)
 
-// UnsecuredWork ermittelt die ungesicherte Arbeit in dir, ohne Netzwerkzugriff
-// (maßgeblich ist der lokale Stand der Remote-Branches).
+// UnsecuredWork determines the unsecured work in dir, without network access
+// (the local state of the remote branches is what counts).
 //
-// Ein Branch zählt als ungesichert, wenn er Commits vor seinem Upstream hat
-// oder ohne Upstream (bzw. mit gelöschtem Upstream) Commits enthält, die in
-// keinem Remote-Branch stehen. Ein Branch ohne Upstream, dessen Commits schon
-// alle im Remote liegen, ist nicht ungesichert.
+// A branch counts as unsecured if it has commits ahead of its upstream or if,
+// without an upstream (or with a deleted one), it contains commits that are in
+// no remote branch. A branch without an upstream whose commits are all in the
+// remote already is not unsecured.
 func (r *Runner) UnsecuredWork(ctx context.Context, dir string) (Unsecured, error) {
 	var u Unsecured
 
-	// Beide Optionen ausdrücklich: Die Config des Nutzers
-	// (status.showUntrackedFiles, *.ignoreSubmodules) darf nichts verstecken.
+	// Both options explicitly: the user's config (status.showUntrackedFiles,
+	// *.ignoreSubmodules) must not hide anything.
 	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "status", Args: []string{"--porcelain", "--untracked-files=normal", "--ignore-submodules=none"}})
 	if err != nil {
 		return Unsecured{}, err
@@ -87,8 +86,8 @@ func (r *Runner) UnsecuredWork(ctx context.Context, dir string) (Unsecured, erro
 		}
 	}
 
-	// Auf einem Branch ist das Ergebnis immer 0. Ohne Commit (leeres Repo,
-	// abgebrochener Klon) gibt es nichts zu zählen.
+	// On a branch the result is always 0. Without a commit (empty repo, aborted
+	// clone) there is nothing to count.
 	head, err := r.Head(ctx, dir)
 	if err != nil {
 		return Unsecured{}, err
@@ -102,7 +101,7 @@ func (r *Runner) UnsecuredWork(ctx context.Context, dir string) (Unsecured, erro
 	return u, nil
 }
 
-// countCommits zählt die Commits, die `git rev-list revs...` auswählt.
+// countCommits counts the commits that `git rev-list revs...` selects.
 func (r *Runner) countCommits(ctx context.Context, dir string, revs ...string) (int, error) {
 	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "rev-list", Args: append([]string{"--count"}, revs...)})
 	if err != nil {

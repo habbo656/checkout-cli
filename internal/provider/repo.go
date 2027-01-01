@@ -1,31 +1,32 @@
 package provider
 
-// Repo ist ein Repository im einheitlichen Modell beider Provider.
+// Repo is a repository in the common model of both providers.
 type Repo struct {
-	// Name ist der Repository-Name ohne Namespace (bei GitLab der Projektpfad,
-	// z. B. "app"). Er bestimmt den Verzeichnisnamen beim Klonen.
+	// Name is the repository name without the namespace (for GitLab the project
+	// path, e.g. "app"). It determines the directory name when cloning.
 	Name string
-	// Owner ist der Eigentümer bzw. Namespace: bei GitHub User oder
-	// Organisation, bei GitLab der Gruppenpfad, ggf. verschachtelt
-	// ("gruppe/untergruppe").
+	// Owner is the owner or namespace: for GitHub the user or organisation, for
+	// GitLab the group path, possibly nested ("group/subgroup").
 	Owner string
-	// SSHURL und HTTPSURL sind die Klon-URLs. Sie enthalten nie Zugangsdaten.
+	// SSHURL and HTTPSURL are the clone URLs. They never contain credentials.
 	SSHURL   string
 	HTTPSURL string
-	// WebURL ist die Adresse im Browser (optional).
+	// WebURL is the address in the browser (optional).
 	WebURL string
-	// DefaultBranch ist der Standard-Branch; leer, wenn der Provider keinen liefert (z. B. leere Repos).
+	// DefaultBranch is the default branch; empty if the provider returns none
+	// (e.g. for empty repos).
 	DefaultBranch string
-	// Provider ist der Name des Providers aus der Config (Config.Providers[].Name).
+	// Provider is the name of the provider from the config
+	// (Config.Providers[].Name).
 	Provider string
 
 	Archived bool
 	Fork     bool
-	// Empty kennzeichnet ein Repo ohne Commits. Klonen ist erlaubt.
+	// Empty marks a repo without commits. Cloning it is allowed.
 	Empty bool
 }
 
-// FullName ist "Owner/Name", z. B. "org/repo" oder "gruppe/untergruppe/app".
+// FullName is "Owner/Name", e.g. "org/repo" or "group/subgroup/app".
 func (r Repo) FullName() string {
 	if r.Owner == "" {
 		return r.Name

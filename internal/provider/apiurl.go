@@ -6,15 +6,15 @@ import (
 	"strings"
 )
 
-// errBaseURL ist bewusst ohne Wert: base_url könnte Zugangsdaten enthalten.
+// errBaseURL deliberately has no value: base_url could contain credentials.
 var errBaseURL = errors.New("base_url is not a usable server address")
 
-// githubAPI ist die API-Adresse von github.com.
+// githubAPI is the API address of github.com.
 const githubAPI = "https://api.github.com"
 
-// serverRoot prüft base_url und liefert `scheme://host[:port]/pfad` ohne
-// abschließenden "/", Query und Fragment. Userinfo, andere Schemata als
-// http/https und fehlender Host sind Fehler.
+// serverRoot checks base_url and returns `scheme://host[:port]/path` without a
+// trailing "/", query and fragment. Userinfo, schemes other than http/https and
+// a missing host are errors.
 func serverRoot(baseURL string) (u *url.URL, root string, err error) {
 	u, err = url.Parse(strings.TrimSpace(baseURL))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
@@ -23,19 +23,19 @@ func serverRoot(baseURL string) (u *url.URL, root string, err error) {
 	return u, u.Scheme + "://" + u.Host + strings.TrimRight(u.EscapedPath(), "/"), nil
 }
 
-// GitHubAPIURL leitet die API-Adresse aus der Server-Adresse (base_url) ab:
-// github.com (Groß-/Kleinschreibung egal, ohne oder mit Port 443) ergibt
-// https://api.github.com, jede andere Adresse (GitHub Enterprise Server)
-// `<base_url>/api/v3`. Ein abschließender "/" wird entfernt, ein Unterpfad bei
-// Enterprise-Servern bleibt erhalten; bei github.com ist ein Pfad ein Fehler.
-// Die API-Adresse api.github.com selbst ist als base_url ein Fehler (die Config
-// lehnt sie ebenfalls ab).
+// GitHubAPIURL derives the API address from the server address (base_url):
+// github.com (in any case, without a port or with port 443) yields
+// https://api.github.com, any other address (GitHub Enterprise Server)
+// `<base_url>/api/v3`. A trailing "/" is removed, and a subpath is kept for
+// Enterprise servers; for github.com a path is an error. The API address
+// api.github.com itself is an error as base_url (the config rejects it as
+// well).
 //
-// GitHub Enterprise Cloud mit Datenresidenz (`https://<name>.ghe.com`, genau
-// eine Subdomain, Groß-/Kleinschreibung egal) hat die API unter
-// `https://api.<name>.ghe.com`. Dort ist wie bei github.com ein Pfad oder ein
-// anderer Port ein Fehler, ebenso `ghe.com` selbst und mehrstufige Subdomains.
-// (Würde `/api/v3` verwendet, antwortete der Server mit 200 und leerer Liste.)
+// GitHub Enterprise Cloud with data residency (`https://<name>.ghe.com`,
+// exactly one subdomain, in any case) has its API at
+// `https://api.<name>.ghe.com`. As with github.com, a path or another port is
+// an error there, and so are `ghe.com` itself and multi-level subdomains. (If
+// `/api/v3` were used, the server would answer with 200 and an empty list.)
 func GitHubAPIURL(baseURL string) (string, error) {
 	u, root, err := serverRoot(baseURL)
 	if err != nil {
@@ -63,9 +63,9 @@ func GitHubAPIURL(baseURL string) (string, error) {
 	return root + "/api/v3", nil
 }
 
-// GitLabAPIURL leitet die API-Adresse aus der Server-Adresse (base_url) ab:
-// `<base_url>/api/v4`. Ein abschließender "/" wird entfernt, ein Unterpfad
-// (z. B. https://example.com/gitlab) bleibt erhalten.
+// GitLabAPIURL derives the API address from the server address (base_url):
+// `<base_url>/api/v4`. A trailing "/" is removed, a subpath (e.g.
+// https://example.com/gitlab) is kept.
 func GitLabAPIURL(baseURL string) (string, error) {
 	_, root, err := serverRoot(baseURL)
 	if err != nil {

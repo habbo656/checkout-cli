@@ -24,8 +24,8 @@ func TestWithBatchMode(t *testing.T) {
 		{"  ssh -p 2222", "  ssh" + b + " -p 2222"},
 		{"/usr/bin/ssh -F /x/config", "/usr/bin/ssh" + b + " -F /x/config"},
 		{"~/bin/ssh -v", "~/bin/ssh" + b + " -v"},
-		{"'/pfad mit leerzeichen/ssh' -v", "'/pfad mit leerzeichen/ssh'" + b + " -v"},
-		{`"/pfad mit leerzeichen/ssh" -v`, `"/pfad mit leerzeichen/ssh"` + b + " -v"},
+		{"'/path with spaces/ssh' -v", "'/path with spaces/ssh'" + b + " -v"},
+		{`"/path with spaces/ssh" -v`, `"/path with spaces/ssh"` + b + " -v"},
 		{"ssh\t-v", "ssh" + b + "\t-v"},
 		{"ssh -o 'ProxyCommand nc %h %p;'", "ssh" + b + " -o 'ProxyCommand nc %h %p;'"},
 		{`ssh -o "ProxyCommand=nc \"x\" | y"`, "ssh" + b + ` -o "ProxyCommand=nc \"x\" | y"`},
@@ -34,7 +34,7 @@ func TestWithBatchMode(t *testing.T) {
 	for _, tt := range tests {
 		got, err := withBatchMode(tt.in)
 		if err != nil || got != tt.want {
-			t.Errorf("withBatchMode(%q) = %q, %v; erwartet %q", tt.in, got, err, tt.want)
+			t.Errorf("withBatchMode(%q) = %q, %v; want %q", tt.in, got, err, tt.want)
 		}
 	}
 
@@ -42,20 +42,20 @@ func TestWithBatchMode(t *testing.T) {
 		"", "   ", "'ssh -v", `"ssh -v`, `"$X/ssh" -v`, "$SSH -v", "`which ssh` -v", `ss\h -v`,
 		"FOO=bar ssh -v", "env FOO=bar ssh", "exec ssh -v", "sudo ssh", "time ssh", "! ssh",
 		"ssh; echo", "ssh && ls", "ssh | cat", "ssh > /dev/null", "(ssh)", "{ ssh; }", "s*h -v",
-		"s~h", "# ssh", "ssh -v; ls", "ssh 'unbeendet", `ssh "unbeendet`, "if true; then ssh; fi", "ssh\nls", "''",
+		"s~h", "# ssh", "ssh -v; ls", "ssh 'unterminated", `ssh "unterminated`, "if true; then ssh; fi", "ssh\nls", "''",
 	} {
 		if got, err := withBatchMode(in); err == nil {
-			t.Errorf("withBatchMode(%q) = %q, Fehler erwartet", in, got)
+			t.Errorf("withBatchMode(%q) = %q, expected an error", in, got)
 		}
 	}
 }
 
-// Bei OpenSSH gewinnt der erste Wert: Ein `-o BatchMode=no` des Nutzers darf
-// BatchMode=yes nicht aufheben.
+// In OpenSSH the first value wins: a `-o BatchMode=no` from the user must not
+// override BatchMode=yes.
 func TestBatchModeWinsOverUserOption(t *testing.T) {
 	sshPath, err := exec.LookPath("ssh")
 	if err != nil {
-		t.Skip("ssh nicht installiert")
+		t.Skip("ssh not installed")
 	}
 	for _, base := range []string{
 		sshPath + " -o BatchMode=no",
@@ -66,13 +66,13 @@ func TestBatchModeWinsOverUserOption(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// ssh -G zeigt die wirksame Konfiguration, ohne zu verbinden.
+		// ssh -G shows the effective configuration without connecting.
 		out, err := exec.Command("sh", "-c", cmdline+" -G example.invalid").Output()
 		if err != nil {
 			t.Fatalf("%q: %v", cmdline, err)
 		}
 		if !strings.Contains(string(out), "\nbatchmode yes\n") {
-			t.Errorf("%q: BatchMode nicht wirksam:\n%s", cmdline, grepLine(string(out), "batchmode"))
+			t.Errorf("%q: BatchMode has no effect:\n%s", cmdline, grepLine(string(out), "batchmode"))
 		}
 	}
 }
@@ -86,7 +86,7 @@ func grepLine(s, sub string) string {
 	return ""
 }
 
-// fakeSSH schreibt seine Argumente in eine Datei und scheitert.
+// fakeSSH writes its arguments to a file and fails.
 func fakeSSH(t *testing.T) (script, argsFile string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -117,35 +117,35 @@ func TestSSHBatchModeFirst(t *testing.T) {
 		t.Helper()
 		var ee *ExitError
 		if !errors.As(err, &ee) {
-			t.Fatalf("erwartet *ExitError (ssh scheitert), bekam %v", err)
+			t.Fatalf("want *ExitError (ssh fails), got %v", err)
 		}
 		if !strings.HasPrefix(got, "-o BatchMode=yes ") {
-			t.Errorf("BatchMode muss direkt hinter dem Programm stehen: %q", got)
+			t.Errorf("BatchMode must come directly after the program: %q", got)
 		}
 		for _, w := range want {
 			if !strings.Contains(got, w) {
-				t.Errorf("ssh-Argumente %q enthalten %q nicht", got, w)
+				t.Errorf("ssh arguments %q do not contain %q", got, w)
 			}
 		}
 		if strings.Index(got, "example.invalid") < strings.Index(got, "BatchMode") {
-			t.Errorf("BatchMode muss vor dem Host stehen: %q", got)
+			t.Errorf("BatchMode must come before the host: %q", got)
 		}
 	}
 
 	t.Run("GIT_SSH_COMMAND", func(t *testing.T) {
-		got, err := lsRemoteSSH(t, r("", "GIT_SSH_COMMAND="+fake+" -o BatchMode=no -i /mein/schluessel"), dir, argsFile)
-		check(t, got, err, "-o BatchMode=no -i /mein/schluessel")
+		got, err := lsRemoteSSH(t, r("", "GIT_SSH_COMMAND="+fake+" -o BatchMode=no -i /my/key"), dir, argsFile)
+		check(t, got, err, "-o BatchMode=no -i /my/key")
 	})
 	t.Run("core.sshCommand", func(t *testing.T) {
-		got, err := lsRemoteSSH(t, r("[core]\n\tsshCommand = "+fake+" -o BatchMode=no -i /config/schluessel\n"), dir, argsFile)
-		check(t, got, err, "-o BatchMode=no -i /config/schluessel")
+		got, err := lsRemoteSSH(t, r("[core]\n\tsshCommand = "+fake+" -o BatchMode=no -i /config/key\n"), dir, argsFile)
+		check(t, got, err, "-o BatchMode=no -i /config/key")
 	})
-	t.Run("GIT_SSH_COMMAND hat Vorrang vor core.sshCommand", func(t *testing.T) {
-		got, err := lsRemoteSSH(t, r("[core]\n\tsshCommand = /gibt/es/nicht\n", "GIT_SSH_COMMAND="+fake), dir, argsFile)
+	t.Run("GIT_SSH_COMMAND takes precedence over core.sshCommand", func(t *testing.T) {
+		got, err := lsRemoteSSH(t, r("[core]\n\tsshCommand = /does/not/exist\n", "GIT_SSH_COMMAND="+fake), dir, argsFile)
 		check(t, got, err)
 	})
-	t.Run("core.sshCommand hat Vorrang vor GIT_SSH", func(t *testing.T) {
-		got, err := lsRemoteSSH(t, r("[core]\n\tsshCommand = "+fake+"\n", "GIT_SSH=/gibt/es/nicht"), dir, argsFile)
+	t.Run("core.sshCommand takes precedence over GIT_SSH", func(t *testing.T) {
+		got, err := lsRemoteSSH(t, r("[core]\n\tsshCommand = "+fake+"\n", "GIT_SSH=/does/not/exist"), dir, argsFile)
 		check(t, got, err)
 	})
 }
@@ -165,14 +165,14 @@ func TestSSHFailClosed(t *testing.T) {
 	assertSSHError := func(t *testing.T, err error, want string) {
 		t.Helper()
 		if !errors.Is(err, ErrSSHSetup) {
-			t.Fatalf("erwartet ErrSSHSetup, bekam %v", err)
+			t.Fatalf("want ErrSSHSetup, got %v", err)
 		}
 		if !strings.Contains(err.Error(), want) {
-			t.Errorf("Meldung enthält %q nicht: %s", want, err)
+			t.Errorf("message does not contain %q: %s", want, err)
 		}
 		var ee *ExitError
 		if errors.As(err, &ee) {
-			t.Errorf("git darf nicht gestartet worden sein: %v", err)
+			t.Errorf("git must not have been started: %v", err)
 		}
 	}
 
@@ -181,21 +181,21 @@ func TestSSHFailClosed(t *testing.T) {
 		assertSSHError(t, err, "GIT_SSH is not supported")
 		assertSSHError(t, err, "GIT_SSH_COMMAND")
 	})
-	t.Run("komplexes GIT_SSH_COMMAND", func(t *testing.T) {
-		err := run(t, "", "GIT_SSH_COMMAND=FOO=geheim ssh -i k")
+	t.Run("complex GIT_SSH_COMMAND", func(t *testing.T) {
+		err := run(t, "", "GIT_SSH_COMMAND=FOO=secret ssh -i k")
 		assertSSHError(t, err, "cannot be parsed unambiguously")
-		if strings.Contains(err.Error(), "geheim") {
-			t.Errorf("Meldung enthält den Wert: %s", err)
+		if strings.Contains(err.Error(), "secret") {
+			t.Errorf("message contains the value: %s", err)
 		}
 	})
-	t.Run("komplexes core.sshCommand", func(t *testing.T) {
+	t.Run("complex core.sshCommand", func(t *testing.T) {
 		assertSSHError(t, run(t, "[core]\n\tsshCommand = env X=1 ssh\n"), "cannot be parsed unambiguously")
 	})
-	t.Run("core.sshCommand nicht lesbar", func(t *testing.T) {
-		// Kaputte Config: git config scheitert mit einem anderen Code als 1.
+	t.Run("core.sshCommand not readable", func(t *testing.T) {
+		// Broken config: git config fails with a code other than 1.
 		assertSSHError(t, run(t, "[core\n\tsshCommand = ssh\n"), "core.sshCommand could not be read")
 	})
-	t.Run("Unterkommando ohne Remote ist nicht betroffen", func(t *testing.T) {
+	t.Run("subcommand without a remote is not affected", func(t *testing.T) {
 		if err := os.WriteFile(cfg, []byte(""), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -208,8 +208,8 @@ func TestSSHFailClosed(t *testing.T) {
 }
 
 func TestSSHCommandSelection(t *testing.T) {
-	// Falsches git: Config-Abfrage meldet "nicht gesetzt" (Exit 1), sonst
-	// wird GIT_SSH_COMMAND ausgegeben.
+	// Fake git: the config query reports "not set" (exit 1), otherwise
+	// GIT_SSH_COMMAND is printed.
 	script := `if [ "$1" = config ]; then exit 1; fi; printf '[%s]' "$GIT_SSH_COMMAND"`
 	tests := []struct {
 		name string
@@ -217,14 +217,14 @@ func TestSSHCommandSelection(t *testing.T) {
 		env  []string
 		want string
 	}{
-		{"Standard", "fetch", nil, "[ssh -o BatchMode=yes]"},
-		{"vorhandenes GIT_SSH_COMMAND", "clone", []string{"GIT_SSH_COMMAND=ssh -i k"}, "[ssh -o BatchMode=yes -i k]"},
+		{"default", "fetch", nil, "[ssh -o BatchMode=yes]"},
+		{"existing GIT_SSH_COMMAND", "clone", []string{"GIT_SSH_COMMAND=ssh -i k"}, "[ssh -o BatchMode=yes -i k]"},
 		{"ls-remote", "ls-remote", nil, "[ssh -o BatchMode=yes]"},
 		{"remote", "remote", nil, "[ssh -o BatchMode=yes]"},
 		{"pull", "pull", nil, "[ssh -o BatchMode=yes]"},
 		{"push", "push", nil, "[ssh -o BatchMode=yes]"},
 		{"submodule", "submodule", nil, "[ssh -o BatchMode=yes]"},
-		{"Unterkommando ohne Remote", "status", []string{"GIT_SSH_COMMAND=ssh -i k"}, "[ssh -i k]"},
+		{"subcommand without a remote", "status", []string{"GIT_SSH_COMMAND=ssh -i k"}, "[ssh -i k]"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -237,14 +237,14 @@ func TestSSHCommandSelection(t *testing.T) {
 				t.Fatal(err)
 			}
 			if res.Stdout != tt.want {
-				t.Errorf("Stdout = %q, erwartet %q", res.Stdout, tt.want)
+				t.Errorf("Stdout = %q, want %q", res.Stdout, tt.want)
 			}
 		})
 	}
 }
 
-// Die Auswahl des Netzwerk-Befehls hängt nur von Subcommand ab, nicht von
-// Argumenten (auch nicht von globalen Optionen mit Wert).
+// Whether a command counts as a network command depends only on Subcommand, not
+// on arguments (not even on global options with a value).
 func TestNetworkDecisionUsesOnlySubcommand(t *testing.T) {
 	script := `if [ "$1" = config ]; then exit 1; fi; printf '[%s]' "$GIT_SSH_COMMAND"`
 	t.Setenv("GIT_SSH_COMMAND", "")
@@ -260,43 +260,43 @@ func TestNetworkDecisionUsesOnlySubcommand(t *testing.T) {
 	}
 }
 
-// Ein Abbruch vor oder während der Abfrage von core.sshCommand ist ein
-// Kontextfehler, kein ErrSSHSetup.
+// An abort before or during the query of core.sshCommand is a context error,
+// not ErrSSHSetup.
 func TestContextErrorsDuringSSHSetup(t *testing.T) {
 	t.Setenv("GIT_SSH_COMMAND", "")
 	t.Setenv("GIT_SSH", "")
 
-	t.Run("bereits abgebrochen", func(t *testing.T) {
+	t.Run("already cancelled", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		_, err := testRunner().Run(ctx, Command{Dir: t.TempDir(), Subcommand: "fetch"})
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("erwartet context.Canceled, bekam %v", err)
+			t.Fatalf("want context.Canceled, got %v", err)
 		}
 		if errors.Is(err, ErrSSHSetup) {
-			t.Errorf("Abbruch darf kein ErrSSHSetup sein: %v", err)
+			t.Errorf("an abort must not be ErrSSHSetup: %v", err)
 		}
 	})
 
-	t.Run("Deadline während core.sshCommand-Abfrage", func(t *testing.T) {
-		// Falsches git, dessen Config-Abfrage hängt.
+	t.Run("deadline during the core.sshCommand query", func(t *testing.T) {
+		// Fake git whose config query hangs.
 		r := fakeGit(t, `if [ "$1" = config ]; then sleep 30; fi`)
 		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 		defer cancel()
 		start := time.Now()
 		_, err := r.Run(ctx, Command{Subcommand: "fetch"})
 		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("erwartet DeadlineExceeded, bekam %v", err)
+			t.Fatalf("want DeadlineExceeded, got %v", err)
 		}
 		if errors.Is(err, ErrSSHSetup) {
-			t.Errorf("Abbruch darf kein ErrSSHSetup sein: %v", err)
+			t.Errorf("an abort must not be ErrSSHSetup: %v", err)
 		}
 		if d := time.Since(start); d > 10*time.Second {
-			t.Errorf("Abbruch dauerte %v", d)
+			t.Errorf("the abort took %v", d)
 		}
 	})
 
-	t.Run("Abbruch während der Abfrage", func(t *testing.T) {
+	t.Run("abort during the query", func(t *testing.T) {
 		r := fakeGit(t, `if [ "$1" = config ]; then sleep 30; fi`)
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() {
@@ -305,13 +305,14 @@ func TestContextErrorsDuringSSHSetup(t *testing.T) {
 		}()
 		_, err := r.Run(ctx, Command{Subcommand: "ls-remote"})
 		if !errors.Is(err, context.Canceled) || errors.Is(err, ErrSSHSetup) {
-			t.Fatalf("erwartet context.Canceled ohne ErrSSHSetup, bekam %v", err)
+			t.Fatalf("want context.Canceled without ErrSSHSetup, got %v", err)
 		}
 	})
 }
 
 func TestTransportHTTPSSkipsSSHSetup(t *testing.T) {
-	// GIT_SSH und ein nicht auswertbares GIT_SSH_COMMAND blockieren sonst.
+	// GIT_SSH and a GIT_SSH_COMMAND that cannot be parsed would block
+	// otherwise.
 	for _, env := range [][]string{
 		{"GIT_SSH=/usr/bin/ssh"},
 		{"GIT_SSH_COMMAND=FOO=x ssh"},
@@ -327,22 +328,22 @@ func TestTransportHTTPSSkipsSSHSetup(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v: %v", env, err)
 		}
-		// Der Fake zeigt GIT_SSH_COMMAND aus der Umgebung unverändert.
+		// The fake shows GIT_SSH_COMMAND from the environment unchanged.
 		want := "-c|credential.helper=|-c|a=b|-c|protocol.allow=never|-c|protocol.https.allow=always|fetch|--prune|"
 		if !strings.HasPrefix(res.Stdout, want) {
-			t.Errorf("Argumente = %q, erwartet Präfix %q", res.Stdout, want)
+			t.Errorf("arguments = %q, want prefix %q", res.Stdout, want)
 		}
 		if strings.Contains(res.Stdout, "BatchMode") {
-			t.Errorf("SSH-Absicherung darf entfallen: %q", res.Stdout)
+			t.Errorf("ssh must not be secured here: %q", res.Stdout)
 		}
-		// Ohne Transport scheitert derselbe Aufruf weiter fail-closed.
+		// Without a transport the same call still fails closed.
 		_, err = r.Run(context.Background(), Command{Subcommand: "fetch"})
 		if !errors.Is(err, ErrSSHSetup) {
-			t.Errorf("TransportUnknown: erwartet ErrSSHSetup, bekam %v", err)
+			t.Errorf("TransportUnknown: want ErrSSHSetup, got %v", err)
 		}
 		_, err = r.Run(context.Background(), Command{Subcommand: "fetch", Transport: TransportSSH})
 		if !errors.Is(err, ErrSSHSetup) {
-			t.Errorf("TransportSSH: erwartet ErrSSHSetup, bekam %v", err)
+			t.Errorf("TransportSSH: want ErrSSHSetup, got %v", err)
 		}
 	}
 }
@@ -354,7 +355,7 @@ func TestTransportHTTPSOnlyAffectsRemoteCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.Stdout != "-c|credential.helper=|status|" {
-		t.Errorf("Argumente = %q", res.Stdout)
+		t.Errorf("arguments = %q", res.Stdout)
 	}
 }
 
@@ -362,14 +363,14 @@ func TestInvalidTransport(t *testing.T) {
 	for _, tr := range []Transport{-1, 3, 99} {
 		_, err := testRunner().Run(context.Background(), Command{Subcommand: "status", Transport: tr})
 		if !errors.Is(err, ErrInvalidCommand) {
-			t.Errorf("Transport %d: erwartet ErrInvalidCommand, bekam %v", tr, err)
+			t.Errorf("transport %d: want ErrInvalidCommand, got %v", tr, err)
 		}
 	}
 }
 
-// `url.<neu>.insteadOf` darf bei TransportHTTPS kein ssh starten, auch nicht
-// bei protocol.ssh.allow=always (Config oder GlobalArgs) oder einem geerbten
-// GIT_ALLOW_PROTOCOL, das ssh erlaubt.
+// `url.<new>.insteadOf` must not start ssh with TransportHTTPS, not even with
+// protocol.ssh.allow=always (config or GlobalArgs) or an inherited
+// GIT_ALLOW_PROTOCOL that allows ssh.
 func TestTransportHTTPSBlocksInsteadOfToSSH(t *testing.T) {
 	const url = "https://example.invalid/org/repo.git"
 	rewrite := "[url \"ssh://git@example.invalid/\"]\n\tinsteadOf = https://example.invalid/\n"
@@ -377,12 +378,12 @@ func TestTransportHTTPSBlocksInsteadOfToSSH(t *testing.T) {
 		name       string
 		config     string
 		globalArgs []string
-		inherited  string // GIT_ALLOW_PROTOCOL aus der Programmumgebung
+		inherited  string // GIT_ALLOW_PROTOCOL from the program's environment
 	}{
-		{name: "nur insteadOf", config: rewrite},
-		{name: "protocol.ssh.allow in der Config", config: rewrite + "[protocol \"ssh\"]\n\tallow = always\n"},
+		{name: "only insteadOf", config: rewrite},
+		{name: "protocol.ssh.allow in the config", config: rewrite + "[protocol \"ssh\"]\n\tallow = always\n"},
 		{name: "protocol.ssh.allow in GlobalArgs", config: rewrite, globalArgs: []string{"-c", "protocol.ssh.allow=always"}},
-		{name: "geerbtes GIT_ALLOW_PROTOCOL", config: rewrite, inherited: "https:ssh"},
+		{name: "inherited GIT_ALLOW_PROTOCOL", config: rewrite, inherited: "https:ssh"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -397,15 +398,15 @@ func TestTransportHTTPSBlocksInsteadOfToSSH(t *testing.T) {
 			}
 			env := []string{"GIT_CONFIG_GLOBAL=" + cfg, "GIT_CONFIG_NOSYSTEM=1", "GIT_SSH_COMMAND=" + fake}
 
-			// Kontrolle: Mit nur den -c-Flags aus httpsOnlyArgs würde ssh starten
-			// (bei "nur insteadOf" nicht, das ist der Normalfall).
-			if tc.name != "nur insteadOf" {
+			// Control: with only the -c flags from httpsOnlyArgs, ssh would
+			// start (not for "only insteadOf", that is the normal case).
+			if tc.name != "only insteadOf" {
 				ctl := exec.Command("git", append(append(append([]string{}, httpsOnlyArgs...), tc.globalArgs...), "ls-remote", url)...)
 				ctl.Dir = dir
 				ctl.Env = append(os.Environ(), env...)
 				_ = ctl.Run()
 				if !exists(argsFile) {
-					t.Skip("Kontrollaufruf startet ssh nicht (andere git-Version?)")
+					t.Skip("control call does not start ssh (different git version?)")
 				}
 				_ = os.Remove(argsFile)
 			}
@@ -416,19 +417,19 @@ func TestTransportHTTPSBlocksInsteadOfToSSH(t *testing.T) {
 			})
 			var ee *ExitError
 			if !errors.As(err, &ee) {
-				t.Fatalf("erwartet git-Fehler (*ExitError), bekam %v", err)
+				t.Fatalf("want a git error (*ExitError), got %v", err)
 			}
 			if exists(argsFile) {
-				t.Error("ssh wurde trotz TransportHTTPS gestartet")
+				t.Error("ssh was started despite TransportHTTPS")
 			}
 			if !strings.Contains(ee.Details(), "not allowed") {
-				t.Errorf("Details = %q, erwartet Hinweis auf nicht erlaubtes Protokoll", ee.Details())
+				t.Errorf("Details = %q, want a hint about a protocol that is not allowed", ee.Details())
 			}
 		})
 	}
 
-	// Kontrolle der Umschreibung selbst: Mit TransportSSH startet ssh.
-	t.Run("Kontrolle TransportSSH", func(t *testing.T) {
+	// Control of the rewrite itself: with TransportSSH, ssh starts.
+	t.Run("control TransportSSH", func(t *testing.T) {
 		fake, argsFile := fakeSSH(t)
 		dir := t.TempDir()
 		cfg := filepath.Join(dir, "gitconfig")
@@ -438,13 +439,13 @@ func TestTransportHTTPSBlocksInsteadOfToSSH(t *testing.T) {
 		r := &Runner{Path: "git", Env: []string{"GIT_CONFIG_GLOBAL=" + cfg, "GIT_CONFIG_NOSYSTEM=1", "GIT_SSH_COMMAND=" + fake}}
 		_, err := r.Run(context.Background(), Command{Dir: dir, Subcommand: "ls-remote", Args: []string{url}, Transport: TransportSSH})
 		if err == nil || !exists(argsFile) {
-			t.Fatalf("ssh wurde nicht gestartet (err = %v)", err)
+			t.Fatalf("ssh was not started (err = %v)", err)
 		}
 	})
 }
 
-// GIT_ALLOW_PROTOCOL: bei TransportHTTPS verbindlich "https", sonst bleibt ein
-// geerbter Wert unverändert.
+// GIT_ALLOW_PROTOCOL: always "https" with TransportHTTPS, otherwise an
+// inherited value stays unchanged.
 func TestAllowProtocolEnv(t *testing.T) {
 	script := `printf '[%s]' "${GIT_ALLOW_PROTOCOL-UNSET}"`
 	tests := []struct {
@@ -453,12 +454,12 @@ func TestAllowProtocolEnv(t *testing.T) {
 		cmd       Command
 		want      string
 	}{
-		{"HTTPS überschreibt geerbten Wert", "https:ssh", Command{Subcommand: "fetch", Transport: TransportHTTPS}, "[https]"},
-		{"HTTPS ohne geerbten Wert", "", Command{Subcommand: "fetch", Transport: TransportHTTPS}, "[https]"},
-		{"Unknown lässt geerbten Wert", "https:ssh", Command{Subcommand: "status"}, "[https:ssh]"},
-		{"HTTPS ohne Remote lässt geerbten Wert", "https:ssh", Command{Subcommand: "status", Transport: TransportHTTPS}, "[https:ssh]"},
-		{"SSH lässt geerbten Wert", "ssh", Command{Subcommand: "status", Transport: TransportSSH}, "[ssh]"},
-		{"nichts gesetzt", "", Command{Subcommand: "status"}, "[UNSET]"},
+		{"HTTPS overwrites the inherited value", "https:ssh", Command{Subcommand: "fetch", Transport: TransportHTTPS}, "[https]"},
+		{"HTTPS without an inherited value", "", Command{Subcommand: "fetch", Transport: TransportHTTPS}, "[https]"},
+		{"Unknown keeps the inherited value", "https:ssh", Command{Subcommand: "status"}, "[https:ssh]"},
+		{"HTTPS without a remote keeps the inherited value", "https:ssh", Command{Subcommand: "status", Transport: TransportHTTPS}, "[https:ssh]"},
+		{"SSH keeps the inherited value", "ssh", Command{Subcommand: "status", Transport: TransportSSH}, "[ssh]"},
+		{"nothing set", "", Command{Subcommand: "status"}, "[UNSET]"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -471,13 +472,13 @@ func TestAllowProtocolEnv(t *testing.T) {
 				t.Fatal(err)
 			}
 			if res.Stdout != tt.want {
-				t.Errorf("Stdout = %q, erwartet %q", res.Stdout, tt.want)
+				t.Errorf("Stdout = %q, want %q", res.Stdout, tt.want)
 			}
 		})
 	}
 }
 
-// Auch Klartext-http ist bei TransportHTTPS verboten.
+// Plain-text http is forbidden with TransportHTTPS too.
 func TestTransportHTTPSBlocksPlainHTTP(t *testing.T) {
 	srv := newAuthServer(t)
 	_, err := testRunner().Run(context.Background(), Command{
@@ -485,18 +486,18 @@ func TestTransportHTTPSBlocksPlainHTTP(t *testing.T) {
 	})
 	var ee *ExitError
 	if !errors.As(err, &ee) || !strings.Contains(ee.Details(), "not allowed") {
-		t.Fatalf("erwartet Fehler 'not allowed', bekam %v", err)
+		t.Fatalf("want error 'not allowed', got %v", err)
 	}
 	srv.mu.Lock()
 	n := len(srv.headers)
 	srv.mu.Unlock()
 	if n != 0 {
-		t.Errorf("Server bekam %d Anfragen, erwartet 0", n)
+		t.Errorf("the server got %d requests, want 0", n)
 	}
 }
 
-// https funktioniert mit den Einschränkungen, auch mit gesetztem GIT_SSH
-// und mit dem Token-Mechanismus.
+// https works with the restrictions, even with GIT_SSH set and with the token
+// mechanism.
 func TestTransportHTTPSWorksWithTokenAndGitSSH(t *testing.T) {
 	var mu sync.Mutex
 	var got []string
@@ -514,7 +515,7 @@ func TestTransportHTTPSWorksWithTokenAndGitSSH(t *testing.T) {
 	_, err := r.Run(context.Background(), Command{
 		Dir: t.TempDir(),
 		GlobalArgs: []string{
-			"-c", "http.sslVerify=false", // nur für das Test-Zertifikat
+			"-c", "http.sslVerify=false", // only for the test certificate
 			"-c", `credential.helper=!f() { echo username=ci-user; echo "password=$CHECKOUT_CLI_TOKEN"; }; f`,
 		},
 		Subcommand: "ls-remote",
@@ -524,12 +525,12 @@ func TestTransportHTTPSWorksWithTokenAndGitSSH(t *testing.T) {
 	})
 	var ee *ExitError
 	if !errors.As(err, &ee) {
-		t.Fatalf("erwartet *ExitError (Server antwortet 401), bekam %v", err)
+		t.Fatalf("want *ExitError (the server answers 401), got %v", err)
 	}
 	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("ci-user:synth-token"))
 	mu.Lock()
 	defer mu.Unlock()
 	if len(got) < 2 || got[len(got)-1] != want {
-		t.Errorf("Authorization-Header = %v, erwartet letzter %q", got, want)
+		t.Errorf("Authorization headers = %v, want %q as the last one", got, want)
 	}
 }

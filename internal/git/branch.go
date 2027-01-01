@@ -6,25 +6,25 @@ import (
 	"strings"
 )
 
-// ErrNotMerged meldet, dass `git branch -d` einen Branch nicht löschte, weil er
-// nicht vollständig gemergt ist. Der Fehler umhüllt den *ExitError von git,
-// dessen Details den git-Text liefern.
+// ErrNotMerged reports that `git branch -d` did not delete a branch because it
+// is not fully merged. The error wraps git's *ExitError, whose Details return
+// the text from git.
 var ErrNotMerged = errors.New("branch is not merged")
 
-// notMergedError ist ErrNotMerged mit der Ursache von git.
+// notMergedError is ErrNotMerged with the cause from git.
 type notMergedError struct{ err error }
 
 func (e *notMergedError) Error() string        { return ErrNotMerged.Error() }
 func (e *notMergedError) Unwrap() error        { return e.err }
 func (e *notMergedError) Is(target error) bool { return target == ErrNotMerged }
 
-// Branches liefert die Namen der lokalen Branches in dir, alphabetisch
-// sortiert. Der aktuelle Branch und der Default-Branch sind enthalten; deren
-// Schutz ist Sache des Aufrufers (siehe CurrentBranch, DefaultBranch). Ein
-// Repo ohne Commits hat keine Branches (leere Liste).
+// Branches returns the names of the local branches in dir, sorted
+// alphabetically. The current branch and the default branch are included;
+// protecting them is up to the caller (see CurrentBranch, DefaultBranch). A
+// repo without commits has no branches (empty list).
 //
-// refname:short taugt hier nicht: Gibt es ein gleichnamiges Tag, liefert git
-// damit "heads/<name>".
+// refname:short does not work here: if there is a tag with the same name, git
+// returns "heads/<name>" for it.
 func (r *Runner) Branches(ctx context.Context, dir string) ([]string, error) {
 	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "for-each-ref", Args: []string{"--format=%(refname:lstrip=2)", "refs/heads"}})
 	if err != nil {
@@ -39,10 +39,10 @@ func (r *Runner) Branches(ctx context.Context, dir string) ([]string, error) {
 	return branches, nil
 }
 
-// DeleteBranch löscht den lokalen Branch branch in dir mit `git branch -d`
-// (nur gemergte Branches). Ist der Branch nicht gemergt, ist der Fehler
-// ErrNotMerged und der Branch bleibt bestehen. Andere Fehler (z. B. der Branch
-// ist ausgecheckt oder existiert nicht) sind der *ExitError von git.
+// DeleteBranch deletes the local branch branch in dir with `git branch -d`
+// (merged branches only). If the branch is not merged, the error is
+// ErrNotMerged and the branch is kept. Other errors (e.g. the branch is checked
+// out or does not exist) are git's *ExitError.
 func (r *Runner) DeleteBranch(ctx context.Context, dir, branch string) error {
 	res, err := r.Run(ctx, Command{Dir: dir, Subcommand: "branch", Args: []string{"-d", "--", branch}})
 	var ee *ExitError

@@ -7,57 +7,58 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Gemeinsame Layout-Bausteine im Stil des Midnight Commander: Rahmen mit
-// Titel, Tabelle mit Kopfzeile, Auswahlbalken, Tastenleiste unten, blaues
-// Farbschema. Die Bausteine füllen das ganze Terminal (Breite × Höhe) und
-// passen sich bei jedem Aufruf der aktuellen Größe an.
+// Shared layout building blocks in the style of Midnight Commander: frame with
+// a title, table with a header row, selection bar, key bar at the bottom, blue
+// colour scheme. The building blocks fill the whole terminal (width × height)
+// and adapt to the current size on every call.
 //
-// Alle Texte, die hier hineingehen, sind schlichter Text (kein ANSI) und
-// laufen vorher durch safeText. Jede Zeile wird in einem Stück gestylt, damit
-// der blaue Hintergrund nie durch ein Zurücksetzen der Farben unterbrochen wird.
+// All texts that go in here are plain text (no ANSI) and have gone through
+// safeText before. Each line is styled in one piece, so that the blue
+// background is never interrupted by a colour reset.
 
 var (
 	mcBase  = lipgloss.NewStyle().Foreground(lipgloss.Color("7")).Background(lipgloss.Color("4"))
 	mcFrame = mcBase.Foreground(lipgloss.Color("15"))
-	mcTitle = mcBase.Foreground(lipgloss.Color("11")).Bold(true) // Titel und Tabellenkopf
-	mcDim   = mcBase.Foreground(lipgloss.Color("6"))             // Nebensächliches, gesperrte Zeilen
-	mcWarn  = mcBase.Foreground(lipgloss.Color("11"))            // Nachfragen
+	mcTitle = mcBase.Foreground(lipgloss.Color("11")).Bold(true) // title and table header
+	mcDim   = mcBase.Foreground(lipgloss.Color("6"))             // secondary text, disabled rows
+	mcWarn  = mcBase.Foreground(lipgloss.Color("11"))            // prompts
 	mcErr   = lipgloss.NewStyle().Foreground(lipgloss.Color("15")).Background(lipgloss.Color("1"))
-	mcBar   = lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))             // Auswahlbalken
-	mcKey   = lipgloss.NewStyle().Foreground(lipgloss.Color("15")).Background(lipgloss.Color("0")).Bold(true) // Taste in der Tastenleiste
-	mcLabel = mcBar                                                                                           // Beschriftung in der Tastenleiste
+	mcBar   = lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))             // selection bar
+	mcKey   = lipgloss.NewStyle().Foreground(lipgloss.Color("15")).Background(lipgloss.Color("0")).Bold(true) // key in the key bar
+	mcLabel = mcBar                                                                                           // label in the key bar
 )
 
-// Mindestgröße, damit die Bausteine nicht rechnen müssen, was in nichts passt.
+// Minimum size, so that the building blocks do not have to work out what fits
+// into nothing.
 const (
 	minWidth  = 20
 	minHeight = 8
 )
 
-// layout ist ein Bildschirm der Größe w × h. Der Rahmen belegt alle Zeilen bis
-// auf die letzte, dort steht die Tastenleiste.
+// layout is a screen of the size w × h. The frame takes up all lines except the
+// last one, which holds the key bar.
 type layout struct{ w, h int }
 
 func newLayout(w, h int) layout {
 	return layout{max(w, minWidth), max(h, minHeight)}
 }
 
-// inner ist die Breite innerhalb des Rahmens.
+// inner is the width inside the frame.
 func (l layout) inner() int { return l.w - 2 }
 
-// bodyHeight ist die Zahl der Zeilen innerhalb des Rahmens.
+// bodyHeight is the number of lines inside the frame.
 func (l layout) bodyHeight() int { return l.h - 3 }
 
-// keyHint ist ein Eintrag der Tastenleiste.
+// keyHint is an entry of the key bar.
 type keyHint struct{ key, label string }
 
-// tableRow ist eine Zeile einer Tabelle; dim stellt sie blass dar (gesperrt).
+// tableRow is a row of a table; dim shows it dimmed (disabled).
 type tableRow struct {
 	cells []string
 	dim   bool
 }
 
-// fitPlain kürzt s auf w Zellen (mit „…“) und füllt mit Leerzeichen auf.
+// fitPlain shortens s to w cells (with "…") and pads it with spaces.
 func fitPlain(s string, w int) string {
 	if w <= 0 {
 		return ""
@@ -66,7 +67,7 @@ func fitPlain(s string, w int) string {
 	return s + strings.Repeat(" ", w-lipgloss.Width(s))
 }
 
-// fit kürzt die schon gestylte Zeile s auf w Zellen und füllt mit st auf.
+// fit shortens the already styled line s to w cells and pads it with st.
 func fit(st lipgloss.Style, s string, w int) string {
 	s = ansi.Truncate(s, w, "")
 	if pad := w - lipgloss.Width(s); pad > 0 {
@@ -75,13 +76,14 @@ func fit(st lipgloss.Style, s string, w int) string {
 	return s
 }
 
-// text ist eine Textzeile in der Breite des Rahmens (mit einem Zeichen Rand).
+// text is a line of text in the width of the frame (with a margin of one
+// character).
 func (l layout) text(st lipgloss.Style, s string) string {
 	return st.Render(fitPlain(" "+s, l.inner()))
 }
 
-// textLines bricht s auf die Breite des Rahmens um und liefert eine Textzeile
-// (wie text) pro Umbruch.
+// textLines wraps s to the width of the frame and returns one line of text
+// (like text) per wrapped line.
 func (l layout) textLines(st lipgloss.Style, s string) []string {
 	var out []string
 	for _, line := range strings.Split(ansi.Wrap(s, l.inner()-1, ""), "\n") {
@@ -90,22 +92,22 @@ func (l layout) textLines(st lipgloss.Style, s string) []string {
 	return out
 }
 
-// tableSpec beschreibt eine Tabelle: Spaltenköpfe, alle Zeilen, die Zeile unter
-// dem Cursor (Auswahlbalken) und die erste sichtbare Zeile.
+// tableSpec describes a table: column headers, all rows, the row under the
+// cursor (selection bar) and the first visible row.
 type tableSpec struct {
 	cols           []string
 	rows           []tableRow
 	cursor, offset int
 }
 
-// maxFooter ist die größte Zahl an Zeilen unter der Tabelle; mehr werden
-// abgeschnitten, damit mindestens drei Tabellenzeilen bleiben.
+// maxFooter is the largest number of lines below the table; any more are cut
+// off, so that at least three table rows remain.
 func (l layout) maxFooter() int { return max(l.h-9, 0) }
 
-// tableRows ist die Zahl der Tabellenzeilen, die bei footer Zeilen unter der
-// Tabelle auf den Bildschirm passen. Fest abgezogen sind Rahmen oben und unten,
-// Kopfzeile, Trennlinie und Tastenleiste (und bei footer > 0 der Trenner unter
-// der Tabelle).
+// tableRows is the number of table rows that fit on the screen with footer
+// lines below the table. Always subtracted are the top and bottom of the frame,
+// the header row, the separator line and the key bar (and, if footer > 0, the
+// separator below the table).
 func (l layout) tableRows(footer int) int {
 	footer = min(footer, l.maxFooter())
 	if footer == 0 {
@@ -114,12 +116,12 @@ func (l layout) tableRows(footer int) int {
 	return l.h - 6 - footer
 }
 
-// columns berechnet die Spaltenbreiten und die Lage der Spaltentrenner (Index
-// innerhalb des Rahmens). Die Breiten richten sich nach allen Zeilen (nicht nur
-// den sichtbaren), damit die Spalten beim Scrollen stehen bleiben; passt die
-// Tabelle nicht, werden die breitesten Spalten gekürzt, notfalls bis auf ein
-// Zeichen; so passen bei minWidth bis zu vier Spalten. Die letzte Spalte bekommt
-// den Rest der Breite.
+// columns calculates the column widths and the positions of the column
+// separators (index inside the frame). The widths depend on all rows (not only
+// the visible ones), so that the columns stay in place when scrolling; if the
+// table does not fit, the widest columns are shortened, if need be down to one
+// character; this way up to four columns fit at minWidth. The last column gets
+// the rest of the width.
 func (l layout) columns(t tableSpec) (widths, seps []int) {
 	n := len(t.cols)
 	widths = make([]int, n)
@@ -131,7 +133,8 @@ func (l layout) columns(t tableSpec) (widths, seps []int) {
 			widths[i] = max(widths[i], lipgloss.Width(c))
 		}
 	}
-	// Pro Spalte ein Zeichen Rand links und rechts, zwischen den Spalten ein Trenner.
+	// One character of margin on the left and right of each column, one
+	// separator between the columns.
 	avail := l.inner() - 3*n + 1
 	for {
 		sum, widest := 0, 0
@@ -160,8 +163,8 @@ func (l layout) columns(t tableSpec) (widths, seps []int) {
 	return widths, seps
 }
 
-// rowLine setzt eine Tabellenzeile aus den Zellen zusammen. Der Trenner wird
-// mit sepSt gestylt, damit er im Auswahlbalken sichtbar bleibt.
+// rowLine builds a table row from the cells. The separator is styled with
+// sepSt, so that it stays visible in the selection bar.
 func rowLine(st, sepSt lipgloss.Style, cells []string, widths []int) string {
 	var b strings.Builder
 	for i, w := range widths {
@@ -177,8 +180,8 @@ func rowLine(st, sepSt lipgloss.Style, cells []string, widths []int) string {
 	return b.String()
 }
 
-// hline ist eine waagerechte Linie des Rahmens: left, fill-Zeichen mit cross an
-// den Stellen seps, right. Mit title wird er mittig in die Linie gesetzt.
+// hline is a horizontal line of the frame: left, fill characters with cross at
+// the positions seps, right. A title is placed in the middle of the line.
 func (l layout) hline(left, fill, cross, right string, seps []int, title string) string {
 	in := l.inner()
 	cells := make([]string, in)
@@ -198,15 +201,14 @@ func (l layout) hline(left, fill, cross, right string, seps []int, title string)
 		mcFrame.Render(strings.Join(cells[end:], "")+right)
 }
 
-// wrap setzt die Zeile s zwischen die senkrechten Rahmenlinien.
+// wrap puts the line s between the vertical lines of the frame.
 func (l layout) wrap(s string) string {
 	return mcFrame.Render("║") + fit(mcBase, s, l.inner()) + mcFrame.Render("║")
 }
 
-// keyBar ist die Tastenleiste auf der letzten Zeile, außerhalb des Rahmens:
-// Die Felder stehen kompakt von links aneinander, der Rest der Zeile ist
-// cyanfarben. Die Taste steht hell auf dunklem Grund, die Beschriftung auf
-// cyanfarbenem Grund.
+// keyBar is the key bar on the last line, outside the frame: the fields are
+// packed together from the left, the rest of the line is cyan. The key is
+// bright on a dark background, the label on a cyan background.
 func (l layout) keyBar(keys []keyHint) string {
 	var b strings.Builder
 	for _, k := range keys {
@@ -215,10 +217,10 @@ func (l layout) keyBar(keys []keyHint) string {
 	return fit(mcLabel, b.String(), l.w)
 }
 
-// render setzt einen Bildschirm ohne Tabelle zusammen: Rahmen mit Titel, darin
-// die Zeilen von body (zu kurze werden aufgefüllt, überzählige abgeschnitten),
-// darunter die Tastenleiste. Das Ergebnis hat genau h Zeilen und endet nicht
-// mit einem Zeilenumbruch.
+// render builds a screen without a table: a frame with a title, the lines of
+// body inside it (padded if there are too few, cut off if there are too many),
+// and the key bar below. The result has exactly h lines and does not end with a
+// line break.
 func (l layout) render(title string, body []string, keys []keyHint) string {
 	lines := []string{l.hline("╔", "═", "", "╗", nil, title)}
 	for i := 0; i < l.bodyHeight(); i++ {
@@ -232,13 +234,13 @@ func (l layout) render(title string, body []string, keys []keyHint) string {
 	return strings.Join(lines, "\n")
 }
 
-// renderTable setzt einen Bildschirm mit Tabelle zusammen, wie im Midnight
-// Commander: Die Spaltentrenner münden oben (╤) und unten (╧) in den Rahmen,
-// die Trennlinie unter der Kopfzeile kreuzt sie (┼). Bei footer-Zeilen (Status,
-// Nachfrage) folgt unter der Tabelle ein Trenner (┴), und der Rahmen schließt
-// unten ohne Anschluss. Die Zeile cursor ist ein Balken über die ganze Breite.
-// Das Ergebnis hat genau h Zeilen. tableRows nennt die Zahl der sichtbaren
-// Tabellenzeilen.
+// renderTable builds a screen with a table, as in Midnight Commander: the
+// column separators join the frame at the top (╤) and bottom (╧), and the
+// separator line below the header row crosses them (┼). With footer lines
+// (status, prompt), a separator (┴) follows below the table, and the frame
+// closes at the bottom without a joint. The row cursor is a bar across the
+// whole width. The result has exactly h lines. tableRows gives the number of
+// visible table rows.
 func (l layout) renderTable(title string, t tableSpec, footer []string, keys []keyHint) string {
 	widths, seps := l.columns(t)
 	footer = footer[:min(len(footer), l.maxFooter())]

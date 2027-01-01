@@ -14,9 +14,9 @@ import (
 	"time"
 )
 
-const ghToken = "ghp_SYNTHETISCHERTOKEN123"
+const ghToken = "ghp_SYNTHETICTOKEN123"
 
-// ghFake zeichnet Anfragen auf und antwortet über handler.
+// ghFake records requests and answers through handler.
 type ghFake struct {
 	*httptest.Server
 	mu   sync.Mutex
@@ -40,7 +40,7 @@ func (f *ghFake) provider(orgs ...string) Provider {
 	return newGitHub(Settings{
 		Info:   Info{Name: "gh", Label: "gh", Protocol: "https"},
 		Type:   "github",
-		APIURL: f.URL + "/api/v3", // wie GitHub Enterprise Server
+		APIURL: f.URL + "/api/v3", // like GitHub Enterprise Server
 		Token:  ghToken,
 		Orgs:   orgs,
 	})
@@ -73,12 +73,12 @@ func TestGitHubPaginationAndMapping(t *testing.T) {
 			w.Header().Set("Link", fmt.Sprintf(`<%s/api/v3/user/repos?page=2>; rel="next", <%s/api/v3/user/repos?page=3>; rel="last"`, srv.URL, srv.URL))
 			fmt.Fprint(w, ghJSON("me/a", "org/b"))
 		case "2":
-			// relativer Link ist erlaubt (gleicher Host)
+			// a relative link is allowed (same host)
 			w.Header().Set("Link", `</api/v3/user/repos?page=3>; rel="next"`)
 			fmt.Fprint(w, ghJSON("org/c"))
 		case "3":
 			w.Header().Set("Link", `<`+srv.URL+`/api/v3/user/repos?page=2>; rel="prev"`)
-			fmt.Fprint(w, `[{"name":"leer","owner":{"login":"me"},"default_branch":"main","archived":true,"fork":true,"size":0}]`)
+			fmt.Fprint(w, `[{"name":"empty","owner":{"login":"me"},"default_branch":"main","archived":true,"fork":true,"size":0}]`)
 		}
 	})
 	repos, err := srv.provider().ListRepos(context.Background())
@@ -89,21 +89,21 @@ func TestGitHubPaginationAndMapping(t *testing.T) {
 	for _, r := range repos {
 		names = append(names, r.FullName())
 	}
-	if strings.Join(names, ",") != "me/a,org/b,org/c,me/leer" {
-		t.Fatalf("Repos = %v", names)
+	if strings.Join(names, ",") != "me/a,org/b,org/c,me/empty" {
+		t.Fatalf("repos = %v", names)
 	}
 	a := repos[0]
 	if a.Name != "a" || a.Owner != "me" || a.SSHURL != "git@h:me/a.git" || a.HTTPSURL != "https://h/me/a.git" ||
 		a.WebURL != "https://h/me/a" || a.DefaultBranch != "main" || a.Archived || a.Fork || a.Empty {
-		t.Errorf("Mapping = %+v", a)
+		t.Errorf("mapping = %+v", a)
 	}
 	l := repos[3]
 	if !l.Archived || !l.Fork || !l.Empty {
-		t.Errorf("Kennzeichen = %+v", l)
+		t.Errorf("flags = %+v", l)
 	}
 	got := srv.paths()
 	if len(got) != 3 || got[0] != "/api/v3/user/repos?per_page=100&affiliation=owner,collaborator,organization_member" {
-		t.Errorf("Anfragen = %v", got)
+		t.Errorf("requests = %v", got)
 	}
 }
 
@@ -127,15 +127,15 @@ func TestGitHubOrgsAndDuplicates(t *testing.T) {
 		names = append(names, r.FullName())
 	}
 	if strings.Join(names, ",") != "org-a/x,org-a/shared,org-b/y" {
-		t.Errorf("Repos = %v", names)
+		t.Errorf("repos = %v", names)
 	}
 	for _, p := range srv.paths() {
 		if !strings.HasSuffix(p, "/repos?per_page=100&type=all") || strings.Contains(p, "/user/") {
-			t.Errorf("Anfrage = %s", p)
+			t.Errorf("request = %s", p)
 		}
 	}
 	if len(srv.paths()) != 2 {
-		t.Errorf("Anfragen = %v", srv.paths())
+		t.Errorf("requests = %v", srv.paths())
 	}
 }
 
@@ -153,11 +153,11 @@ func TestGitHubHeaders(t *testing.T) {
 	}
 	for k, v := range want {
 		if h.Get(k) != v {
-			t.Errorf("%s = %q, erwartet %q", k, h.Get(k), v)
+			t.Errorf("%s = %q, want %q", k, h.Get(k), v)
 		}
 	}
 	if srv.reqs[0].URL.RawQuery == "" || strings.Contains(srv.reqs[0].URL.RawQuery, ghToken) {
-		t.Errorf("Query = %q", srv.reqs[0].URL.RawQuery)
+		t.Errorf("query = %q", srv.reqs[0].URL.RawQuery)
 	}
 }
 
@@ -170,10 +170,10 @@ func TestGitHubForeignNextLinkIsRejected(t *testing.T) {
 	defer foreign.Close()
 
 	for name, link := range map[string]string{
-		"anderer Host":   `<` + foreign.URL + `/repos?page=2>; rel="next"`,
-		"anderes Schema": `<https://` + strings.TrimPrefix(foreign.URL, "http://") + `/x>; rel="next"`,
-		"anderer Port":   `<http://127.0.0.1:1/x>; rel="next"`,
-		"Schema-relativ": `<//` + strings.TrimPrefix(foreign.URL, "http://") + `/x>; rel="next"`,
+		"different host":   `<` + foreign.URL + `/repos?page=2>; rel="next"`,
+		"different scheme": `<https://` + strings.TrimPrefix(foreign.URL, "http://") + `/x>; rel="next"`,
+		"different port":   `<http://127.0.0.1:1/x>; rel="next"`,
+		"scheme-relative":  `<//` + strings.TrimPrefix(foreign.URL, "http://") + `/x>; rel="next"`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := newGHFake(t, func(w http.ResponseWriter, r *http.Request) {
@@ -182,23 +182,23 @@ func TestGitHubForeignNextLinkIsRejected(t *testing.T) {
 			})
 			repos, err := srv.provider().ListRepos(context.Background())
 			if err == nil || repos != nil {
-				t.Fatalf("Fehler ohne Teilergebnis erwartet, bekam %v, %v", repos, err)
+				t.Fatalf("expected an error without a partial result, got %v, %v", repos, err)
 			}
 			if !strings.Contains(err.Error(), "different server") || strings.Contains(err.Error(), foreign.URL) {
-				t.Errorf("Meldung = %v", err)
+				t.Errorf("message = %v", err)
 			}
 			if len(srv.paths()) != 1 {
-				t.Errorf("Anfragen = %v", srv.paths())
+				t.Errorf("requests = %v", srv.paths())
 			}
 		})
 	}
 	if foreignHits != 0 {
-		t.Errorf("fremder Server bekam %d Anfragen", foreignHits)
+		t.Errorf("the other server got %d requests", foreignHits)
 	}
 }
 
 func TestGitHubHTTPErrors(t *testing.T) {
-	const body = "SYNTH-BODY-GEHEIM " + ghToken
+	const body = "SYNTH-BODY-SECRET " + ghToken
 	tests := []struct {
 		name    string
 		status  int
@@ -208,10 +208,10 @@ func TestGitHubHTTPErrors(t *testing.T) {
 		want    string
 	}{
 		{"401", 401, nil, nil, KindAuth, "token is invalid or has expired"},
-		{"403 Rechte", 403, nil, nil, KindForbidden, "SSO"},
-		{"403 Rate-Limit", 403, map[string]string{"X-RateLimit-Remaining": "0"}, nil, KindRateLimit, "Rate limit"},
+		{"403 permissions", 403, nil, nil, KindForbidden, "SSO"},
+		{"403 rate limit", 403, map[string]string{"X-RateLimit-Remaining": "0"}, nil, KindRateLimit, "Rate limit"},
 		{"429", 429, map[string]string{"Retry-After": "10"}, nil, KindRateLimit, "try again in 10s"},
-		{"404 Org", 404, nil, []string{"gibts-nicht-org"}, KindNotFound, "Organisation #1 in orgs"},
+		{"404 org", 404, nil, []string{"no-such-org"}, KindNotFound, "Organisation #1 in orgs"},
 		{"500", 500, nil, nil, KindServer, "Server error"},
 	}
 	for _, tt := range tests {
@@ -226,15 +226,15 @@ func TestGitHubHTTPErrors(t *testing.T) {
 			repos, err := srv.provider(tt.orgs...).ListRepos(context.Background())
 			var pe *Error
 			if repos != nil || !errors.As(err, &pe) || pe.Kind != tt.kind || pe.Status != tt.status {
-				t.Fatalf("erwartet *Error %v/%d ohne Repos, bekam %v, %v", tt.kind, tt.status, repos, err)
+				t.Fatalf("want *Error %v/%d without repos, got %v, %v", tt.kind, tt.status, repos, err)
 			}
 			msg := err.Error()
 			if !strings.Contains(msg, tt.want) || !strings.Contains(msg, "gh: ") {
-				t.Errorf("Meldung = %q, erwartet %q", msg, tt.want)
+				t.Errorf("message = %q, want %q", msg, tt.want)
 			}
-			for _, leak := range []string{"SYNTH-BODY", ghToken, "gibts-nicht-org"} {
+			for _, leak := range []string{"SYNTH-BODY", ghToken, "no-such-org"} {
 				if strings.Contains(msg, leak) {
-					t.Errorf("Meldung enthält %q: %s", leak, msg)
+					t.Errorf("message contains %q: %s", leak, msg)
 				}
 			}
 		})
@@ -253,7 +253,7 @@ func TestGitHubErrorOnLaterPageDiscardsPartialResult(t *testing.T) {
 	})
 	repos, err := srv.provider().ListRepos(context.Background())
 	if repos != nil || err == nil {
-		t.Fatalf("Fehler ohne Teilergebnis erwartet, bekam %v, %v", repos, err)
+		t.Fatalf("expected an error without a partial result, got %v, %v", repos, err)
 	}
 }
 
@@ -261,7 +261,7 @@ func TestGitHubInvalidJSON(t *testing.T) {
 	srv := newGHFake(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "<html>"+ghToken) })
 	_, err := srv.provider().ListRepos(context.Background())
 	if err == nil || strings.Contains(err.Error(), ghToken) || strings.Contains(err.Error(), "html") {
-		t.Errorf("Meldung = %v", err)
+		t.Errorf("message = %v", err)
 	}
 }
 
@@ -278,34 +278,34 @@ func TestGitHubContextCancel(t *testing.T) {
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("erwartet context.Canceled, bekam %v", err)
+			t.Fatalf("want context.Canceled, got %v", err)
 		}
 		if strings.Contains(err.Error(), srv.URL) || strings.Contains(err.Error(), ghToken) {
-			t.Errorf("Meldung = %v", err)
+			t.Errorf("message = %v", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("ListRepos kehrte nach Abbruch nicht zurück")
+		t.Fatal("ListRepos did not return after the cancellation")
 	}
 }
 
 func TestGitHubNetworkErrorHasNoURLOrToken(t *testing.T) {
 	srv := newGHFake(t, func(w http.ResponseWriter, r *http.Request) {})
 	p := srv.provider()
-	srv.Close() // nicht mehr erreichbar
+	srv.Close() // no longer reachable
 	_, err := p.ListRepos(context.Background())
 	var pe *Error
 	if !errors.As(err, &pe) || pe.Kind != KindNetwork {
-		t.Fatalf("erwartet KindNetwork, bekam %v", err)
+		t.Fatalf("want KindNetwork, got %v", err)
 	}
 	if strings.Contains(err.Error(), srv.URL) || strings.Contains(err.Error(), "127.0.0.1") || strings.Contains(err.Error(), ghToken) {
-		t.Errorf("Meldung = %v", err)
+		t.Errorf("message = %v", err)
 	}
 }
 
 func TestGitHubDefaultClientHasTimeout(t *testing.T) {
 	g := newGitHub(Settings{APIURL: "https://api.github.com"}).(github)
 	if g.client.Timeout != httpTimeout || httpTimeout <= 0 {
-		t.Errorf("Timeout = %v", g.client.Timeout)
+		t.Errorf("timeout = %v", g.client.Timeout)
 	}
 }
 
@@ -321,38 +321,39 @@ func TestGitHubRedirectsAreNotFollowed(t *testing.T) {
 
 	custom := &http.Client{Timeout: 5 * time.Second}
 	for _, status := range []int{301, 302, 307, 308} {
-		for _, name := range []string{"Standard-Client", "übergebener Client"} {
+		for _, name := range []string{"default client", "client passed in"} {
 			t.Run(fmt.Sprintf("%d/%s", status, name), func(t *testing.T) {
 				srv := newGHFake(t, func(w http.ResponseWriter, r *http.Request) {
-					// anderer Port, anderes Schema und gleicher Host/anderer Pfad
-					w.Header().Set("Location", target.URL+"/repos?secret=geheim")
+					// different port, different scheme and same host/different
+					// path
+					w.Header().Set("Location", target.URL+"/repos?secret=hidden")
 					w.WriteHeader(status)
 				})
 				p := srv.provider()
-				if name != "Standard-Client" {
+				if name != "default client" {
 					p = newGitHub(Settings{Info: Info{Label: "gh"}, APIURL: srv.URL + "/api/v3", Token: ghToken, HTTPClient: custom})
 				}
 				repos, err := p.ListRepos(context.Background())
 				var pe *Error
 				if repos != nil || !errors.As(err, &pe) || pe.Kind != KindOther || pe.Status != status {
-					t.Fatalf("erwartet KindOther/%d, bekam %v, %v", status, repos, err)
+					t.Fatalf("want KindOther/%d, got %v, %v", status, repos, err)
 				}
-				if strings.Contains(err.Error(), "geheim") || strings.Contains(err.Error(), target.URL) {
-					t.Errorf("Meldung enthält Location: %v", err)
+				if strings.Contains(err.Error(), "hidden") || strings.Contains(err.Error(), target.URL) {
+					t.Errorf("message contains the Location: %v", err)
 				}
 			})
 		}
 	}
 	if targetHits != 0 || auth != "" {
-		t.Errorf("Ziel bekam %d Anfragen, Authorization %q", targetHits, auth)
+		t.Errorf("the target got %d requests, Authorization %q", targetHits, auth)
 	}
 	if custom.CheckRedirect != nil {
-		t.Error("übergebener Client darf nicht verändert werden")
+		t.Error("the client passed in must not be changed")
 	}
 }
 
-// bodyRT liefert sofort die Header; das Lesen des Bodys schlägt mit readErr
-// fehl (bei nil erst nach Abbruch des Contexts).
+// bodyRT returns the headers immediately; reading the body fails with readErr
+// (if nil, only after the context is cancelled).
 type bodyRT struct {
 	reading chan struct{}
 	readErr error
@@ -378,26 +379,26 @@ func (rt *bodyRT) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func TestGitHubBodyReadErrors(t *testing.T) {
-	t.Run("Abbruch während des Lesens", func(t *testing.T) {
+	t.Run("abort while reading", func(t *testing.T) {
 		rt := &bodyRT{reading: make(chan struct{})}
 		p := newGitHub(Settings{Info: Info{Label: "gh"}, APIURL: "https://api.example.com", Token: ghToken, HTTPClient: &http.Client{Transport: rt}})
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() { <-rt.reading; cancel() }()
 		_, err := p.ListRepos(ctx)
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("erwartet context.Canceled, bekam %v", err)
+			t.Fatalf("want context.Canceled, got %v", err)
 		}
 		if strings.Contains(err.Error(), ghToken) || strings.Contains(err.Error(), "example.com") || strings.Contains(err.Error(), "JSON") {
-			t.Errorf("Meldung = %v", err)
+			t.Errorf("message = %v", err)
 		}
 	})
-	t.Run("anderer Lesefehler", func(t *testing.T) {
+	t.Run("other read error", func(t *testing.T) {
 		rt := &bodyRT{readErr: io.ErrUnexpectedEOF}
 		p := newGitHub(Settings{Info: Info{Label: "gh"}, APIURL: "https://api.example.com", Token: ghToken, HTTPClient: &http.Client{Transport: rt}})
 		_, err := p.ListRepos(context.Background())
 		var pe *Error
 		if !errors.As(err, &pe) || pe.Kind != KindNetwork || strings.Contains(err.Error(), "JSON") {
-			t.Fatalf("erwartet KindNetwork, bekam %v", err)
+			t.Fatalf("want KindNetwork, got %v", err)
 		}
 	})
 }
@@ -411,22 +412,22 @@ func TestGitHubLinkHeaderVariants(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{"kein Header", nil, "", false},
-		{"nur last", []string{`<https://api.example.com/x?page=9>; rel="last"`}, "", false},
-		{"prev ist nicht next", []string{`<https://api.example.com/x?page=1>; rel="prev"`}, "", false},
-		{"mehrere Felder", []string{`<https://api.example.com/x?page=1>; rel="prev"`, `<https://api.example.com/x?page=3>; rel="next"`}, "https://api.example.com/x?page=3", false},
-		{"Relationswert mit mehreren Wörtern", []string{`<https://api.example.com/x?page=4>; rel="foo next"`}, "https://api.example.com/x?page=4", false},
-		{"ohne Anführungszeichen", []string{`<https://api.example.com/x?page=5>; rel=next`}, "https://api.example.com/x?page=5", false},
-		{"Parameter vor rel", []string{`<https://api.example.com/x?page=6>; title="a, b"; rel="next"`}, "https://api.example.com/x?page=6", false},
-		{"Großschreibung", []string{`<https://api.example.com/x?page=7>; REL="NEXT"`}, "https://api.example.com/x?page=7", false},
-		{"nextpage ist nicht next", []string{`<https://api.example.com/x?page=8>; rel="nextpage"`}, "", false},
-		{"fremder Host", []string{`<https://evil.example/x>; rel="next"`}, "", true},
-		{"fremdes Feld nach erstem", []string{`<https://api.example.com/x?page=1>; rel="prev"`, `<https://evil.example/x>; rel="next"`}, "", true},
+		{"no header", nil, "", false},
+		{"only last", []string{`<https://api.example.com/x?page=9>; rel="last"`}, "", false},
+		{"prev is not next", []string{`<https://api.example.com/x?page=1>; rel="prev"`}, "", false},
+		{"several fields", []string{`<https://api.example.com/x?page=1>; rel="prev"`, `<https://api.example.com/x?page=3>; rel="next"`}, "https://api.example.com/x?page=3", false},
+		{"relation value with several words", []string{`<https://api.example.com/x?page=4>; rel="foo next"`}, "https://api.example.com/x?page=4", false},
+		{"without quotes", []string{`<https://api.example.com/x?page=5>; rel=next`}, "https://api.example.com/x?page=5", false},
+		{"parameter before rel", []string{`<https://api.example.com/x?page=6>; title="a, b"; rel="next"`}, "https://api.example.com/x?page=6", false},
+		{"upper case", []string{`<https://api.example.com/x?page=7>; REL="NEXT"`}, "https://api.example.com/x?page=7", false},
+		{"nextpage is not next", []string{`<https://api.example.com/x?page=8>; rel="nextpage"`}, "", false},
+		{"other host", []string{`<https://evil.example/x>; rel="next"`}, "", true},
+		{"foreign field after the first", []string{`<https://api.example.com/x?page=1>; rel="prev"`, `<https://evil.example/x>; rel="next"`}, "", true},
 	}
 	for _, tt := range tests {
 		got, err := nextLink(tt.headers, cur, api)
 		if (err != nil) != tt.wantErr || got != tt.want {
-			t.Errorf("%s: nextLink = %q, %v; erwartet %q (Fehler %v)", tt.name, got, err, tt.want, tt.wantErr)
+			t.Errorf("%s: nextLink = %q, %v; want %q (error %v)", tt.name, got, err, tt.want, tt.wantErr)
 		}
 	}
 }
@@ -444,6 +445,6 @@ func TestGitHubPaginationWithSeparateLinkFields(t *testing.T) {
 	})
 	repos, err := srv.provider().ListRepos(context.Background())
 	if err != nil || len(repos) != 2 {
-		t.Fatalf("Repos = %v, %v", repos, err)
+		t.Fatalf("repos = %v, %v", repos, err)
 	}
 }

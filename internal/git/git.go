@@ -13,26 +13,26 @@ import (
 	"time"
 )
 
-// waitDelay begrenzt, wie lange nach einem Abbruch auf das Schließen der
-// Ausgabe-Pipes gewartet wird (falls ein Kindprozess sie weiter offen hält).
+// waitDelay limits how long to wait after an abort for the output pipes to be
+// closed (in case a child process still keeps them open).
 const waitDelay = 2 * time.Second
 
-// forcedEnv macht die Ausführung nicht-interaktiv und die Ausgabe unabhängig
-// von der Nutzer-Locale. Diese Variablen werden immer zuletzt gesetzt; Werte
-// aus Runner.Env und Command.Env werden verworfen (siehe Package-Doku).
+// forcedEnv makes the execution non-interactive and the output independent of
+// the user's locale. These variables are always set last; setting one of them
+// in Runner.Env or Command.Env is an error (see the package documentation).
 var forcedEnv = []string{
-	"GIT_TERMINAL_PROMPT=0",     // nie im Terminal nach Zugangsdaten fragen
-	"GIT_PAGER=cat",             // kein Pager
-	"LC_ALL=C",                  // stabile, englische Ausgabe
-	"GIT_ASKPASS=",              // leer: kein Askpass, auch nicht core.askPass/SSH_ASKPASS
-	"SSH_ASKPASS_REQUIRE=never", // ssh nutzt nie ein Askpass-Programm
+	"GIT_TERMINAL_PROMPT=0",     // never ask for credentials in the terminal
+	"GIT_PAGER=cat",             // no pager
+	"LC_ALL=C",                  // stable, English output
+	"GIT_ASKPASS=",              // empty: no askpass, not even core.askPass/SSH_ASKPASS
+	"SSH_ASKPASS_REQUIRE=never", // ssh never uses an askpass program
 }
 
-// strippedEnv sind Variablen, die nicht an git weitergegeben werden: Ohne sie
-// kann kein Askpass-Dialog geöffnet werden.
+// strippedEnv are variables that are not passed on to git: without them no
+// askpass dialog can be opened.
 var strippedEnv = []string{"SSH_ASKPASS", "DISPLAY", "WAYLAND_DISPLAY"}
 
-// protectedEnv sind die Namen aus forcedEnv und strippedEnv.
+// protectedEnv are the names from forcedEnv and strippedEnv.
 var protectedEnv = func() map[string]bool {
 	m := map[string]bool{}
 	for _, e := range forcedEnv {
@@ -44,132 +44,132 @@ var protectedEnv = func() map[string]bool {
 	return m
 }()
 
-// allowProtocolEnv beschränkt die erlaubten Transportprotokolle und hat laut
-// git-Doku Vorrang vor allen protocol.*.allow-Einstellungen. Ausdrücklich
-// gesetzt (Runner.Env/Command.Env) ist die Variable immer ein Fehler. Ein
-// geerbter Wert bleibt bei TransportUnknown/TransportSSH unverändert und wird
-// bei TransportHTTPS durch "https" ersetzt.
+// allowProtocolEnv restricts the allowed transport protocols and, according to
+// the git documentation, takes precedence over all protocol.*.allow settings.
+// Setting the variable explicitly (Runner.Env/Command.Env) is always an error.
+// An inherited value stays unchanged for TransportUnknown/TransportSSH and is
+// replaced with "https" for TransportHTTPS.
 const allowProtocolEnv = "GIT_ALLOW_PROTOCOL"
 
-// networkCommands sind die Unterkommandos, die ein Remote ansprechen können
-// und daher ssh starten (`remote` wegen `remote update` und
-// `remote set-head --auto`).
+// networkCommands are the subcommands that can contact a remote and therefore
+// start ssh (`remote` because of `remote update` and `remote set-head --auto`).
 var networkCommands = map[string]bool{
 	"clone": true, "fetch": true, "pull": true, "push": true,
 	"ls-remote": true, "remote": true, "submodule": true,
 }
 
-// Runner führt git-Befehle aus. Der Nullwert ist benutzbar und ruft `git` aus
-// dem PATH auf.
+// Runner runs git commands. The zero value is usable and calls `git` from the
+// PATH.
 type Runner struct {
-	// Path ist die git-Programmdatei (Name im PATH oder Pfad). Leer: "git".
-	// In Tests auf eine nicht vorhandene Datei setzen, um "git fehlt" zu prüfen.
+	// Path is the git executable (a name in the PATH or a path). Empty: "git".
+	// In tests, set it to a file that does not exist to check "git is missing".
 	Path string
-	// Env sind zusätzliche Umgebungsvariablen (`NAME=wert`) für jeden Aufruf.
-	// Geschützte Variablen (siehe Package-Doku) werden verworfen.
+	// Env are additional environment variables (`NAME=value`) for every call.
+	// Setting protected variables (see the package documentation) is an error
+	// (ErrProtectedEnv).
 	Env []string
 }
 
-// New liefert einen Runner für `git` aus dem PATH.
+// New returns a Runner for `git` from the PATH.
 func New() *Runner { return &Runner{Path: "git"} }
 
-// Transport bezeichnet das Übertragungsprotokoll eines Befehls mit Remote.
+// Transport is the transfer protocol of a command with a remote.
 type Transport int
 
 const (
-	// TransportUnknown ist der Standard: Es ist nicht bekannt, ob ssh gebraucht
-	// wird. Bei Befehlen mit Remote wird ssh vorsorglich mit BatchMode
-	// abgesichert (fail-closed, siehe Package-Doku).
+	// TransportUnknown is the default: it is not known whether ssh is needed.
+	// For commands with a remote, ssh is secured with BatchMode as a precaution
+	// (fail closed, see the package documentation).
 	TransportUnknown Transport = iota
-	// TransportSSH: Der Befehl nutzt ssh. Verhalten wie TransportUnknown.
+	// TransportSSH: the command uses ssh. Behaves like TransportUnknown.
 	TransportSSH
-	// TransportHTTPS: Der Befehl nutzt ausschließlich https. Die
-	// SSH-Absicherung entfällt (auch ein gesetztes GIT_SSH stört nicht);
-	// stattdessen sind alle Protokolle außer https für diesen Aufruf
-	// verboten, damit z. B. `url.<neu>.insteadOf` kein ssh starten kann:
-	// verbindlich über GIT_ALLOW_PROTOCOL=https (überschreibt einen geerbten
-	// Wert und hat Vorrang vor allen protocol.*.allow-Einstellungen, auch aus
-	// Nutzer-Config oder GlobalArgs), zusätzlich über `-c protocol.allow=never
-	// -c protocol.https.allow=always`. Auch http ist bewusst ausgeschlossen.
-	// Ohne Wirkung bei Unterkommandos ohne Remote.
+	// TransportHTTPS: the command uses only https. Ssh is not secured (a
+	// GIT_SSH that is set does no harm either); instead, all protocols except
+	// https are forbidden for this call, so that `url.<new>.insteadOf`, for
+	// example, cannot start ssh: enforced through GIT_ALLOW_PROTOCOL=https
+	// (overwrites an inherited value and takes precedence over all
+	// protocol.*.allow settings, including those from the user config or
+	// GlobalArgs), and additionally through `-c protocol.allow=never -c
+	// protocol.https.allow=always`. Http is deliberately ruled out too. Has no
+	// effect on subcommands without a remote.
 	TransportHTTPS
 )
 
-// httpsOnlyArgs verbieten alle Protokolle außer https.
+// httpsOnlyArgs forbid all protocols except https.
 var httpsOnlyArgs = []string{"-c", "protocol.allow=never", "-c", "protocol.https.allow=always"}
 
-// Command beschreibt einen einzelnen git-Aufruf: `git [GlobalArgs] Subcommand Args`.
+// Command describes a single git call: `git [GlobalArgs] Subcommand Args`.
 type Command struct {
-	// Dir ist das Arbeitsverzeichnis; leer bedeutet das des Programms.
+	// Dir is the working directory; empty means that of the program.
 	Dir string
-	// GlobalArgs sind globale git-Optionen vor dem Unterkommando, z. B.
-	// {"-c", "key=wert"}. Ihnen wird `-c credential.helper=` vorangestellt
-	// (siehe Package-Doku); eigene `-c credential.helper=...`-Einträge gelten
-	// danach. Werte, die Geheimnisse sein könnten, gehören nicht hierher,
-	// sondern in Env.
+	// GlobalArgs are global git options before the subcommand, e.g. {"-c",
+	// "key=value"}. They are prefixed with `-c credential.helper=` (see the
+	// package documentation); the caller's own `-c credential.helper=...`
+	// entries apply after it. Values that could be secrets do not belong here
+	// but in Env.
 	GlobalArgs []string
-	// Subcommand ist das git-Unterkommando (Pflicht), z. B. "fetch". Es muss
-	// dem Muster `^[a-z][a-z-]*$` entsprechen. Nur dieses Feld erscheint in
-	// Fehlermeldungen und entscheidet, ob der Befehl ein Remote anspricht (und
-	// ssh mit BatchMode abgesichert wird).
+	// Subcommand is the git subcommand (required), e.g. "fetch". It must match
+	// the pattern `^[a-z][a-z-]*$`. Only this field appears in error messages
+	// and decides whether the command contacts a remote (and ssh is secured
+	// with BatchMode).
 	Subcommand string
-	// Args sind die Argumente des Unterkommandos, z. B. {"--prune"}.
+	// Args are the arguments of the subcommand, e.g. {"--prune"}.
 	Args []string
-	// Transport ist das Protokoll bei Befehlen mit Remote (optional, Standard
-	// TransportUnknown). Wer weiß, dass der Befehl https nutzt, setzt
-	// TransportHTTPS; beim Klonen (provider.CloneRepo) leitet sich der Wert aus
-	// dem konfigurierten `protocol` des Providers ab, beim Aktualisieren
-	// (FetchRepo, PullRepo) aus der URL des angesprochenen Remotes.
+	// Transport is the protocol for commands with a remote (optional, default
+	// TransportUnknown). Callers that know the command uses https set
+	// TransportHTTPS; when cloning (provider.CloneRepo), the value is derived
+	// from the provider's configured `protocol`, when updating (FetchRepo,
+	// PullRepo), from the URL of the remote that is contacted.
 	Transport Transport
-	// Env sind zusätzliche Umgebungsvariablen (`NAME=wert`) nur für diesen
-	// Aufruf, z. B. der Token für einen eigenen Credential-Helper bei HTTPS.
-	// Sie überschreiben die Programmumgebung und Runner.Env und erscheinen nie
-	// in Fehlermeldungen. Geschützte Variablen (siehe Package-Doku) zu setzen
-	// ist ein Fehler (ErrProtectedEnv).
+	// Env are additional environment variables (`NAME=value`) for this call
+	// only, e.g. the token for our own credential helper for HTTPS. They
+	// override the program's environment and Runner.Env and never appear in
+	// error messages. Setting protected variables (see the package
+	// documentation) is an error (ErrProtectedEnv).
 	Env []string
 }
 
-// Result ist die Ausgabe eines beendeten git-Aufrufs.
+// Result is the output of a finished git call.
 type Result struct {
-	// Stdout ist die unveränderte Standardausgabe.
+	// Stdout is the unchanged standard output.
 	Stdout string
-	// Stderr ist die Fehlerausgabe, bereinigt von URL-Zugangsdaten
-	// (`https://user:pass@host` wird zu `https://***@host`). Maskiert, aber
-	// nicht garantiert geheimnisfrei; siehe ExitError.Details.
+	// Stderr is the error output with URL credentials removed
+	// (`https://user:pass@host` becomes `https://***@host`). Masked, but not
+	// guaranteed to be free of secrets; see ExitError.Details.
 	Stderr string
-	// ExitCode ist der Exit-Code (0 bei Erfolg, -1 ohne regulären Exit,
-	// z. B. bei Abbruch oder Signal).
+	// ExitCode is the exit code (0 on success, -1 without a regular exit, e.g.
+	// after an abort or a signal).
 	ExitCode int
 }
 
-// ErrProtectedEnv meldet, dass Runner.Env oder Command.Env eine geschützte
-// Variable setzt. Die Meldung nennt den Namen der Variable, nie ihren Wert.
-// Geerbte Werte geschützter Variablen aus der Programmumgebung werden dagegen
-// still entfernt bzw. überschrieben.
+// ErrProtectedEnv reports that Runner.Env or Command.Env sets a protected
+// variable. The message gives the name of the variable, never its value.
+// Inherited values of protected variables from the program's environment, by
+// contrast, are silently removed or overwritten.
 var ErrProtectedEnv = errors.New("protected environment variable must not be set")
 
-// ErrInvalidCommand meldet ein fehlendes oder ungültiges Unterkommando.
+// ErrInvalidCommand reports a missing or invalid subcommand.
 var ErrInvalidCommand = errors.New("invalid git subcommand")
 
 var subcommandRe = regexp.MustCompile(`^[a-z][a-z-]*$`)
 
-// Run führt git mit dem Kontext ctx aus und wartet auf das Ende. Wird ctx
-// abgebrochen, werden git und seine Hilfsprozesse beendet; nach dem Ende von
-// git werden übrig gebliebene Hilfsprozesse ebenfalls beendet (siehe
-// runProcess).
+// Run runs git with the context ctx and waits for it to end. If ctx is
+// cancelled, git and its helper processes are ended; once git has ended,
+// remaining helper processes are ended as well (see runProcess).
 //
-// Fehler:
-//   - ErrInvalidCommand: Subcommand fehlt oder hat eine ungültige Form.
-//   - ErrProtectedEnv: Runner.Env/Command.Env setzt eine geschützte Variable.
-//   - *NotFoundError (errors.Is(err, ErrNotFound)): git ist nicht auffindbar.
-//   - ErrSSHSetup: bei Befehlen mit Remote lässt sich ssh nicht mit
-//     BatchMode absichern (siehe Package-Doku).
-//   - *ExitError: git endete mit Exit-Code != 0. Result ist dann gefüllt.
-//   - Abbruch: der Fehler umhüllt ctx.Err(), also errors.Is(err,
-//     context.Canceled) bzw. context.DeadlineExceeded.
-//   - sonstige Startfehler (z. B. Arbeitsverzeichnis fehlt) umhüllen die Ursache.
+// Errors:
+//   - ErrInvalidCommand: Subcommand is missing or has an invalid form.
+//   - ErrProtectedEnv: Runner.Env/Command.Env sets a protected variable.
+//   - *NotFoundError (errors.Is(err, ErrNotFound)): git cannot be found.
+//   - ErrSSHSetup: for commands with a remote, ssh cannot be secured with
+//     BatchMode (see the package documentation).
+//   - *ExitError: git ended with an exit code != 0. Result is filled in then.
+//   - Abort: the error wraps ctx.Err(), so errors.Is(err, context.Canceled) or
+//     context.DeadlineExceeded.
+//   - Other start errors (e.g. the working directory is missing) wrap the
+//     cause.
 //
-// Fehlermeldungen nennen höchstens das Unterkommando und den Exit-Code.
+// Error messages name at most the subcommand and the exit code.
 func (r *Runner) Run(ctx context.Context, c Command) (Result, error) {
 	if !subcommandRe.MatchString(c.Subcommand) {
 		return Result{ExitCode: -1}, ErrInvalidCommand
@@ -202,7 +202,7 @@ func (r *Runner) Run(ctx context.Context, c Command) (Result, error) {
 		} else {
 			ssh, err := sshCommand(ctx, resolved, c.Dir, env)
 			if ctxErr := ctx.Err(); ctxErr != nil && err != nil {
-				// Abbruch ist kein SSH-Fehler und wird unverändert gemeldet.
+				// An abort is not an SSH error and is reported unchanged.
 				return Result{ExitCode: -1}, fmt.Errorf("%s aborted: %w", commandName(c.Subcommand), ctxErr)
 			}
 			if err != nil {
@@ -212,14 +212,15 @@ func (r *Runner) Run(ctx context.Context, c Command) (Result, error) {
 		}
 	}
 
-	// Der leere Eintrag steht vor allen Aufrufer-Argumenten, damit deren
-	// eigene Helper danach gelten.
+	// The empty entry comes before all of the caller's arguments, so that the
+	// caller's own helpers apply after it.
 	args := append([]string{"-c", "credential.helper="}, c.GlobalArgs...)
 	if httpsOnly {
-		// Nach GlobalArgs, damit sie nicht aufgeweicht werden können.
+		// After GlobalArgs, so that they cannot be weakened.
 		args = append(args, httpsOnlyArgs...)
-		// Verbindlich: GIT_ALLOW_PROTOCOL schlägt jede protocol.*.allow-Config
-		// (auch aus Nutzer-Config oder GlobalArgs) und einen geerbten Wert.
+		// This is what enforces it: GIT_ALLOW_PROTOCOL beats every
+		// protocol.*.allow config (including those from the user config or
+		// GlobalArgs) and an inherited value.
 		env = append(env, allowProtocolEnv+"=https")
 	}
 	args = append(args, c.Subcommand)
@@ -227,8 +228,8 @@ func (r *Runner) Run(ctx context.Context, c Command) (Result, error) {
 	return execute(ctx, resolved, c.Dir, c.Subcommand, args, env)
 }
 
-// execute startet git mit den fertigen Argumenten und der fertigen Umgebung.
-// sub ist das Unterkommando für Fehlermeldungen.
+// execute starts git with the final arguments and the final environment. sub is
+// the subcommand for error messages.
 func execute(ctx context.Context, path, dir, sub string, args, env []string) (Result, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(path, args...)
@@ -256,23 +257,23 @@ func execute(ctx context.Context, path, dir, sub string, args, env []string) (Re
 	return res, fmt.Errorf("%s could not be run: %w", commandName(sub), err)
 }
 
-// repoEnv sind Variablen, mit denen git ein anderes Repo benutzt als das im
-// Arbeitsverzeichnis (z. B. gesetzt, wenn das Tool aus einem git-Hook startet).
+// repoEnv are variables that make git use a repo other than the one in the
+// working directory (e.g. set when the tool is started from a git hook).
 var repoEnv = map[string]bool{
 	"GIT_DIR": true, "GIT_WORK_TREE": true, "GIT_COMMON_DIR": true,
 	"GIT_INDEX_FILE": true, "GIT_OBJECT_DIRECTORY": true,
 	"GIT_ALTERNATE_OBJECT_DIRECTORIES": true, "GIT_NAMESPACE": true, "GIT_PREFIX": true,
 }
 
-// inheritedEnv ist die Programmumgebung ohne repoEnv: Welches Repo gemeint ist,
-// bestimmt allein Command.Dir.
+// inheritedEnv is the program's environment without repoEnv: Command.Dir alone
+// determines which repo is meant.
 func inheritedEnv() []string {
 	return slices.DeleteFunc(os.Environ(), func(e string) bool { return repoEnv[envName(e)] })
 }
 
-// mergeEnv setzt die Umgebung zusammen; später genannte Einträge gewinnen
-// (os/exec übernimmt bei doppelten Namen den letzten). Geschützte Variablen
-// werden aus allen Quellen entfernt.
+// mergeEnv puts the environment together; entries named later win (for
+// duplicate names os/exec uses the last one). Protected variables are removed
+// from all sources.
 func mergeEnv(sources ...[]string) []string {
 	var env []string
 	for _, src := range sources {
@@ -290,7 +291,7 @@ func envName(entry string) string {
 	return name
 }
 
-// lookupEnv liefert den Wert von name (der letzte Eintrag gewinnt) oder "".
+// lookupEnv returns the value of name (the last entry wins) or "".
 func lookupEnv(env []string, name string) string {
 	val := ""
 	for _, e := range env {

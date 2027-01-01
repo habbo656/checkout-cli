@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// Beim Abbruch müssen auch die Hilfsprozesse von git enden, nicht nur git.
+// On an abort, git's helper processes must end too, not only git.
 func TestCancelKillsChildProcesses(t *testing.T) {
 	r := testRunner()
 	pidFile := filepath.Join(t.TempDir(), "pid")
@@ -24,7 +24,7 @@ func TestCancelKillsChildProcesses(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		// Der Alias läuft in einer Shell, die einen Kindprozess (sleep) startet.
+		// The alias runs in a shell that starts a child process (sleep).
 		_, err := r.Run(ctx, Command{
 			GlobalArgs: []string{"-c", "alias.slow=!sleep 30 & echo $! > " + pidFile + "; wait"},
 			Subcommand: "slow",
@@ -43,7 +43,7 @@ func TestCancelKillsChildProcesses(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if pid == 0 {
-		t.Fatal("Kindprozess nicht gestartet")
+		t.Fatal("child process not started")
 	}
 
 	start := time.Now()
@@ -51,22 +51,23 @@ func TestCancelKillsChildProcesses(t *testing.T) {
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) {
-			t.Errorf("erwartet context.Canceled, bekam %v", err)
+			t.Errorf("want context.Canceled, got %v", err)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("Run kehrte nach Abbruch nicht zurück")
+		t.Fatal("Run did not return after the abort")
 	}
 	if d := time.Since(start); d > waitDelay {
-		t.Errorf("Abbruch dauerte %v (Pipes wurden nicht von selbst geschlossen)", d)
+		t.Errorf("the abort took %v (the pipes were not closed by themselves)", d)
 	}
 
-	// Der Kindprozess darf nicht weiterlaufen (Zombie bis zum Einsammeln ist ok).
+	// The child process must not keep running (a zombie until it is reaped is
+	// fine).
 	for deadline := time.Now().Add(5 * time.Second); ; {
 		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("Kindprozess %d läuft noch", pid)
+			t.Fatalf("child process %d is still running", pid)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -80,7 +81,7 @@ func waitForPID(t *testing.T, pidFile string) int {
 			return n
 		}
 	}
-	t.Fatal("Kindprozess nicht gestartet")
+	t.Fatal("child process not started")
 	return 0
 }
 
@@ -91,13 +92,13 @@ func waitForExit(t *testing.T, pid int) {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("Prozess %d läuft noch", pid)
+			t.Fatalf("process %d is still running", pid)
 		}
 	}
 }
 
-// git beendet sich sofort, ein Hintergrundprozess hält aber stdout/stderr
-// offen. Ein Abbruch muss ihn trotzdem beenden und Run zügig zurückkehren.
+// git ends immediately, but a background process keeps stdout/stderr open. An
+// abort must still end it, and Run must return quickly.
 func TestCancelKillsHelperAfterGitExited(t *testing.T) {
 	r := testRunner()
 	pidFile := filepath.Join(t.TempDir(), "pid")
@@ -118,21 +119,21 @@ func TestCancelKillsHelperAfterGitExited(t *testing.T) {
 	cancel()
 	select {
 	case err := <-done:
-		// git selbst war schon erfolgreich beendet; je nach Zeitpunkt meldet
-		// Run Erfolg oder Abbruch, beides ist korrekt.
+		// git itself had already ended successfully; depending on the timing,
+		// Run reports success or an abort, and both are correct.
 		if err != nil && !errors.Is(err, context.Canceled) {
-			t.Errorf("erwartet nil oder context.Canceled, bekam %v", err)
+			t.Errorf("want nil or context.Canceled, got %v", err)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("Run kehrte nach Abbruch nicht zurück")
+		t.Fatal("Run did not return after the abort")
 	}
 	if d := time.Since(start); d >= waitDelay {
-		t.Errorf("Abbruch dauerte %v (WaitDelay statt Gruppen-Kill)", d)
+		t.Errorf("the abort took %v (WaitDelay instead of the group kill)", d)
 	}
 	waitForExit(t, pid)
 }
 
-// Auch ohne Abbruch bleibt nach Run kein Helfer der Prozessgruppe übrig.
+// Even without an abort, no helper of the process group remains after Run.
 func TestHelperIsKilledAfterRun(t *testing.T) {
 	r := testRunner()
 	pidFile := filepath.Join(t.TempDir(), "pid")
@@ -143,8 +144,8 @@ func TestHelperIsKilledAfterRun(t *testing.T) {
 	waitForExit(t, waitForPID(t, pidFile))
 }
 
-// signalCheck merkt sich bei jedem Signal an die Prozessgruppe, ob git zu
-// diesem Zeitpunkt noch existiert (als Zombie, also nicht eingesammelt).
+// signalCheck records for every signal to the process group whether git still
+// exists at that point (as a zombie, that is, not reaped).
 type signalCheck struct {
 	mu     sync.Mutex
 	calls  int
@@ -156,8 +157,8 @@ func hookGroupKill(t *testing.T) *signalCheck {
 	sc := &signalCheck{}
 	orig := beforeGroupKill
 	beforeGroupKill = func(pid int) {
-		// waitid mit WNOWAIT|WNOHANG liefert ECHILD, wenn git schon
-		// eingesammelt wurde (dann gehörte die Gruppen-ID nicht mehr uns).
+		// waitid with WNOWAIT|WNOHANG returns ECHILD if git has already been
+		// reaped (then the group ID was no longer ours).
 		err := waitid(pid, optExited|optNoWait|optNoHang)
 		sc.mu.Lock()
 		defer sc.mu.Unlock()
@@ -170,9 +171,9 @@ func hookGroupKill(t *testing.T) *signalCheck {
 	return sc
 }
 
-// Nach einem erfolgreichen Run darf kein Signal mehr an die (nun freie)
-// Gruppen-ID gehen; vorher wird sie genau einmal signalisiert, solange git
-// noch nicht eingesammelt ist.
+// After a successful Run, no signal may go to the group ID (which is free now)
+// any more; before that it is signalled exactly once, as long as git has not
+// been reaped.
 func TestGroupSignalOnlyBeforeReap(t *testing.T) {
 	sc := hookGroupKill(t)
 	r := testRunner()
@@ -181,10 +182,10 @@ func TestGroupSignalOnlyBeforeReap(t *testing.T) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	if sc.calls == 0 {
-		t.Fatal("Gruppe wurde nie signalisiert (Aufräumen fehlt)")
+		t.Fatal("the group was never signalled (cleanup is missing)")
 	}
 	if len(sc.reaped) != 0 {
-		t.Errorf("Signal an Gruppe, nachdem git eingesammelt war: %v", sc.reaped)
+		t.Errorf("signal to the group after git was reaped: %v", sc.reaped)
 	}
 }
 
@@ -196,13 +197,13 @@ func TestGroupSignalOnlyBeforeReapOnCancelAndFailure(t *testing.T) {
 	defer cancel()
 	_, err := r.Run(ctx, Command{GlobalArgs: []string{"-c", "alias.slow=!sleep 30"}, Subcommand: "slow"})
 	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("erwartet DeadlineExceeded, bekam %v", err)
+		t.Fatalf("want DeadlineExceeded, got %v", err)
 	}
-	_, _ = r.Run(context.Background(), Command{Dir: t.TempDir(), GlobalArgs: []string{"--git-dir", "gibt-es-nicht"}, Subcommand: "status"})
+	_, _ = r.Run(context.Background(), Command{Dir: t.TempDir(), GlobalArgs: []string{"--git-dir", "does-not-exist"}, Subcommand: "status"})
 
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	if sc.calls < 2 || len(sc.reaped) != 0 {
-		t.Errorf("Aufrufe = %d, nach dem Einsammeln signalisiert: %v", sc.calls, sc.reaped)
+		t.Errorf("calls = %d, signalled after reaping: %v", sc.calls, sc.reaped)
 	}
 }

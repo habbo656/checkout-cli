@@ -10,7 +10,7 @@ import (
 
 var sampleRepos = []Repo{
 	{Provider: "github", Path: "sample/foo", Dir: "foo", SSHURL: "git@github.com:sample/foo.git", HTTPSURL: "https://github.com/sample/foo.git"},
-	{Provider: "sample-gitlab", Path: "gruppe/untergruppe/foo", Dir: "foo-gitlab", SSHURL: "git@gitlab.example.com:gruppe/untergruppe/foo.git", HTTPSURL: "https://gitlab.example.com/gruppe/untergruppe/foo.git"},
+	{Provider: "sample-gitlab", Path: "group/subgroup/foo", Dir: "foo-gitlab", SSHURL: "git@gitlab.example.com:group/subgroup/foo.git", HTTPSURL: "https://gitlab.example.com/group/subgroup/foo.git"},
 }
 
 func localFile(workDir string) string { return filepath.Join(workDir, LocalFile) }
@@ -25,60 +25,60 @@ func TestReposRoundtripCreatesFileAndDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fi.Mode().Perm() != 0o644 {
-		t.Errorf("Rechte = %v, erwartet 0644", fi.Mode().Perm())
+		t.Errorf("permissions = %v, want 0644", fi.Mode().Perm())
 	}
 	got, err := LoadRepos(work)
 	if err != nil || !reflect.DeepEqual(got, sampleRepos) {
 		t.Fatalf("LoadRepos = %+v, %v", got, err)
 	}
-	// Zweimal schreiben ändert nichts.
+	// Writing twice changes nothing.
 	first, _ := os.ReadFile(localFile(work))
 	if err := SaveRepos(work, got); err != nil {
 		t.Fatal(err)
 	}
 	if second, _ := os.ReadFile(localFile(work)); string(first) != string(second) {
-		t.Errorf("zweites Schreiben ändert die Datei:\n%s\n---\n%s", first, second)
+		t.Errorf("the second write changes the file:\n%s\n---\n%s", first, second)
 	}
-	// Keine temporären Dateien übrig.
+	// No temporary files left.
 	entries, _ := os.ReadDir(filepath.Dir(localFile(work)))
 	if len(entries) != 1 {
-		t.Errorf("Ordner enthält %d Einträge, erwartet 1", len(entries))
+		t.Errorf("the directory contains %d entries, want 1", len(entries))
 	}
 }
 
 func TestReposMissingFileOrSectionIsEmpty(t *testing.T) {
 	work := t.TempDir()
 	if got, err := LoadRepos(work); err != nil || got != nil {
-		t.Errorf("ohne Datei: %v, %v", got, err)
+		t.Errorf("without a file: %v, %v", got, err)
 	}
 	writeFile(t, localFile(work), providerYAML)
 	if got, err := LoadRepos(work); err != nil || got != nil {
-		t.Errorf("ohne Abschnitt: %v, %v", got, err)
+		t.Errorf("without a section: %v, %v", got, err)
 	}
 	writeFile(t, localFile(work), "repos:\n")
 	if got, err := LoadRepos(work); err != nil || got != nil {
-		t.Errorf("leerer Abschnitt: %v, %v", got, err)
+		t.Errorf("empty section: %v, %v", got, err)
 	}
 }
 
 func TestSaveReposKeepsOtherContentAndComments(t *testing.T) {
 	work := t.TempDir()
-	original := `# Kopfkommentar
+	original := `# header comment
 providers:
-  # der Provider
+  # the provider
   - name: gh   # Name
     type: github
     base_url: https://github.com
     token_env: TEST_GH_TOKEN
     protocol: ssh
-# vor repos
+# before repos
 repos:
   - provider: gh
-    path: alt/repo
+    path: old/repo
     dir: repo
-    ssh_url: git@github.com:alt/repo.git
-    https_url: https://github.com/alt/repo.git
-# Schluss
+    ssh_url: git@github.com:old/repo.git
+    https_url: https://github.com/old/repo.git
+# end
 extra: 1
 `
 	path := localFile(work)
@@ -91,19 +91,19 @@ extra: 1
 	}
 	out, _ := os.ReadFile(path)
 	s := string(out)
-	for _, want := range []string{"# Kopfkommentar", "# der Provider", "# Name", "# vor repos", "# Schluss", "extra: 1", "token_env: TEST_GH_TOKEN", "path: sample/foo"} {
+	for _, want := range []string{"# header comment", "# the provider", "# Name", "# before repos", "# end", "extra: 1", "token_env: TEST_GH_TOKEN", "path: sample/foo"} {
 		if !strings.Contains(s, want) {
-			t.Errorf("%q fehlt:\n%s", want, s)
+			t.Errorf("%q is missing:\n%s", want, s)
 		}
 	}
-	if strings.Contains(s, "alt/repo") {
-		t.Errorf("alter Eintrag noch vorhanden:\n%s", s)
+	if strings.Contains(s, "old/repo") {
+		t.Errorf("old entry still present:\n%s", s)
 	}
 	if strings.Index(s, "providers:") > strings.Index(s, "repos:") || strings.Index(s, "repos:") > strings.Index(s, "extra:") {
-		t.Errorf("Reihenfolge der Abschnitte geändert:\n%s", s)
+		t.Errorf("order of the sections changed:\n%s", s)
 	}
 	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
-		t.Errorf("Rechte = %v, erwartet 0600", fi.Mode().Perm())
+		t.Errorf("permissions = %v, want 0600", fi.Mode().Perm())
 	}
 	got, err := LoadRepos(work)
 	if err != nil || !reflect.DeepEqual(got, sampleRepos) {
@@ -113,23 +113,23 @@ extra: 1
 
 func TestSaveReposAppendsToExistingFile(t *testing.T) {
 	work := t.TempDir()
-	writeFile(t, localFile(work), "# nur ein Kommentar\nproviders: []\n")
+	writeFile(t, localFile(work), "# just a comment\nproviders: []\n")
 	if err := SaveRepos(work, sampleRepos[:1]); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := os.ReadFile(localFile(work))
-	if !strings.HasPrefix(string(out), "# nur ein Kommentar\nproviders: []\nrepos:\n") {
-		t.Errorf("Inhalt:\n%s", out)
+	if !strings.HasPrefix(string(out), "# just a comment\nproviders: []\nrepos:\n") {
+		t.Errorf("content:\n%s", out)
 	}
-	// Nur Kommentare in der Datei bleiben erhalten.
+	// A file with only comments keeps them.
 	work = t.TempDir()
-	writeFile(t, localFile(work), "# nur Kommentar")
+	writeFile(t, localFile(work), "# only a comment")
 	if err := SaveRepos(work, sampleRepos[:1]); err != nil {
 		t.Fatal(err)
 	}
 	out, _ = os.ReadFile(localFile(work))
-	if !strings.HasPrefix(string(out), "# nur Kommentar\nrepos:\n") {
-		t.Errorf("Inhalt:\n%s", out)
+	if !strings.HasPrefix(string(out), "# only a comment\nrepos:\n") {
+		t.Errorf("content:\n%s", out)
 	}
 	if got, err := LoadRepos(work); err != nil || len(got) != 1 {
 		t.Errorf("LoadRepos = %v, %v", got, err)
@@ -151,10 +151,10 @@ func TestSaveReposEmptyListAndSpecialCharacters(t *testing.T) {
 	}
 	got, err = LoadRepos(work)
 	if err != nil || len(got) != 0 {
-		t.Fatalf("leere Liste: %+v, %v", got, err)
+		t.Fatalf("empty list: %+v, %v", got, err)
 	}
 	if out, _ := os.ReadFile(localFile(work)); !strings.Contains(string(out), "repos: []") {
-		t.Errorf("Inhalt:\n%s", out)
+		t.Errorf("content:\n%s", out)
 	}
 }
 
@@ -169,36 +169,36 @@ func TestSaveReposRejectsInvalidAndDoesNotTouchFile(t *testing.T) {
 	}
 	for i, repos := range bad {
 		if err := SaveRepos(work, repos); err == nil {
-			t.Errorf("Fall %d: Fehler erwartet", i)
+			t.Errorf("case %d: expected an error", i)
 		}
 	}
 	if out, _ := os.ReadFile(localFile(work)); string(out) != "providers: []\n" {
-		t.Errorf("Datei verändert:\n%s", out)
+		t.Errorf("file changed:\n%s", out)
 	}
 }
 
 func TestLoadReposInvalidEntries(t *testing.T) {
-	const secret = "geheimer-wert-123"
+	const secret = "secret-value-123"
 	tests := []struct {
 		name string
 		body string
 		want []string
 	}{
-		{"fehlende Felder", "repos:\n  - provider: gh\n", []string{"repos #1: path missing", "repos #1: dir missing", "repos #1: ssh_url missing", "repos #1: https_url missing"}},
-		{"leeres Feld", "repos:\n  - {provider: gh, path: '', dir: a, ssh_url: s, https_url: h}\n", []string{"repos #1: path is empty"}},
-		{"doppeltes dir", "repos:\n  - {provider: gh, path: a/x, dir: x, ssh_url: s, https_url: h}\n  - {provider: gh, path: b/x, dir: X, ssh_url: s, https_url: h}\n", []string{"repos #2: duplicate dir (same as repos #1)"}},
-		{"unbekanntes Feld", "repos:\n  - {provider: gh, path: a/x, dir: x, ssh_url: s, https_url: h, " + secret + ": 1}\n", []string{"unknown field"}},
-		{"Typfehler", "repos:\n  - {provider: gh, path: 12, dir: x, ssh_url: s, https_url: h}\n", []string{"field path does not have the expected type"}},
-		{"Eintrag kein Mapping", "repos:\n  - " + secret + "\n", []string{"repos #1: entry must be a mapping"}},
-		{"repos kein Liste", "repos: " + secret + "\n", []string{"field repos does not have the expected type"}},
-		{"Syntaxfehler", "repos: [\n", []string{"not valid YAML"}},
-		{"mehrere Dokumente", "repos: []\n---\nx: 1\n", []string{"multiple YAML documents"}},
+		{"missing fields", "repos:\n  - provider: gh\n", []string{"repos #1: path missing", "repos #1: dir missing", "repos #1: ssh_url missing", "repos #1: https_url missing"}},
+		{"empty field", "repos:\n  - {provider: gh, path: '', dir: a, ssh_url: s, https_url: h}\n", []string{"repos #1: path is empty"}},
+		{"duplicate dir", "repos:\n  - {provider: gh, path: a/x, dir: x, ssh_url: s, https_url: h}\n  - {provider: gh, path: b/x, dir: X, ssh_url: s, https_url: h}\n", []string{"repos #2: duplicate dir (same as repos #1)"}},
+		{"unknown field", "repos:\n  - {provider: gh, path: a/x, dir: x, ssh_url: s, https_url: h, " + secret + ": 1}\n", []string{"unknown field"}},
+		{"type error", "repos:\n  - {provider: gh, path: 12, dir: x, ssh_url: s, https_url: h}\n", []string{"field path does not have the expected type"}},
+		{"entry is not a mapping", "repos:\n  - " + secret + "\n", []string{"repos #1: entry must be a mapping"}},
+		{"repos is not a list", "repos: " + secret + "\n", []string{"field repos does not have the expected type"}},
+		{"syntax error", "repos: [\n", []string{"not valid YAML"}},
+		{"several documents", "repos: []\n---\nx: 1\n", []string{"multiple YAML documents"}},
 	}
 	for _, d := range []string{"", ".", "..", "a/b", `a\b`, "a\x00b", "a\nb", "a\x1bb"} {
 		tests = append(tests, struct {
 			name, body string
 			want       []string
-		}{"ungültiges dir " + strings.NewReplacer("\x00", "NUL", "\n", "LF", "\x1b", "ESC").Replace(d),
+		}{"invalid dir " + strings.NewReplacer("\x00", "NUL", "\n", "LF", "\x1b", "ESC").Replace(d),
 			"repos:\n  - {provider: gh, path: a/x, dir: " + yamlQuote(d) + ", ssh_url: s, https_url: h}\n",
 			[]string{"repos #1: dir is not a simple directory name", "repos #1: dir is empty"}[boolIdx(d == ""):][:1]})
 	}
@@ -208,15 +208,15 @@ func TestLoadReposInvalidEntries(t *testing.T) {
 			writeFile(t, localFile(work), tt.body)
 			got, err := LoadRepos(work)
 			if err == nil || got != nil {
-				t.Fatalf("Fehler erwartet, bekam %v, %v", got, err)
+				t.Fatalf("expected an error, got %v, %v", got, err)
 			}
 			for _, w := range tt.want {
 				if !strings.Contains(err.Error(), w) {
-					t.Errorf("Meldung fehlt %q:\n%s", w, err)
+					t.Errorf("message is missing %q:\n%s", w, err)
 				}
 			}
 			if strings.Contains(err.Error(), secret) {
-				t.Errorf("Wert in der Meldung:\n%s", err)
+				t.Errorf("value in the message:\n%s", err)
 			}
 		})
 	}
@@ -229,7 +229,7 @@ func boolIdx(b bool) int {
 	return 0
 }
 
-// yamlQuote liefert s als YAML-Text in doppelten Anführungszeichen.
+// yamlQuote returns s as YAML text in double quotes.
 func yamlQuote(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
@@ -253,22 +253,22 @@ func TestReposInRootConfigIsAnError(t *testing.T) {
 	writeFile(t, e.root, providerYAML+"repos: []\n")
 	_, err := Load(e.opts())
 	if err == nil || !strings.Contains(err.Error(), "repos is only allowed in the local config (.checkout-cli/config.yaml in the start directory)") {
-		t.Fatalf("unerwartet: %v", err)
+		t.Fatalf("unexpected: %v", err)
 	}
-	// Auch bei --config.
+	// With --config as well.
 	explicit := filepath.Join(e.work, "other.yaml")
 	writeFile(t, explicit, providerYAML+"repos: []\n")
 	o := e.opts()
 	o.ExplicitPath = explicit
 	if _, err := Load(o); err == nil || !strings.Contains(err.Error(), "repos is only allowed in the local config") {
-		t.Fatalf("--config: unerwartet: %v", err)
+		t.Fatalf("--config: unexpected: %v", err)
 	}
 }
 
 func TestReposInLocalConfigIsAllowedAndUnknownProviderIsNoError(t *testing.T) {
 	e := setup(t)
 	writeFile(t, e.root, providerYAML)
-	writeFile(t, localFile(e.work), "repos:\n  - {provider: gibt-es-nicht, path: a/x, dir: x, ssh_url: \"git@h:a/x.git\", https_url: \"https://h/a/x.git\"}\n  - {provider: gh, path: a/y, dir: y, ssh_url: \"git@h:a/y.git\", https_url: \"https://h/a/y.git\"}\n")
+	writeFile(t, localFile(e.work), "repos:\n  - {provider: does-not-exist, path: a/x, dir: x, ssh_url: \"git@h:a/x.git\", https_url: \"https://h/a/x.git\"}\n  - {provider: gh, path: a/y, dir: y, ssh_url: \"git@h:a/y.git\", https_url: \"https://h/a/y.git\"}\n")
 	cfg, err := Load(e.opts())
 	if err != nil {
 		t.Fatal(err)
@@ -278,11 +278,12 @@ func TestReposInLocalConfigIsAllowedAndUnknownProviderIsNoError(t *testing.T) {
 		t.Fatalf("LoadRepos = %v, %v", repos, err)
 	}
 	if cfg.HasProvider(repos[0].Provider) || !cfg.HasProvider(repos[1].Provider) {
-		t.Errorf("HasProvider: unbekannt=%v bekannt=%v", cfg.HasProvider(repos[0].Provider), cfg.HasProvider(repos[1].Provider))
+		t.Errorf("HasProvider: unknown=%v known=%v", cfg.HasProvider(repos[0].Provider), cfg.HasProvider(repos[1].Provider))
 	}
 }
 
-// Bei --config gehört die Repo-Liste trotzdem zur lokalen Config des Startordners.
+// With --config, the repo list still belongs to the local config of the start
+// directory.
 func TestReposWithExplicitConfigUseLocalFileOfWorkDir(t *testing.T) {
 	e := setup(t)
 	explicit := filepath.Join(e.work, "other.yaml")
@@ -299,7 +300,7 @@ func TestReposWithExplicitConfigUseLocalFileOfWorkDir(t *testing.T) {
 		t.Fatalf("LoadRepos = %v, %v", got, err)
 	}
 	if out, _ := os.ReadFile(explicit); string(out) != providerYAML {
-		t.Errorf("--config-Datei wurde verändert:\n%s", out)
+		t.Errorf("the --config file was changed:\n%s", out)
 	}
 }
 
@@ -307,66 +308,66 @@ func TestSaveReposErrorsOnBrokenFile(t *testing.T) {
 	work := t.TempDir()
 	writeFile(t, localFile(work), "providers: [\n")
 	if err := SaveRepos(work, sampleRepos); err == nil || !strings.Contains(err.Error(), "not valid YAML") {
-		t.Errorf("unerwartet: %v", err)
+		t.Errorf("unexpected: %v", err)
 	}
 	if out, _ := os.ReadFile(localFile(work)); string(out) != "providers: [\n" {
-		t.Errorf("Datei verändert:\n%s", out)
+		t.Errorf("file changed:\n%s", out)
 	}
 	writeFile(t, localFile(work), "- a\n- b\n")
 	if err := SaveRepos(work, sampleRepos); err == nil || !strings.Contains(err.Error(), "mapping") {
-		t.Errorf("unerwartet: %v", err)
+		t.Errorf("unexpected: %v", err)
 	}
 }
 
-// Gültige Basisdaten für Einträge in den folgenden Tests.
+// Valid base data for entries in the following tests.
 const okURLs = `ssh_url: "git@h:a/x.git", https_url: "https://h/a/x.git"`
 
 func TestReposURLChecks(t *testing.T) {
-	const token = "ghp_SYNTHETISCHERTOKEN"
+	const token = "ghp_SYNTHETICTOKEN"
 	bad := map[string]string{
-		"https mit Token als Benutzer": `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "https://` + token + `@h/a/x.git"}`,
-		"https mit user:pass":          `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "https://u:` + token + `@h/a/x.git"}`,
-		"https mit Query":              `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "https://h/a/x.git?t=` + token + `"}`,
-		"https mit Fragment":           `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "https://h/a/x.git#` + token + `"}`,
-		"https_url mit ssh-Schema":     `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "ssh://git@h/a/x.git"}`,
-		"http mit Zugangsdaten":        `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "http://u:` + token + `@h/a/x.git"}`,
-		"http mit Query":               `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "http://h/a/x.git?t=` + token + `"}`,
-		"ssh mit Passwort":             `{provider: gh, path: a/x, dir: x, ssh_url: "ssh://git:` + token + `@h/a/x.git", https_url: "https://h/a/x.git"}`,
-		"ssh mit Query":                `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git?t=` + token + `", https_url: "https://h/a/x.git"}`,
-		"ssh Helper-Syntax":            `{provider: gh, path: a/x, dir: x, ssh_url: "ext::sh -c ` + token + `", https_url: "https://h/a/x.git"}`,
-		"Optionsinjektion":             `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "--upload-pack=` + token + `"}`,
+		"https with token as user":  `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "https://` + token + `@h/a/x.git"}`,
+		"https with user:pass":      `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "https://u:` + token + `@h/a/x.git"}`,
+		"https with query":          `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "https://h/a/x.git?t=` + token + `"}`,
+		"https with fragment":       `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "https://h/a/x.git#` + token + `"}`,
+		"https_url with ssh scheme": `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "ssh://git@h/a/x.git"}`,
+		"http with credentials":     `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "http://u:` + token + `@h/a/x.git"}`,
+		"http with query":           `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "http://h/a/x.git?t=` + token + `"}`,
+		"ssh with password":         `{provider: gh, path: a/x, dir: x, ssh_url: "ssh://git:` + token + `@h/a/x.git", https_url: "https://h/a/x.git"}`,
+		"ssh with query":            `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git?t=` + token + `", https_url: "https://h/a/x.git"}`,
+		"ssh helper syntax":         `{provider: gh, path: a/x, dir: x, ssh_url: "ext::sh -c ` + token + `", https_url: "https://h/a/x.git"}`,
+		"option injection":          `{provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "--upload-pack=` + token + `"}`,
 	}
 	for name, entry := range bad {
-		t.Run("laden/"+name, func(t *testing.T) {
+		t.Run("load/"+name, func(t *testing.T) {
 			work := t.TempDir()
 			writeFile(t, localFile(work), "repos:\n  - "+entry+"\n")
 			got, err := LoadRepos(work)
 			if err == nil || got != nil {
-				t.Fatalf("Fehler erwartet, bekam %v, %v", got, err)
+				t.Fatalf("expected an error, got %v, %v", got, err)
 			}
 			if strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "not a usable clone URL") {
-				t.Errorf("Meldung = %v", err)
+				t.Errorf("message = %v", err)
 			}
 		})
 	}
 	for name, r := range map[string]Repo{
-		"https mit Token":  {Provider: "gh", Path: "a/x", Dir: "x", SSHURL: "git@h:a/x.git", HTTPSURL: "https://" + token + "@h/a/x.git"},
-		"https mit Query":  {Provider: "gh", Path: "a/x", Dir: "x", SSHURL: "git@h:a/x.git", HTTPSURL: "https://h/a/x.git?t=" + token},
-		"ssh mit Passwort": {Provider: "gh", Path: "a/x", Dir: "x", SSHURL: "ssh://git:" + token + "@h/a/x.git", HTTPSURL: "https://h/a/x.git"},
+		"https with token":  {Provider: "gh", Path: "a/x", Dir: "x", SSHURL: "git@h:a/x.git", HTTPSURL: "https://" + token + "@h/a/x.git"},
+		"https with query":  {Provider: "gh", Path: "a/x", Dir: "x", SSHURL: "git@h:a/x.git", HTTPSURL: "https://h/a/x.git?t=" + token},
+		"ssh with password": {Provider: "gh", Path: "a/x", Dir: "x", SSHURL: "ssh://git:" + token + "@h/a/x.git", HTTPSURL: "https://h/a/x.git"},
 	} {
-		t.Run("speichern/"+name, func(t *testing.T) {
+		t.Run("save/"+name, func(t *testing.T) {
 			work := t.TempDir()
 			writeFile(t, localFile(work), "providers: []\n")
 			err := SaveRepos(work, []Repo{r})
 			if err == nil || strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "not a usable clone URL") {
-				t.Fatalf("Meldung = %v", err)
+				t.Fatalf("message = %v", err)
 			}
 			if out, _ := os.ReadFile(localFile(work)); string(out) != "providers: []\n" {
-				t.Errorf("Datei verändert:\n%s", out)
+				t.Errorf("file changed:\n%s", out)
 			}
 		})
 	}
-	// Gültige Formen.
+	// Valid forms.
 	work := t.TempDir()
 	ok := []Repo{
 		{Provider: "gh", Path: "a/x", Dir: "x", SSHURL: "git@github.com:a/x.git", HTTPSURL: "https://github.com/a/x.git"},
@@ -382,9 +383,9 @@ func TestReposURLChecks(t *testing.T) {
 }
 
 func TestReposDirUniquenessUsesCaseFolding(t *testing.T) {
-	// Σ, σ und ς sind bei Case-Folding gleich; ebenso ä/Ä.
+	// Σ, σ and ς are equal under case folding, and so are ä/Ä.
 	pairs := [][2]string{{"Σ", "σ"}, {"σ", "ς"}, {"ΟΔΟΣ", "οδος"}, {"Ärger", "ärger"}, {"Foo", "FOO"}}
-	// Verschiedene Buchstaben (türkisches ı) sind keine Duplikate.
+	// Different letters (Turkish ı) are not duplicates.
 	distinct := [][2]string{{"I", "ı"}, {"i", "ı"}, {"foo", "foo2"}}
 	for _, p := range pairs {
 		a := Repo{Provider: "gh", Path: "a/1", Dir: p[0], SSHURL: "git@h:a/1.git", HTTPSURL: "https://h/a/1.git"}
@@ -392,11 +393,11 @@ func TestReposDirUniquenessUsesCaseFolding(t *testing.T) {
 
 		work := t.TempDir()
 		if err := SaveRepos(work, []Repo{a, b}); err == nil || !strings.Contains(err.Error(), "duplicate dir") {
-			t.Errorf("speichern %q/%q: unerwartet: %v", p[0], p[1], err)
+			t.Errorf("save %q/%q: unexpected: %v", p[0], p[1], err)
 		}
 		writeFile(t, localFile(work), "repos:\n  - {provider: gh, path: a/1, dir: "+yamlQuote(p[0])+", "+okURLs+"}\n  - {provider: gh, path: a/2, dir: "+yamlQuote(p[1])+", "+okURLs+"}\n")
 		if _, err := LoadRepos(work); err == nil || !strings.Contains(err.Error(), "repos #2: duplicate dir (same as repos #1)") {
-			t.Errorf("laden %q/%q: unerwartet: %v", p[0], p[1], err)
+			t.Errorf("load %q/%q: unexpected: %v", p[0], p[1], err)
 		}
 	}
 	for _, p := range distinct {
@@ -404,30 +405,30 @@ func TestReposDirUniquenessUsesCaseFolding(t *testing.T) {
 		b := Repo{Provider: "gh", Path: "a/2", Dir: p[1], SSHURL: "git@h:a/2.git", HTTPSURL: "https://h/a/2.git"}
 		work := t.TempDir()
 		if err := SaveRepos(work, []Repo{a, b}); err != nil {
-			t.Errorf("speichern %q/%q: %v", p[0], p[1], err)
+			t.Errorf("save %q/%q: %v", p[0], p[1], err)
 			continue
 		}
 		if got, err := LoadRepos(work); err != nil || len(got) != 2 {
-			t.Errorf("laden %q/%q: %v, %v", p[0], p[1], got, err)
+			t.Errorf("load %q/%q: %v, %v", p[0], p[1], got, err)
 		}
 	}
 }
 
-// https_url darf http sein (selbst gehosteter GitLab); der Klon verlangt https.
+// https_url may be http (self-hosted GitLab); the clone requires https.
 func TestReposAllowHTTPAlternative(t *testing.T) {
 	work := t.TempDir()
-	r := []Repo{{Provider: "gl-ssh", Path: "g/x", Dir: "x", SSHURL: "git@intern:g/x.git", HTTPSURL: "http://intern/g/x.git"}}
+	r := []Repo{{Provider: "gl-ssh", Path: "g/x", Dir: "x", SSHURL: "git@internal:g/x.git", HTTPSURL: "http://internal/g/x.git"}}
 	if err := SaveRepos(work, r); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := LoadRepos(work); err != nil || !reflect.DeepEqual(got, r) {
 		t.Fatalf("LoadRepos = %v, %v", got, err)
 	}
-	if CheckHTTPSURL("http://intern/g/x.git") == "" {
-		t.Error("CheckHTTPSURL muss http weiter ablehnen")
+	if CheckHTTPSURL("http://internal/g/x.git") == "" {
+		t.Error("CheckHTTPSURL must still reject http")
 	}
-	if CheckHTTPURL("ftp://intern/g/x.git") == "" || CheckHTTPURL("http://u:p@intern/x") == "" {
-		t.Error("CheckHTTPURL: ftp bzw. Zugangsdaten müssen abgelehnt werden")
+	if CheckHTTPURL("ftp://internal/g/x.git") == "" || CheckHTTPURL("http://u:p@internal/x") == "" {
+		t.Error("CheckHTTPURL: ftp and credentials must be rejected")
 	}
 }
 
@@ -436,38 +437,38 @@ func TestDuplicateReposKeyIsAnError(t *testing.T) {
 	body := "repos: []\nproviders: []\nrepos: []\n"
 	writeFile(t, localFile(work), body)
 	if _, err := LoadRepos(work); err == nil || !strings.Contains(err.Error(), "line 3: field repos given more than once") {
-		t.Errorf("LoadRepos: unerwartet: %v", err)
+		t.Errorf("LoadRepos: unexpected: %v", err)
 	}
 	if err := SaveRepos(work, sampleRepos); err == nil || !strings.Contains(err.Error(), "field repos given more than once") {
-		t.Errorf("SaveRepos: unerwartet: %v", err)
+		t.Errorf("SaveRepos: unexpected: %v", err)
 	}
 	if out, _ := os.ReadFile(localFile(work)); string(out) != body {
-		t.Errorf("Datei verändert:\n%s", out)
+		t.Errorf("file changed:\n%s", out)
 	}
 }
 
-// Ein Anker im ersetzten Abschnitt, auf den anderswo verwiesen wird, würde die
-// Datei kaputt machen: Das Original muss unangetastet bleiben.
+// An anchor in the replaced section that is referenced elsewhere would break
+// the file: the original must stay untouched.
 func TestSaveReposDoesNotWriteInvalidResult(t *testing.T) {
 	work := t.TempDir()
-	body := `repos: &liste
+	body := `repos: &list
   - {provider: gh, path: a/x, dir: x, ssh_url: "git@h:a/x.git", https_url: "https://h/a/x.git"}
-kopie: *liste
+copy: *list
 `
 	path := localFile(work)
 	writeFile(t, path, body)
 	if got, err := LoadRepos(work); err != nil || len(got) != 1 {
-		t.Fatalf("Ausgangsdatei sollte lesbar sein: %v, %v", got, err)
+		t.Fatalf("the initial file should be readable: %v, %v", got, err)
 	}
 	err := SaveRepos(work, sampleRepos)
 	if err == nil || !strings.Contains(err.Error(), "not written") {
-		t.Fatalf("unerwartet: %v", err)
+		t.Fatalf("unexpected: %v", err)
 	}
 	if out, _ := os.ReadFile(path); string(out) != body {
-		t.Errorf("Original verändert:\n%s", out)
+		t.Errorf("original changed:\n%s", out)
 	}
 	entries, _ := os.ReadDir(filepath.Dir(path))
 	if len(entries) != 1 {
-		t.Errorf("temporäre Datei übrig: %v", entries)
+		t.Errorf("temporary file left over: %v", entries)
 	}
 }

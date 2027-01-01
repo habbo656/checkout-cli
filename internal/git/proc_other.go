@@ -7,9 +7,9 @@ import (
 	"os/exec"
 )
 
-// runProcess startet cmd und wartet auf das Ende. Auf Plattformen ohne
-// geprüfte Prozessgruppen-Unterstützung wird nur git selbst beendet (über
-// os/exec, das nur vor dem Einsammeln signalisiert), keine Hilfsprozesse.
+// runProcess starts cmd and waits for it to end. On platforms without verified
+// support for process groups, only git itself is ended (through os/exec, which
+// only signals before reaping), not its helper processes.
 func runProcess(ctx context.Context, cmd *exec.Cmd) error {
 	if err := ctx.Err(); err != nil {
 		return err

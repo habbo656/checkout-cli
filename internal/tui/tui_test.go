@@ -20,10 +20,10 @@ var (
 	keyDown  = tea.KeyMsg{Type: tea.KeyDown}
 )
 
-// send schickt msg an das Modell und führt den zurückgegebenen Befehl aus
-// (rekursiv über Batches); Ergebnisse gehen wieder ins Modell, damit BackMsg &
-// Co. dort ankommen. Das Ergebnis ist das neue Modell und ob tea.QuitMsg
-// aufgetreten ist.
+// send sends msg to the model and runs the returned command (recursively
+// through batches); results go back into the model, so that BackMsg and the
+// like arrive there. The result is the new model and whether tea.QuitMsg
+// occurred.
 func send(t *testing.T, m tea.Model, msg tea.Msg) (tea.Model, bool) {
 	t.Helper()
 	m, cmd := m.Update(msg)
@@ -66,13 +66,13 @@ func TestMenuView(t *testing.T) {
 	v := flat(newTestModel().View())
 	for _, want := range []string{"checkout-cli", "Start directory: /tmp/start", "No. Menu item", "1 Manage repo list", "2 Check out / update", "3 Manage branches", "4 Remove repository", "5 Quit"} {
 		if !strings.Contains(v, want) {
-			t.Errorf("View enthält %q nicht:\n%s", want, v)
+			t.Errorf("view does not contain %q:\n%s", want, v)
 		}
 	}
-	// Tastenleiste in Langform, linksbündig.
+	// Key bar in its long form, left-aligned.
 	for _, want := range []string{"↑↓/jk move", "Enter open", "1–5 choose directly", "q/Esc quit"} {
 		if !strings.Contains(v, want) {
-			t.Errorf("Tastenleiste enthält %q nicht:\n%s", want, v)
+			t.Errorf("key bar does not contain %q:\n%s", want, v)
 		}
 	}
 }
@@ -84,25 +84,25 @@ func TestMenuViewFillsTerminal(t *testing.T) {
 		m, _ = send(t, m, tea.WindowSizeMsg{Width: w, Height: h})
 		checkSize(t, m.View(), max(w, minWidth), max(h, minHeight))
 	}
-	// Ohne Größenmeldung gilt 80×24.
+	// Without a reported size, 80×24 applies.
 	checkSize(t, newTestModel().View(), 80, 24)
 	checkSizes(t, newTestModel(), 80, 24)
 
-	// Der Auswahlbalken folgt dem Cursor, auch in einem kleinen Terminal.
+	// The selection bar follows the cursor, even in a small terminal.
 	var m tea.Model = newTestModel()
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 40, Height: 8})
 	for range 4 {
 		m, _ = send(t, m, keyDown)
 	}
 	if v := flat(m.View()); !strings.Contains(v, "5 Quit") {
-		t.Errorf("gewählter Eintrag muss sichtbar sein:\n%s", v)
+		t.Errorf("the selected item must be visible:\n%s", v)
 	}
 }
 
 func TestMenuViewWithoutConfig(t *testing.T) {
 	v := newModel(nil).View()
 	if strings.Contains(v, "Start directory") {
-		t.Errorf("ohne Config kein Startordner erwartet:\n%s", v)
+		t.Errorf("without a config, expected no start directory:\n%s", v)
 	}
 }
 
@@ -113,11 +113,11 @@ func TestNavigation(t *testing.T) {
 		keys []tea.KeyMsg
 		want int
 	}{
-		{"runter", []tea.KeyMsg{keyDown}, 1},
+		{"down", []tea.KeyMsg{keyDown}, 1},
 		{"j", []tea.KeyMsg{runes("j"), runes("j")}, 2},
-		{"hoch am Anfang bleibt", []tea.KeyMsg{keyUp}, 0},
+		{"up at the start stays", []tea.KeyMsg{keyUp}, 0},
 		{"k", []tea.KeyMsg{keyDown, keyDown, runes("k")}, 1},
-		{"runter am Ende bleibt", []tea.KeyMsg{keyDown, keyDown, keyDown, keyDown, keyDown, keyDown}, last},
+		{"down at the end stays", []tea.KeyMsg{keyDown, keyDown, keyDown, keyDown, keyDown, keyDown}, last},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,14 +126,14 @@ func TestNavigation(t *testing.T) {
 				var quit bool
 				m, quit = send(t, m, k)
 				if quit {
-					t.Fatal("Navigation darf nicht beenden")
+					t.Fatal("navigation must not quit")
 				}
 			}
 			if got := cursorOf(t, m); got != tt.want {
-				t.Errorf("Cursor = %d, erwartet %d", got, tt.want)
+				t.Errorf("cursor = %d, want %d", got, tt.want)
 			}
 			if inSubview(m) {
-				t.Error("Navigation darf keine Unteransicht öffnen")
+				t.Error("navigation must not open a subview")
 			}
 		})
 	}
@@ -147,37 +147,37 @@ func TestEnterOpensSubview(t *testing.T) {
 		}
 		m, quit := send(t, m, keyEnter)
 		if quit || !inSubview(m) {
-			t.Fatalf("%s: Unteransicht erwartet (quit=%v)", title, quit)
+			t.Fatalf("%s: expected a subview (quit=%v)", title, quit)
 		}
 		v := m.View()
-		wants := []string{title, "Noch nicht umgesetzt", "Esc: zurück"}
-		if i == 0 { // echte Ansicht, siehe repolist_test.go
+		wants := []string{title, "Not implemented yet", "Esc: back"}
+		if i == 0 { // real view, see repolist_test.go
 			wants = []string{title, "Checked: 0 of 0", "Esc back"}
 		}
-		if i == 1 { // echte Ansicht, siehe checkout_test.go
+		if i == 1 { // real view, see checkout_test.go
 			wants = []string{title, "The repo list is empty", "Esc back"}
 		}
-		if i == 2 { // echte Ansicht, siehe branches_test.go
+		if i == 2 { // real view, see branches_test.go
 			wants = []string{title, "No repo in the repo list is checked out", "Esc back"}
 		}
-		if i == 3 { // echte Ansicht, siehe remove_test.go
+		if i == 3 { // real view, see remove_test.go
 			wants = []string{title, "The repo list is empty", "Esc back"}
 		}
 		for _, want := range wants {
 			if !strings.Contains(v, want) {
-				t.Errorf("%s: View enthält %q nicht:\n%s", title, want, v)
+				t.Errorf("%s: view does not contain %q:\n%s", title, want, v)
 			}
 		}
 	}
 }
 
-func TestEnterOnBeendenQuits(t *testing.T) {
+func TestEnterOnQuitQuits(t *testing.T) {
 	m := newTestModel()
 	for range 4 {
 		m, _ = send(t, m, keyDown)
 	}
 	if _, quit := send(t, m, keyEnter); !quit {
-		t.Fatal("Enter auf Beenden soll beenden")
+		t.Fatal("Enter on Quit should quit")
 	}
 }
 
@@ -185,19 +185,19 @@ func TestDirectSelection(t *testing.T) {
 	for i, title := range []string{"Manage repo list", "Check out / update", "Manage branches", "Remove repository"} {
 		m, quit := send(t, newTestModel(), runes(string(rune('1'+i))))
 		if quit || !inSubview(m) {
-			t.Fatalf("Ziffer %d: Unteransicht erwartet", i+1)
+			t.Fatalf("digit %d: expected a subview", i+1)
 		}
 		if !strings.Contains(m.View(), title) {
-			t.Errorf("Ziffer %d: View soll %q zeigen:\n%s", i+1, title, m.View())
+			t.Errorf("digit %d: the view should show %q:\n%s", i+1, title, m.View())
 		}
 	}
 	if _, quit := send(t, newTestModel(), runes("5")); !quit {
-		t.Error("Ziffer 5 soll beenden")
+		t.Error("digit 5 should quit")
 	}
 	for _, d := range []string{"0", "6", "9"} {
 		m, quit := send(t, newTestModel(), runes(d))
 		if quit || inSubview(m) || cursorOf(t, m) != 0 {
-			t.Errorf("Ziffer %s ohne Eintrag soll ignoriert werden", d)
+			t.Errorf("digit %s without an item should be ignored", d)
 		}
 	}
 }
@@ -206,20 +206,20 @@ func TestBackToMenuFromEverySubview(t *testing.T) {
 	for i := range menuItems[:len(menuItems)-1] {
 		m, _ := send(t, newTestModel(), runes(string(rune('1'+i))))
 		if !inSubview(m) {
-			t.Fatalf("Eintrag %d: Unteransicht erwartet", i+1)
+			t.Fatalf("item %d: expected a subview", i+1)
 		}
 		m, quit := send(t, m, keyEsc)
 		if quit {
-			t.Errorf("Eintrag %d: Esc in Unteransicht darf nicht beenden", i+1)
+			t.Errorf("item %d: Esc in a subview must not quit", i+1)
 		}
 		if inSubview(m) {
-			t.Errorf("Eintrag %d: Esc soll ins Menü zurückführen", i+1)
+			t.Errorf("item %d: Esc should lead back to the menu", i+1)
 		}
 		if got := cursorOf(t, m); got != i {
-			t.Errorf("Eintrag %d: Auswahl nach Zurück = %d, erwartet %d", i+1, got, i)
+			t.Errorf("item %d: selection after going back = %d, want %d", i+1, got, i)
 		}
 		if !strings.Contains(flat(m.View()), "1 Manage repo list") {
-			t.Errorf("Eintrag %d: Menü erwartet:\n%s", i+1, m.View())
+			t.Errorf("item %d: expected the menu:\n%s", i+1, m.View())
 		}
 	}
 }
@@ -227,7 +227,7 @@ func TestBackToMenuFromEverySubview(t *testing.T) {
 func TestQuitFromMenu(t *testing.T) {
 	for _, k := range []tea.KeyMsg{runes("q"), keyEsc, keyCtrlC} {
 		if _, quit := send(t, newTestModel(), k); !quit {
-			t.Errorf("%q im Menü soll beenden", k.String())
+			t.Errorf("%q in the menu should quit", k.String())
 		}
 	}
 }
@@ -235,28 +235,28 @@ func TestQuitFromMenu(t *testing.T) {
 func TestSubviewKeys(t *testing.T) {
 	m, _ := send(t, newTestModel(), runes("1"))
 
-	// q beendet in Unteransichten nicht (später Filtereingaben).
+	// q does not quit in subviews (filter input later).
 	for _, k := range []tea.KeyMsg{runes("q"), runes("j"), runes("2"), keyDown, keyEnter} {
 		var quit bool
 		m, quit = send(t, m, k)
 		if quit {
-			t.Fatalf("%q in Unteransicht darf nicht beenden", k.String())
+			t.Fatalf("%q in a subview must not quit", k.String())
 		}
 		if !inSubview(m) {
-			t.Fatalf("%q in Unteransicht darf nicht zurück ins Menü führen", k.String())
+			t.Fatalf("%q in a subview must not lead back to the menu", k.String())
 		}
 	}
 	if got := cursorOf(t, m); got != 0 {
-		t.Errorf("Menüauswahl darf sich in Unteransicht nicht ändern, ist %d", got)
+		t.Errorf("the menu selection must not change in a subview, is %d", got)
 	}
 
-	// Ctrl+C beendet immer.
+	// Ctrl+C always quits.
 	if _, quit := send(t, m, keyCtrlC); !quit {
-		t.Error("Ctrl+C in Unteransicht soll beenden")
+		t.Error("Ctrl+C in a subview should quit")
 	}
 }
 
-// sizeView merkt sich die zuletzt empfangene Fenstergröße.
+// sizeView remembers the window size received last.
 type sizeView struct{ got *tea.WindowSizeMsg }
 
 func (sizeView) Init() tea.Cmd { return nil }
@@ -277,28 +277,28 @@ func TestWindowSizeReachesSubview(t *testing.T) {
 	m, _ := send(t, newTestModel(), tea.WindowSizeMsg{Width: 80, Height: 24})
 	m, _ = send(t, m, runes("1"))
 	if got.Width != 80 || got.Height != 24 {
-		t.Errorf("Größe bei Öffnen = %+v, erwartet 80x24", got)
+		t.Errorf("size when opening = %+v, want 80x24", got)
 	}
 	send(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
 	if got.Width != 100 {
-		t.Errorf("Größenänderung kam nicht an: %+v", got)
+		t.Errorf("the size change did not arrive: %+v", got)
 	}
 }
 
 func TestWorkDirIsEscapedInView(t *testing.T) {
-	dir := "/tmp/\x1b[31mrot\n\x1b]0;titel\a\r\t\u0085\x7f\xff\u202e"
+	dir := "/tmp/\x1b[31mred\n\x1b]0;title\a\r\t\u0085\x7f\xff\u202e"
 	v := newModel(&config.Config{WorkDir: dir}).View()
 	for _, r := range v {
 		if r == '\x1b' || r == '\a' || r == '\r' || r == '\t' || r == '\u0085' || r == '\x7f' || r == '\u202e' || r == utf8.RuneError {
-			t.Fatalf("View enthält unmaskiertes Zeichen %q:\n%q", r, v)
+			t.Fatalf("view contains unescaped character %q:\n%q", r, v)
 		}
 	}
-	// Die einzigen Zeilenumbrüche stammen vom Layout, nicht vom Pfad.
+	// The only line breaks come from the layout, not from the path.
 	if got, want := strings.Count(v, "\n"), strings.Count(newModel(&config.Config{WorkDir: "/tmp/x"}).View(), "\n"); got != want {
-		t.Errorf("Zeilenumbrüche = %d, erwartet %d:\n%q", got, want, v)
+		t.Errorf("line breaks = %d, want %d:\n%q", got, want, v)
 	}
-	if !strings.Contains(v, `\x1b[31mrot\n\x1b]0;titel\a\r\t\u0085\x7f\xff\u202e`) {
-		t.Errorf("maskierter Pfad fehlt:\n%q", v)
+	if !strings.Contains(v, `\x1b[31mred\n\x1b]0;title\a\r\t\u0085\x7f\xff\u202e`) {
+		t.Errorf("escaped path is missing:\n%q", v)
 	}
 }
 
@@ -315,12 +315,12 @@ func TestSafeText(t *testing.T) {
 	}
 	for _, tt := range tests {
 		if got := safeText(tt.in); got != tt.want {
-			t.Errorf("safeText(%q) = %q, erwartet %q", tt.in, got, tt.want)
+			t.Errorf("safeText(%q) = %q, want %q", tt.in, got, tt.want)
 		}
 	}
 }
 
-// recView meldet empfangene Nachrichten und löst auf "a" ein Ergebnis aus.
+// recView reports received messages and triggers a result on "a".
 type recView struct {
 	id  viewID
 	got *[]tea.Msg
@@ -355,34 +355,34 @@ func TestStaleViewMsgIsDropped(t *testing.T) {
 	m, _ = send(t, m, BackMsg{ID: (*ids)[0]})
 	m, _ = send(t, m, runes("1"))
 	if len(*ids) != 2 || (*ids)[0] == (*ids)[1] {
-		t.Fatalf("IDs müssen je Öffnen eindeutig sein: %v", *ids)
+		t.Fatalf("IDs must be unique per opening: %v", *ids)
 	}
 	*got = nil
 
-	// Verspätetes Ergebnis der alten Instanz.
-	m, _ = send(t, m, viewMsg{id: (*ids)[0], msg: resultMsg("alt")})
+	// Late result of the old instance.
+	m, _ = send(t, m, viewMsg{id: (*ids)[0], msg: resultMsg("old")})
 	if len(*got) != 0 {
-		t.Fatalf("Nachricht der alten Instanz erreichte die neue: %v", *got)
+		t.Fatalf("a message of the old instance reached the new one: %v", *got)
 	}
-	// Ergebnis der aktiven Instanz kommt ausgepackt an.
-	m, _ = send(t, m, viewMsg{id: (*ids)[1], msg: resultMsg("neu")})
-	if len(*got) != 1 || (*got)[0] != resultMsg("neu") {
-		t.Fatalf("erwartet ausgepacktes Ergebnis der aktiven Instanz, bekam %v", *got)
+	// The result of the active instance arrives unwrapped.
+	m, _ = send(t, m, viewMsg{id: (*ids)[1], msg: resultMsg("new")})
+	if len(*got) != 1 || (*got)[0] != resultMsg("new") {
+		t.Fatalf("want the unwrapped result of the active instance, got %v", *got)
 	}
-	// Ungekapselte Nachrichten (außer globalen) erreichen die Ansicht nicht.
+	// Messages that are not wrapped (except global ones) do not reach the view.
 	*got = nil
-	m, _ = send(t, m, resultMsg("lose"))
+	m, _ = send(t, m, resultMsg("loose"))
 	if len(*got) != 0 {
-		t.Fatalf("ungekapselte Nachricht erreichte die Ansicht: %v", *got)
+		t.Fatalf("a message that is not wrapped reached the view: %v", *got)
 	}
-	// Globale Nachrichten gehen durch.
+	// Global messages pass through.
 	m, _ = send(t, m, runes("x"))
 	m, _ = send(t, m, tea.WindowSizeMsg{Width: 1, Height: 1})
 	if len(*got) != 2 {
-		t.Fatalf("globale Nachrichten sollten ankommen: %v", *got)
+		t.Fatalf("global messages should arrive: %v", *got)
 	}
 	if !inSubview(m) {
-		t.Fatal("Ansicht sollte noch aktiv sein")
+		t.Fatal("the view should still be active")
 	}
 }
 
@@ -392,7 +392,7 @@ func TestStaleBackMsgDoesNotCloseNewView(t *testing.T) {
 	m, _ := send(t, newTestModel(), runes("1"))
 	m, _ = send(t, m, BackMsg{ID: (*ids)[0]})
 	if inSubview(m) {
-		t.Fatal("BackMsg der aktiven Instanz soll schließen")
+		t.Fatal("BackMsg of the active instance should close it")
 	}
 	m, _ = send(t, m, runes("1"))
 
@@ -403,43 +403,43 @@ func TestStaleBackMsgDoesNotCloseNewView(t *testing.T) {
 	} {
 		m, _ = send(t, m, msg)
 		if !inSubview(m) {
-			t.Fatalf("%#v schloss die neue Instanz", msg)
+			t.Fatalf("%#v closed the new instance", msg)
 		}
 	}
-	// Auch im Menü hat ein altes BackMsg keine Wirkung.
+	// An old BackMsg has no effect in the menu either.
 	m, _ = send(t, m, BackMsg{ID: (*ids)[1]})
 	m, _ = send(t, m, BackMsg{ID: (*ids)[1]})
 	if inSubview(m) {
-		t.Fatal("BackMsg der aktiven Instanz soll schließen")
+		t.Fatal("BackMsg of the active instance should close it")
 	}
 }
 
 func TestWrapCmd(t *testing.T) {
 	if wrapCmd(1, nil) != nil {
-		t.Error("nil-Befehl muss nil bleiben")
+		t.Error("a nil command must stay nil")
 	}
 	msg := func() tea.Msg { return resultMsg("x") }
 	if got := wrapCmd(7, msg)(); got != (viewMsg{id: 7, msg: resultMsg("x")}) {
-		t.Errorf("Ergebnis nicht gekapselt: %#v", got)
+		t.Errorf("result not wrapped: %#v", got)
 	}
 	if _, ok := wrapCmd(7, tea.Quit)().(tea.QuitMsg); !ok {
-		t.Error("QuitMsg soll ungekapselt bleiben")
+		t.Error("QuitMsg should stay unwrapped")
 	}
 	if got := wrapCmd(7, backCmd(7))(); got != (BackMsg{ID: 7}) {
-		t.Errorf("BackMsg soll ungekapselt bleiben: %#v", got)
+		t.Errorf("BackMsg should stay unwrapped: %#v", got)
 	}
 	batch, ok := wrapCmd(7, tea.Batch(msg, msg))().(tea.BatchMsg)
 	if !ok || len(batch) != 2 {
-		t.Fatalf("Batch soll Batch bleiben: %#v", batch)
+		t.Fatalf("a batch should stay a batch: %#v", batch)
 	}
 	for _, c := range batch {
 		if got := c(); got != (viewMsg{id: 7, msg: resultMsg("x")}) {
-			t.Errorf("Teilbefehl nicht gekapselt: %#v", got)
+			t.Errorf("part of the batch not wrapped: %#v", got)
 		}
 	}
 }
 
-// closeView zählt Close-Aufrufe.
+// closeView counts calls to Close.
 type closeView struct{ closed *int }
 
 func (closeView) Init() tea.Cmd                         { return nil }
@@ -455,21 +455,22 @@ func TestCloseIsCalledOnBackAndCtrlC(t *testing.T) {
 	menuItems = []menuItem{{"x", func(_ *config.Config, id viewID) tea.Model { ids = append(ids, id); return closeView{&closed} }}}
 
 	m, _ := send(t, newTestModel(), runes("1"))
-	// Ein BackMsg mit falscher ID schließt nicht und ruft Close nicht auf.
+	// A BackMsg with a wrong ID does not close the view and does not call
+	// Close.
 	m, _ = send(t, m, BackMsg{ID: ids[0] + 100})
 	if closed != 0 || !inSubview(m) {
-		t.Fatalf("falsche ID: closed = %d", closed)
+		t.Fatalf("wrong ID: closed = %d", closed)
 	}
 	m, _ = send(t, m, BackMsg{ID: ids[0]})
 	if closed != 1 || inSubview(m) {
-		t.Fatalf("Zurück: closed = %d", closed)
+		t.Fatalf("back: closed = %d", closed)
 	}
-	// Ctrl+C im Menü ruft nichts auf, in der Ansicht schon.
+	// Ctrl+C in the menu calls nothing, in the view it does.
 	if _, quit := send(t, m, keyCtrlC); !quit || closed != 1 {
-		t.Fatalf("Ctrl+C im Menü: closed = %d", closed)
+		t.Fatalf("Ctrl+C in the menu: closed = %d", closed)
 	}
 	m, _ = send(t, m, runes("1"))
 	if _, quit := send(t, m, keyCtrlC); !quit || closed != 2 {
-		t.Fatalf("Ctrl+C in der Ansicht: closed = %d", closed)
+		t.Fatalf("Ctrl+C in the view: closed = %d", closed)
 	}
 }

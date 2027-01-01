@@ -9,37 +9,37 @@ import (
 	"time"
 )
 
-// ErrNoToken meldet, dass die Token-Umgebungsvariable nicht gesetzt oder leer
-// ist. Der Name der Variable steht nie in der Meldung.
+// ErrNoToken reports that the token environment variable is not set or empty.
+// The name of the variable is never part of the message.
 var ErrNoToken = errors.New("token not set (check the environment variable)")
 
-// Kind ist die Kategorie eines Provider-Fehlers.
+// Kind is the category of a provider error.
 type Kind int
 
 const (
-	KindOther     Kind = iota // unerwartete Antwort
-	KindAuth                  // 401: Token ungültig oder abgelaufen
-	KindForbidden             // 403: fehlende Rechte
-	KindNotFound              // 404: Org/Gruppe oder Adresse nicht gefunden
-	KindRateLimit             // 429 bzw. 403 mit Rate-Limit-Hinweis
+	KindOther     Kind = iota // unexpected response
+	KindAuth                  // 401: token invalid or expired
+	KindForbidden             // 403: missing permissions
+	KindNotFound              // 404: org/group or address not found
+	KindRateLimit             // 429, or 403 with a rate limit hint
 	KindServer                // 5xx
-	KindNetwork               // Server nicht erreichbar
+	KindNetwork               // server not reachable
 )
 
-// Error ist der gemeinsame Fehlertyp der Provider. Error() enthält nur Provider,
-// Kategorie und HTTP-Status: weder URL noch Response-Body noch Token noch den
-// Text des zugrunde liegenden Fehlers. Der Provider ist die Anzeige-Bezeichnung
-// (Info.Label).
+// Error is the providers' common error type. Error() contains only the
+// provider, category and HTTP status, and for a rate limit the wait time:
+// neither the URL nor the response body nor the token nor the text of the
+// underlying error. The provider is the display label (Info.Label).
 type Error struct {
 	Provider string
 	Kind     Kind
-	// Status ist der HTTP-Status, 0 bei Netzwerkfehlern.
+	// Status is the HTTP status, 0 for network errors.
 	Status int
-	// RetryAfter ist die vom Server genannte Wartezeit (nur bei KindRateLimit,
-	// 0 wenn unbekannt).
+	// RetryAfter is the wait time given by the server (only for KindRateLimit,
+	// 0 if unknown).
 	RetryAfter time.Duration
-	// Cause ist die Ursache bei Netzwerkfehlern. Sie ist per errors.Is/As
-	// erreichbar, ihr Text steht aber nie in Error().
+	// Cause is the cause of network errors. It can be reached through
+	// errors.Is/As, but its text is never part of Error().
 	Cause error
 }
 
@@ -69,9 +69,9 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error { return e.Cause }
 
-// NewHTTPError bildet den Fehler zu einer nicht erfolgreichen Antwort aus
-// Status und Headern. Der Response-Body wird nicht gelesen und nie ausgegeben.
-// Rate-Limit: 429, oder 403 mit `X-RateLimit-Remaining: 0` bzw. `Retry-After`.
+// NewHTTPError builds the error for an unsuccessful response from status and
+// headers. The response body is not read and never printed. Rate limit: 429, or
+// 403 with `X-RateLimit-Remaining: 0` or `Retry-After`.
 func NewHTTPError(label string, status int, header http.Header) *Error {
 	e := &Error{Provider: label, Status: status}
 	switch {
@@ -93,11 +93,11 @@ func NewHTTPError(label string, status int, header http.Header) *Error {
 	return e
 }
 
-// NewNetworkError bildet den Fehler zu einem Transportfehler (z. B. von
-// http.Client.Do). Kontextfehler (Abbruch, Zeitüberschreitung) bleiben per
-// errors.Is(err, context.Canceled) bzw. context.DeadlineExceeded erkennbar;
-// alle anderen werden zu KindNetwork. Der Originaltext (er kann die URL
-// enthalten) steht nie in der Meldung.
+// NewNetworkError builds the error for a transport error (e.g. from
+// http.Client.Do). Context errors (abort, timeout) can still be recognised with
+// errors.Is(err, context.Canceled) or context.DeadlineExceeded; all others
+// become KindNetwork. The original text (it can contain the URL) is never part
+// of the message.
 func NewNetworkError(label string, err error) error {
 	switch {
 	case errors.Is(err, context.Canceled):

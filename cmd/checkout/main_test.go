@@ -9,13 +9,13 @@ import (
 )
 
 func TestResolveOptionsExplicitSkipsLookups(t *testing.T) {
-	fail := func() (string, error) { return "", errors.New("darf nicht aufgerufen werden") }
-	opts, err := resolveOptions("/pfad/config.yaml", fail, fail)
+	fail := func() (string, error) { return "", errors.New("must not be called") }
+	opts, err := resolveOptions("/path/config.yaml", fail, fail)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.ExplicitPath != "/pfad/config.yaml" || opts.WorkDir != "" || opts.RootPath != "" {
-		t.Fatalf("unerwartete Optionen: %+v", opts)
+	if opts.ExplicitPath != "/path/config.yaml" || opts.WorkDir != "" || opts.RootPath != "" {
+		t.Fatalf("unexpected options: %+v", opts)
 	}
 }
 
@@ -27,25 +27,25 @@ func TestResolveOptionsDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	if opts.ExplicitPath != "" || opts.WorkDir != "/work" || opts.RootPath != "/root/config.yaml" {
-		t.Fatalf("unerwartete Optionen: %+v", opts)
+		t.Fatalf("unexpected options: %+v", opts)
 	}
 }
 
 func TestResolveOptionsLookupErrors(t *testing.T) {
 	ok := func() (string, error) { return "x", nil }
-	bad := func() (string, error) { return "", errors.New("kaputt") }
+	bad := func() (string, error) { return "", errors.New("broken") }
 	if _, err := resolveOptions("", bad, ok); err == nil {
-		t.Error("Fehler von getwd erwartet")
+		t.Error("expected an error from getwd")
 	}
 	if _, err := resolveOptions("", ok, bad); err == nil {
-		t.Error("Fehler von rootPath erwartet")
+		t.Error("expected an error from rootPath")
 	}
 }
 
 func TestCheckConfigFlag(t *testing.T) {
 	work := t.TempDir()
 	local := filepath.Join(work, ".checkout-cli", "config.yaml")
-	other := filepath.Join(work, "andere.yaml")
+	other := filepath.Join(work, "other.yaml")
 	for _, p := range []string{local, other} {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -61,32 +61,33 @@ func TestCheckConfigFlag(t *testing.T) {
 	t.Chdir(work)
 
 	for name, path := range map[string]string{
-		"absolut":   local,
-		"relativ":   ".checkout-cli/config.yaml",
-		"mit Umweg": filepath.Join(work, "x", "..", ".checkout-cli", "config.yaml"),
-		"Symlink":   link,
+		"absolute":      local,
+		"relative":      ".checkout-cli/config.yaml",
+		"with a detour": filepath.Join(work, "x", "..", ".checkout-cli", "config.yaml"),
+		"symlink":       link,
 	} {
-		if name == "mit Umweg" {
+		if name == "with a detour" {
 			if err := os.MkdirAll(filepath.Join(work, "x"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}
 		err := checkConfigFlag(path, work)
 		if err == nil || !strings.Contains(err.Error(), "--config must not point to .checkout-cli/config.yaml; start without --config") {
-			t.Errorf("%s: unerwartet: %v", name, err)
+			t.Errorf("%s: unexpected: %v", name, err)
 		}
 	}
 	for name, path := range map[string]string{
-		"ohne Flag":      "",
-		"andere Datei":   other,
-		"fehlende Datei": filepath.Join(work, "fehlt.yaml"),
+		"no flag":      "",
+		"other file":   other,
+		"missing file": filepath.Join(work, "missing.yaml"),
 	} {
 		if err := checkConfigFlag(path, work); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// Ohne lokale Config im Startordner gibt es nichts zu vergleichen.
+	// Without a local config in the start directory there is nothing to
+	// compare.
 	if err := checkConfigFlag(other, t.TempDir()); err != nil {
-		t.Errorf("ohne lokale Config: %v", err)
+		t.Errorf("without a local config: %v", err)
 	}
 }

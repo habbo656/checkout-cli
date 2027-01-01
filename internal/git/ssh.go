@@ -7,22 +7,22 @@ import (
 	"strings"
 )
 
-// ErrSSHSetup meldet, dass der ssh-Aufruf nicht mit BatchMode abgesichert
-// werden kann. Der Befehl wird dann nicht gestartet (fail-closed).
+// ErrSSHSetup reports that the ssh call cannot be secured with BatchMode. The
+// command is then not started (fail closed).
 var ErrSSHSetup = errors.New("the ssh call cannot be secured with BatchMode")
 
 const batchModeOpt = "-o BatchMode=yes"
 
-// sshCommand ermittelt den ssh-Aufruf für GIT_SSH_COMMAND, in dem
-// `-o BatchMode=yes` direkt hinter dem ssh-Programm steht. Bei OpenSSH gewinnt
-// der erste Wert einer Option, deshalb muss unsere Option vor allen
-// Nutzeroptionen stehen (auch vor einem `-o BatchMode=no`).
+// sshCommand determines the ssh call for GIT_SSH_COMMAND, in which `-o
+// BatchMode=yes` comes directly after the ssh program. In OpenSSH the first
+// value of an option wins, so our option must come before all user options
+// (including a `-o BatchMode=no`).
 //
-// Basis ist, in dieser Reihenfolge, GIT_SSH_COMMAND aus der Umgebung,
-// `core.sshCommand` aus der git-Config, sonst `ssh`. Ist nichts davon gesetzt,
-// aber GIT_SSH, oder lässt sich die Basis nicht eindeutig auswerten, oder
-// scheitert das Lesen von core.sshCommand, ist das ein Fehler (ErrSSHSetup).
-// Ein Abbruch des Kontexts während des Lesens wird als Kontextfehler gemeldet.
+// The base is, in this order, GIT_SSH_COMMAND from the environment,
+// `core.sshCommand` from the git config, otherwise `ssh`. If none of these is
+// set but GIT_SSH is, or if the base cannot be parsed unambiguously, or if
+// reading core.sshCommand fails, that is an error (ErrSSHSetup). If the context
+// is cancelled while reading, that is reported as a context error.
 func sshCommand(ctx context.Context, git, dir string, env []string) (string, error) {
 	base := lookupEnv(env, "GIT_SSH_COMMAND")
 	if base == "" {
@@ -32,9 +32,9 @@ func sshCommand(ctx context.Context, git, dir string, env []string) (string, err
 		case err == nil:
 			base = strings.TrimSpace(res.Stdout)
 		case errors.As(err, &ee) && ee.ExitCode == 1:
-			// core.sshCommand ist nicht gesetzt.
+			// core.sshCommand is not set.
 		case ctx.Err() != nil:
-			// Abbruch (Context) ist kein SSH-Fehler.
+			// An abort (context) is not an SSH error.
 			return "", ctx.Err()
 		default:
 			return "", fmt.Errorf("%w: core.sshCommand could not be read", ErrSSHSetup)
@@ -53,19 +53,19 @@ func sshCommand(ctx context.Context, git, dir string, env []string) (string, err
 	return cmdline, nil
 }
 
-// wrapperWords sind Wörter, nach denen eine Option nicht an ssh, sondern an
-// das Wort selbst gehen würde.
+// wrapperWords are words after which an option would go to the word itself
+// instead of ssh.
 var wrapperWords = map[string]bool{
 	"exec": true, "env": true, "command": true, "builtin": true, "time": true,
 	"nohup": true, "nice": true, "sudo": true, "if": true, "while": true,
 	"until": true, "for": true, "case": true, "function": true, "!": true,
 }
 
-// withBatchMode fügt `-o BatchMode=yes` direkt hinter dem ersten Shell-Wort von
-// cmdline ein. git führt cmdline per `sh -c` aus; das erste Wort ist das
-// Programm. Ist das nicht eindeutig (Anführungszeichen ohne Ende,
-// Expansionen im ersten Wort, Variablenzuweisung, Operatoren, Wrapper wie `env` oder `exec`),
-// ist das ein Fehler.
+// withBatchMode inserts `-o BatchMode=yes` directly after the first shell word
+// of cmdline. git runs cmdline through `sh -c`; the first word is the program.
+// If that is ambiguous (quotes without an end, expansions in the first word, a
+// variable assignment, operators, wrappers such as `env` or `exec`), that is an
+// error.
 func withBatchMode(cmdline string) (string, error) {
 	i := 0
 	for i < len(cmdline) && (cmdline[i] == ' ' || cmdline[i] == '\t') {
@@ -122,9 +122,9 @@ loop:
 	return cmdline[:i] + " " + batchModeOpt + cmdline[i:], nil
 }
 
-// checkNoOperators lehnt Shell-Operatoren (`; & | < > ( )`, Zeilenumbruch)
-// außerhalb von Anführungszeichen ab, weil sich der Aufruf dann auf mehrere
-// Befehle verteilen könnte.
+// checkNoOperators rejects shell operators (`; & | < > ( )`, line break)
+// outside of quotes, because the call could then be split into several
+// commands.
 func checkNoOperators(s string) error {
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; c {

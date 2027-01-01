@@ -10,23 +10,22 @@ import (
 	"github.com/muesli/termenv"
 )
 
-// checkSize prüft, dass die Ansicht genau w × h Zellen belegt.
+// checkSize checks that the view takes up exactly w × h cells.
 func checkSize(t *testing.T, view string, w, h int) {
 	t.Helper()
 	lines := strings.Split(view, "\n")
 	if len(lines) != h {
-		t.Errorf("%d Zeilen, erwartet %d:\n%s", len(lines), h, view)
+		t.Errorf("%d lines, want %d:\n%s", len(lines), h, view)
 	}
 	for i, l := range lines {
 		if got := lipgloss.Width(l); got != w {
-			t.Errorf("Zeile %d ist %d Zellen breit, erwartet %d: %q", i+1, got, w, l)
+			t.Errorf("line %d is %d cells wide, want %d: %q", i+1, got, w, l)
 		}
 	}
 }
 
-// checkSizes prüft die Ansicht wie checkSize bei w × h und dazu bei allen
-// Breiten von 0 bis 30 in niedrigen und normalen Terminals. Danach gilt wieder
-// w × h.
+// checkSizes checks the view like checkSize at w × h and also at all widths
+// from 0 to 30 in low and normal terminals. Afterwards w × h applies again.
 func checkSizes(t *testing.T, m tea.Model, w, h int) {
 	t.Helper()
 	for sw := 0; sw <= 30; sw++ {
@@ -42,17 +41,17 @@ func TestLayoutRenderFillsTerminal(t *testing.T) {
 	keys := []keyHint{{"Enter", "open"}, {"Esc", "back"}}
 	for _, size := range [][2]int{{80, 24}, {120, 40}, {200, 60}} {
 		w, h := size[0], size[1]
-		view := newLayout(w, h).render("Titel", []string{"eins", "zwei"}, keys)
+		view := newLayout(w, h).render("Title", []string{"one", "two"}, keys)
 		checkSize(t, view, w, h)
 		lines := strings.Split(view, "\n")
-		if !strings.HasPrefix(lines[0], "╔") || !strings.Contains(lines[0], " Titel ") {
-			t.Errorf("Rahmen mit Titel erwartet: %q", lines[0])
+		if !strings.HasPrefix(lines[0], "╔") || !strings.Contains(lines[0], " Title ") {
+			t.Errorf("expected a frame with a title: %q", lines[0])
 		}
 		if !strings.HasPrefix(lines[h-2], "╚") {
-			t.Errorf("unterer Rand erwartet: %q", lines[h-2])
+			t.Errorf("expected the bottom border: %q", lines[h-2])
 		}
 		if !strings.Contains(lines[h-1], "Enter open") || !strings.Contains(lines[h-1], "Esc back") {
-			t.Errorf("Tastenleiste erwartet: %q", lines[h-1])
+			t.Errorf("expected the key bar: %q", lines[h-1])
 		}
 	}
 }
@@ -61,7 +60,7 @@ func TestLayoutRenderCutsLongLinesAndBody(t *testing.T) {
 	l := newLayout(40, 10)
 	body := []string{strings.Repeat("x", 100)}
 	for i := 0; i < 20; i++ {
-		body = append(body, fmt.Sprint("Zeile ", i))
+		body = append(body, fmt.Sprint("line ", i))
 	}
 	checkSize(t, l.render("T", body, []keyHint{{"Esc", strings.Repeat("y", 100)}}), 40, 10)
 }
@@ -74,14 +73,14 @@ func sampleTable() tableSpec {
 	return tableSpec{
 		cols: []string{"Select", "Branch", "Note"},
 		rows: []tableRow{
-			{cells: []string{"[ ]", "kurz", ""}},
-			{cells: []string{"[-]", "ein-langer-branch-name", "protected"}, dim: true},
+			{cells: []string{"[ ]", "short", ""}},
+			{cells: []string{"[-]", "a-long-branch-name", "protected"}, dim: true},
 		},
 		cursor: 1,
 	}
 }
 
-// runeCols liefert die Spalten (in Zellen), in denen r in s steht.
+// runeCols returns the columns (in cells) in which r occurs in s.
 func runeCols(s string, r rune) []int {
 	var cols []int
 	w := 0
@@ -99,22 +98,22 @@ func TestLayoutTableJoinsFrame(t *testing.T) {
 		w, h := size[0], size[1]
 		l := newLayout(w, h)
 		footer := []string{l.text(mcBase, "Status"), l.text(mcDim, "Note")}
-		view := l.renderTable("Titel", sampleTable(), footer, []keyHint{{"Esc", "back"}})
+		view := l.renderTable("Title", sampleTable(), footer, []keyHint{{"Esc", "back"}})
 		checkSize(t, view, w, h)
 		lines := strings.Split(view, "\n")
 
-		// Die Trenner stehen in jeder Tabellenzeile an derselben Stelle wie die
-		// Anschlüsse im Rahmen und in den Trennlinien.
+		// The separators are at the same position in every table row as the
+		// joints in the frame and in the separator lines.
 		seps := runeCols(lines[1], '│')
 		if len(seps) != 2 {
-			t.Fatalf("zwei Trenner in der Kopfzeile erwartet: %q", lines[1])
+			t.Fatalf("expected two separators in the header row: %q", lines[1])
 		}
 		for i, c := range []struct {
 			line int
 			r    rune
 		}{{0, '╤'}, {2, '┼'}} {
 			if got := runeCols(lines[c.line], c.r); fmt.Sprint(got) != fmt.Sprint(seps) {
-				t.Errorf("Zeile %d (%c): Anschlüsse bei %v, erwartet %v (%d)", c.line, c.r, got, seps, i)
+				t.Errorf("line %d (%c): joints at %v, want %v (%d)", c.line, c.r, got, seps, i)
 			}
 		}
 		rows := l.tableRows(len(footer))
@@ -123,19 +122,19 @@ func TestLayoutTableJoinsFrame(t *testing.T) {
 				continue
 			}
 			if got := runeCols(lines[i], '│'); fmt.Sprint(got) != fmt.Sprint(seps) {
-				t.Errorf("Zeile %d: Trenner bei %v, erwartet %v", i, got, seps)
+				t.Errorf("line %d: separators at %v, want %v", i, got, seps)
 			}
 		}
 		if !strings.HasPrefix(lines[2], "╟") || !strings.HasSuffix(lines[2], "╢") {
-			t.Errorf("Trennlinie unter der Kopfzeile mit ╟ … ╢ erwartet: %q", lines[2])
+			t.Errorf("expected a separator line with ╟ … ╢ below the header row: %q", lines[2])
 		}
-		// Trenner zwischen Tabelle und Statusbereich.
+		// Separator between the table and the status area.
 		sep := lines[3+rows]
 		if !strings.HasPrefix(sep, "╟") || !strings.HasSuffix(sep, "╢") || fmt.Sprint(runeCols(sep, '┴')) != fmt.Sprint(seps) {
-			t.Errorf("Trenner mit ╟ ┴ ╢ erwartet: %q", sep)
+			t.Errorf("expected a separator with ╟ ┴ ╢: %q", sep)
 		}
 		if !strings.Contains(lines[4+rows], "Status") || !strings.Contains(lines[5+rows], "Note") || !strings.HasPrefix(lines[6+rows], "╚") {
-			t.Errorf("Statusbereich und unterer Rand erwartet:\n%s", view)
+			t.Errorf("expected the status area and the bottom border:\n%s", view)
 		}
 	}
 }
@@ -147,10 +146,10 @@ func TestLayoutTableWithoutFooterJoinsBottom(t *testing.T) {
 	lines := strings.Split(view, "\n")
 	seps := runeCols(lines[1], '│')
 	if got := runeCols(lines[22], '╧'); fmt.Sprint(got) != fmt.Sprint(seps) {
-		t.Errorf("╧ bei %v, erwartet %v: %q", got, seps, lines[22])
+		t.Errorf("╧ at %v, want %v: %q", got, seps, lines[22])
 	}
 	if l.tableRows(0) != 19 || l.tableRows(4) != 14 {
-		t.Errorf("tableRows = %d/%d, erwartet 19/14", l.tableRows(0), l.tableRows(4))
+		t.Errorf("tableRows = %d/%d, want 19/14", l.tableRows(0), l.tableRows(4))
 	}
 }
 
@@ -164,9 +163,10 @@ func TestLayoutTableSelectionKeepsSeparators(t *testing.T) {
 	for _, cursor := range []int{0, 1} {
 		spec.cursor = cursor
 		line := strings.Split(l.renderTable("T", spec, nil, nil), "\n")[3+cursor]
-		// Der Trenner ist im Balken (schwarz auf cyan) gestylt, nicht in der Rahmenfarbe.
+		// The separator is styled as part of the bar (black on cyan), not in
+		// the frame colour.
 		if got := strings.Count(line, "\x1b[30;46m│"); got != 2 {
-			t.Errorf("Cursor %d: zwei Trenner im Balken erwartet, %d: %q", cursor, got, line)
+			t.Errorf("cursor %d: expected two separators in the bar, got %d: %q", cursor, got, line)
 		}
 	}
 }
@@ -186,10 +186,10 @@ func TestLayoutTableScrolls(t *testing.T) {
 	n := l.tableRows(0)
 	view := l.renderTable("T", tableSpec{cols: []string{"X"}, rows: rows, cursor: 5, offset: 5}, nil, nil)
 	if !strings.Contains(view, "r5") || !strings.Contains(view, fmt.Sprint("r", 5+n-1)) {
-		t.Errorf("r5 bis r%d erwartet:\n%s", 5+n-1, view)
+		t.Errorf("expected r5 to r%d:\n%s", 5+n-1, view)
 	}
 	if strings.Contains(view, "r4 ") || strings.Contains(view, fmt.Sprint("r", 5+n, " ")) {
-		t.Errorf("nur der Ausschnitt erwartet:\n%s", view)
+		t.Errorf("expected only the visible part:\n%s", view)
 	}
 }
 
@@ -199,8 +199,8 @@ func TestLayoutTableSmallTerminalKeepsSize(t *testing.T) {
 	checkSize(t, l.renderTable("T", sampleTable(), footer, []keyHint{{"Esc", "back"}}), minWidth, minHeight)
 }
 
-// Auch in sehr schmalen Terminals behält die Tabelle ihre Größe und alle
-// Spalten; die Trenner münden weiter in den Rahmen.
+// Even in very narrow terminals the table keeps its size and all columns; the
+// separators still join the frame.
 func TestLayoutTableFitsNarrowTerminals(t *testing.T) {
 	cols := []string{"Select", "Repo", "Provider", "Note"}
 	rows := []tableRow{
@@ -220,11 +220,11 @@ func TestLayoutTableFitsNarrowTerminals(t *testing.T) {
 				lines := strings.Split(view, "\n")
 				seps := runeCols(lines[2], '┼')
 				if len(seps) != n-1 {
-					t.Errorf("%d Spalten, Breite %d: %d Trenner erwartet: %q", n, w, n-1, lines[2])
+					t.Errorf("%d columns, width %d: expected %d separators: %q", n, w, n-1, lines[2])
 				}
 				for _, i := range []int{1, 3, 4, 5} {
 					if got := runeCols(lines[i], '│'); fmt.Sprint(got) != fmt.Sprint(seps) {
-						t.Errorf("%d Spalten, Breite %d, Zeile %d: Trenner bei %v, erwartet %v", n, w, i, got, seps)
+						t.Errorf("%d columns, width %d, line %d: separators at %v, want %v", n, w, i, got, seps)
 					}
 				}
 			}
@@ -237,31 +237,31 @@ func TestLayoutKeyBarIsLeftAligned(t *testing.T) {
 	keys := []keyHint{{"1", "Delete"}, {"2", "Cancel"}, {"Esc", "Cancel"}}
 	bar := l.keyBar(keys)
 	if got := lipgloss.Width(bar); got != 80 {
-		t.Errorf("Breite %d, erwartet 80", got)
+		t.Errorf("width %d, want 80", got)
 	}
 	if want := " 1 Delete  2 Cancel  Esc Cancel "; !strings.HasPrefix(bar, want) {
-		t.Errorf("Felder kompakt von links erwartet: %q", bar)
+		t.Errorf("expected the fields packed together from the left: %q", bar)
 	}
 	if got := lipgloss.Width(l.keyBar(nil)); got != 80 {
-		t.Errorf("leere Leiste: Breite %d, erwartet 80", got)
+		t.Errorf("empty bar: width %d, want 80", got)
 	}
-	// Zu lange Leisten werden abgeschnitten.
+	// Bars that are too long are cut off.
 	if got := lipgloss.Width(newLayout(20, 24).keyBar(keys)); got != 20 {
-		t.Errorf("schmale Leiste: Breite %d, erwartet 20", got)
+		t.Errorf("narrow bar: width %d, want 20", got)
 	}
 }
 
-// Die Tastenleisten der Ansicht „Branches pflegen“ passen bei 80 Spalten
-// vollständig (nichts abgeschnitten).
+// The key bars of the view "Manage branches" fit completely into 80 columns
+// (nothing cut off).
 func TestBranchesKeyBarsFitIn80Columns(t *testing.T) {
 	l := newLayout(80, 24)
 	for name, keys := range map[string][]keyHint{
-		"Repos": keysRepos, "Laden": keysLoad, "Liste": keysList, "Nachfrage": keysAsk, "Ergebnis": keysResult, "Zurück": keysBack,
+		"repos": keysRepos, "load": keysLoad, "list": keysList, "prompt": keysAsk, "result": keysResult, "back": keysBack,
 	} {
 		bar := l.keyBar(keys)
 		for _, k := range keys {
 			if !strings.Contains(bar, k.key+" "+k.label) {
-				t.Errorf("%s: %q fehlt in %q", name, k.key+" "+k.label, bar)
+				t.Errorf("%s: %q is missing in %q", name, k.key+" "+k.label, bar)
 			}
 		}
 	}
@@ -269,16 +269,16 @@ func TestBranchesKeyBarsFitIn80Columns(t *testing.T) {
 
 func TestLayoutTextLinesWraps(t *testing.T) {
 	l := newLayout(40, 24)
-	lines := l.textLines(mcBase, "! "+strings.Repeat("lang ", 20))
+	lines := l.textLines(mcBase, "! "+strings.Repeat("long ", 20))
 	if len(lines) < 3 {
-		t.Fatalf("Umbruch erwartet: %q", lines)
+		t.Fatalf("expected a line wrap: %q", lines)
 	}
 	for _, s := range lines {
 		if got := lipgloss.Width(s); got != l.inner() {
-			t.Errorf("Zeile %q ist %d Zellen breit, erwartet %d", s, got, l.inner())
+			t.Errorf("line %q is %d cells wide, want %d", s, got, l.inner())
 		}
 	}
 	if got := l.textLines(mcBase, ""); len(got) != 1 {
-		t.Errorf("leerer Text: eine Zeile erwartet, %d", len(got))
+		t.Errorf("empty text: expected one line, got %d", len(got))
 	}
 }

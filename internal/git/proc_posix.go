@@ -9,43 +9,41 @@ import (
 	"time"
 )
 
-// termGrace ist die Zeit, die git und seine Hilfsprozesse nach einem Abbruch
-// (SIGTERM) zum Aufräumen haben, bevor sie mit SIGKILL beendet werden.
+// termGrace is the time git and its helper processes have to clean up after an
+// abort (SIGTERM) before they are killed with SIGKILL.
 const termGrace = 2 * time.Second
 
-// beforeGroupKill wird unmittelbar vor jedem Signal an die Prozessgruppe
-// aufgerufen. Tests prüfen damit, dass git zu diesem Zeitpunkt noch nicht
-// eingesammelt ist.
+// beforeGroupKill is called immediately before every signal to the process
+// group. Tests use it to check that git has not been reaped at that point.
 var beforeGroupKill = func(pid int) {}
 
-// signalProcessGroup sendet sig an alle Prozesse der Gruppe, deren Leiter git
-// mit der Prozess-ID pid ist. Aufrufer müssen sicherstellen, dass git noch nicht
-// eingesammelt (gereapt) wurde: Solange der Leiter als Zombie existiert,
-// bleibt die Gruppen-ID reserviert und kann nicht von einem fremden Prozess
-// wiederverwendet werden. Fehler (z. B. leere Gruppe) sind unerheblich.
+// signalProcessGroup sends sig to all processes of the group whose leader is
+// git with the process ID pid. Callers must make sure that git has not been
+// reaped yet: as long as the leader exists as a zombie, the group ID stays
+// reserved and cannot be reused by an unrelated process. Errors (e.g. an empty
+// group) do not matter.
 func signalProcessGroup(pid int, sig syscall.Signal) {
 	beforeGroupKill(pid)
 	_ = syscall.Kill(-pid, sig)
 }
 
-// runProcess startet cmd und wartet auf das Ende. git läuft in einer eigenen
-// Sitzung (Setsid): Beim Abbruch wird die ganze Prozessgruppe beendet (git
-// startet Hilfsprozesse wie ssh oder git-remote-https), und ohne
-// Kontrollterminal können diese die TUI nicht mit Passwort- oder
-// Host-Key-Abfragen stören.
+// runProcess starts cmd and waits for it to end. git runs in its own session
+// (Setsid): on an abort the whole process group is ended (git starts helper
+// processes such as ssh or git-remote-https), and without a controlling
+// terminal these cannot disturb the TUI with password or host key prompts.
 //
-// Die Prozessgruppe wird nur signalisiert, solange git nicht gereapt ist:
+// The process group is only signalled as long as git has not been reaped:
 //
-//  1. Ende von git abwarten, ohne es einzusammeln (waitid mit WNOWAIT).
-//     Wird ctx vorher abgebrochen, geht erst SIGTERM an die Gruppe, damit
-//     git aufräumen kann (halber Klon, Lock-Dateien), und nach termGrace
-//     SIGKILL. git ist dann ebenfalls noch nicht eingesammelt.
-//  2. Danach (git ist ein Zombie, die Gruppen-ID gehört uns) die Gruppe
-//     mit SIGKILL beenden, damit auch Helfer enden, die eine Pipe offen halten.
-//  3. Erst dann cmd.Wait aufrufen, das git einsammelt.
+//  1. Wait for git to end without reaping it (waitid with WNOWAIT). If ctx is
+//     cancelled before that, the group first gets SIGTERM, so that git can
+//     clean up (partial clone, lock files), and SIGKILL after termGrace. git
+//     has not been reaped at that point either.
+//  2. After that (git is a zombie, the group ID is ours), kill the group with
+//     SIGKILL, so that helpers that keep a pipe open end as well.
+//  3. Only then call cmd.Wait, which reaps git.
 //
-// cmd darf nicht mit exec.CommandContext erzeugt sein, weil dessen Abbruch
-// unabhängig davon signalisieren würde.
+// cmd must not be created with exec.CommandContext, because its cancellation
+// would send signals independently of this.
 func runProcess(ctx context.Context, cmd *exec.Cmd) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -66,8 +64,8 @@ func runProcess(ctx context.Context, cmd *exec.Cmd) error {
 	select {
 	case <-exited:
 	case <-ctx.Done():
-		// git ist hier garantiert noch nicht eingesammelt (das passiert erst
-		// in cmd.Wait unten).
+		// git is guaranteed not to have been reaped here (that only happens in
+		// cmd.Wait below).
 		signalProcessGroup(pid, syscall.SIGTERM)
 		select {
 		case <-exited:
@@ -78,16 +76,16 @@ func runProcess(ctx context.Context, cmd *exec.Cmd) error {
 	}
 
 	if waitErr != nil {
-		// Das Ende von git ließ sich nicht sicher beobachten. Dann keine
-		// Gruppen-Signale mehr, sondern nur über os/exec (das nur git selbst
-		// und nur vor dem Einsammeln signalisiert).
+		// The end of git could not be observed reliably. In that case no more
+		// signals to the group, only through os/exec (which signals only git
+		// itself and only before reaping).
 		return waitOrKill(ctx, cmd)
 	}
 	signalProcessGroup(pid, syscall.SIGKILL)
 	return cmd.Wait()
 }
 
-// waitExit wartet, bis der Kindprozess pid beendet ist, ohne ihn einzusammeln.
+// waitExit waits until the child process pid has ended, without reaping it.
 func waitExit(pid int) error {
 	for {
 		err := waitid(pid, optExited|optNoWait)

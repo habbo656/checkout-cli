@@ -7,10 +7,11 @@ import (
 	"net/url"
 )
 
-// github lädt Repos über die GitHub-REST-API (github.com und Enterprise Server).
+// github loads repos through the GitHub REST API (github.com and Enterprise
+// Server).
 type github struct{ *restClient }
 
-// newGitHub erzeugt den GitHub-Provider.
+// newGitHub creates the GitHub provider.
 func newGitHub(s Settings) Provider {
 	return github{newRESTClient(s, func(h http.Header, token string) {
 		h.Set("Authorization", "Bearer "+token)
@@ -21,7 +22,7 @@ func newGitHub(s Settings) Provider {
 
 func (g github) Info() Info { return g.Settings.Info }
 
-// ghRepo sind die benutzten Felder der API-Antwort.
+// ghRepo are the fields of the API response that are used.
 type ghRepo struct {
 	Name  string `json:"name"`
 	Owner struct {
@@ -50,13 +51,13 @@ func (r ghRepo) repo() Repo {
 	}
 }
 
-// ListRepos lädt die Repos des Users (affiliation owner, collaborator und
-// organization_member) bzw., wenn Orgs gesetzt ist, die Repos dieser
-// Organisationen. Doppelte Repos werden entfernt.
+// ListRepos loads the user's repos (affiliation owner, collaborator and
+// organization_member) or, if Orgs is set, the repos of these organisations.
+// Duplicate repos are removed.
 //
-// Empty ist eine Näherung: Die API liefert kein Kennzeichen für leere Repos,
-// daher gilt `size == 0`. Ein winziges Repo mit Commits kann so fälschlich als
-// leer markiert sein; das ist nur eine Markierung in der Auswahl.
+// Empty is an approximation: the API provides no flag for empty repos, so `size
+// == 0` is used. A tiny repo with commits can therefore be marked as empty by
+// mistake; it is only a mark in the repo list view.
 func (g github) ListRepos(ctx context.Context) ([]Repo, error) {
 	var firsts, labels []string
 	if len(g.Orgs) == 0 {
@@ -65,7 +66,8 @@ func (g github) ListRepos(ctx context.Context) ([]Repo, error) {
 	}
 	for i, org := range g.Orgs {
 		firsts = append(firsts, g.APIURL+"/orgs/"+url.PathEscape(org)+"/repos?per_page=100&type=all")
-		// Die Position statt des Namens, Config-Werte stehen nicht in Meldungen.
+		// The position instead of the name; config values do not appear in
+		// messages.
 		labels = append(labels, fmt.Sprintf("Organisation #%d in orgs: ", i+1))
 	}
 	return collect(firsts, labels, func(first string) ([]Repo, error) {

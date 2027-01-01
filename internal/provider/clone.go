@@ -11,19 +11,20 @@ import (
 	"checkout-cli/internal/git"
 )
 
-// Clone ist die Klon-Adresse eines Repos samt passendem git-Transport. Beides
-// gehört zusammen: Der Transport gehört in git.Command.Transport, damit git bei
-// https nur https zulässt und bei ssh BatchMode erzwingt.
+// Clone is the clone address of a repo together with the matching git
+// transport. The two belong together: the transport goes into
+// git.Command.Transport, so that git allows only https for https and enforces
+// BatchMode for ssh.
 type Clone struct {
 	URL       string
 	Transport git.Transport
 }
 
-// ErrInvalidCloneURL meldet eine fehlende oder unbrauchbare Klon-URL.
+// ErrInvalidCloneURL reports a missing or unusable clone URL.
 var ErrInvalidCloneURL = errors.New("not a usable clone URL")
 
-// TransportFor liefert den git-Transport zum konfigurierten `protocol`
-// ("ssh" oder "https").
+// TransportFor returns the git transport for the configured `protocol` ("ssh"
+// or "https").
 func TransportFor(protocol string) (git.Transport, error) {
 	switch protocol {
 	case "ssh":
@@ -34,12 +35,13 @@ func TransportFor(protocol string) (git.Transport, error) {
 	return git.TransportUnknown, fmt.Errorf("unknown clone protocol (expected ssh or https)")
 }
 
-// CloneSpec wählt die Klon-URL zum konfigurierten `protocol` ("ssh" oder
-// "https") und liefert sie zusammen mit dem Transport. Die URL wird geprüft:
-// Sie darf nicht leer sein, nicht mit "-" beginnen (Optionsinjektion), keine
-// Leer- oder Steuerzeichen und keine Zugangsdaten enthalten; https-URLs
-// müssen das Schema https haben und dürfen weder Query noch Fragment enthalten, ssh-URLs `ssh://` oder die Form
-// `user@host:pfad`. Fehlermeldungen geben die URL nicht aus.
+// CloneSpec picks the clone URL for the configured `protocol` ("ssh" or
+// "https") and returns it together with the transport. The URL is checked: it
+// must not be empty, must not start with "-" (option injection), and must not
+// contain whitespace, control characters or credentials; https URLs must have
+// the scheme https and contain neither a query nor a fragment, ssh URLs must
+// have `ssh://` or the form `user@host:path`. Error messages do not print the
+// URL.
 func (r Repo) CloneSpec(protocol string) (Clone, error) {
 	tr, err := TransportFor(protocol)
 	if err != nil {
@@ -55,10 +57,10 @@ func (r Repo) CloneSpec(protocol string) (Clone, error) {
 	return Clone{URL: raw, Transport: tr}, nil
 }
 
-// CloneRepo klont einen Eintrag der Repo-Liste nach <startDir>/<repo.Dir>.
-// Klon-URL und Transport kommen aus dem `protocol` des Providers (CloneSpec);
-// bei https wird dessen Token nur für diesen Klon und nur für seinen Host
-// übergeben (siehe git.Credential).
+// CloneRepo clones an entry of the repo list to <startDir>/<repo.Dir>. Clone
+// URL and transport come from the provider's `protocol` (CloneSpec); for https,
+// the provider's token is passed on for this clone only and for its host only
+// (see git.Credential).
 func CloneRepo(ctx context.Context, g *git.Runner, startDir string, p config.Provider, repo config.Repo) error {
 	spec, err := Repo{Name: repo.Path, SSHURL: repo.SSHURL, HTTPSURL: repo.HTTPSURL}.CloneSpec(p.Protocol)
 	if err != nil {
@@ -67,10 +69,10 @@ func CloneRepo(ctx context.Context, g *git.Runner, startDir string, p config.Pro
 	return g.Clone(ctx, startDir, repo.Dir, spec.URL, spec.Transport, git.Credential{BaseURL: p.BaseURL, Token: p.Token()})
 }
 
-// remoteAccess liefert Transport und Credential für Befehle mit Remote
-// (fetch, pull) im Klon dir. Der Transport passt zur URL, die git für remote
-// benutzt, denn der Klon kann mit einem anderen `protocol` entstanden sein.
-// Ist sie weder https noch ssh (z. B. http), gilt das `protocol` des Providers.
+// remoteAccess returns transport and credential for commands with a remote
+// (fetch, pull) in the clone dir. The transport matches the URL git uses for
+// remote, because the clone may have been made with another `protocol`. If that
+// URL is neither https nor ssh (e.g. http), the provider's `protocol` applies.
 func remoteAccess(ctx context.Context, g *git.Runner, dir, remote string, p config.Provider) (git.Transport, git.Credential, error) {
 	tr, err := TransportFor(p.Protocol)
 	if err != nil {
@@ -89,12 +91,11 @@ func remoteAccess(ctx context.Context, g *git.Runner, dir, remote string, p conf
 	return tr, git.Credential{BaseURL: p.BaseURL, Token: p.Token()}, nil
 }
 
-// FetchRepo holt das Remote eines geklonten Eintrags in <startDir>/<repo.Dir>
-// und frischt `origin/HEAD` auf (git.Runner.Fetch). Der Transport kommt aus dem
-// vorhandenen `origin` (das unverändert bleibt), nicht aus dem `protocol` des
-// Providers. Den Token bekommt git nur bei https und nur für den Host des
-// Providers; er wird nicht gespeichert. Bei einem leeren Remote ist der Fehler
-// git.ErrEmptyRemote.
+// FetchRepo fetches the remote of a cloned entry in <startDir>/<repo.Dir> and
+// refreshes `origin/HEAD` (git.Runner.Fetch). The transport comes from the
+// existing `origin` (which stays unchanged), not from the provider's
+// `protocol`. Git gets the token only for https and only for the provider's
+// host; it is not stored. For an empty remote the error is git.ErrEmptyRemote.
 func FetchRepo(ctx context.Context, g *git.Runner, startDir string, p config.Provider, repo config.Repo) error {
 	dir := filepath.Join(startDir, repo.Dir)
 	tr, cred, err := remoteAccess(ctx, g, dir, "origin", p)
@@ -104,9 +105,9 @@ func FetchRepo(ctx context.Context, g *git.Runner, startDir string, p config.Pro
 	return g.Fetch(ctx, dir, tr, cred)
 }
 
-// PullRepo führt in <startDir>/<repo.Dir> `pull --rebase --autostash` aus
-// (git.Runner.Pull). Transport und Token wie bei FetchRepo, aber passend zum
-// Remote des aktuellen Branches, denn das spricht git beim Pull an.
+// PullRepo runs `pull --rebase --autostash` in <startDir>/<repo.Dir>
+// (git.Runner.Pull). Transport and token as for FetchRepo, but matching the
+// remote of the current branch, because that is what git contacts for a pull.
 func PullRepo(ctx context.Context, g *git.Runner, startDir string, p config.Provider, repo config.Repo) error {
 	dir := filepath.Join(startDir, repo.Dir)
 	remote, err := g.PullRemote(ctx, dir)

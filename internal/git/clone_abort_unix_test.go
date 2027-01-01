@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-// hangingSSH liefert einen Runner, dessen ssh seine Prozess-ID in pidFile
-// schreibt und dann hängt: Ein Klon steht damit beim Verbindungsaufbau, den
-// Ordner hat git da schon angelegt.
+// hangingSSH returns a Runner whose ssh writes its process ID to pidFile and
+// then hangs: a clone is then stuck while connecting, and git has already
+// created the directory at that point.
 func hangingSSH(t *testing.T) (r *Runner, pidFile string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -25,23 +25,23 @@ func hangingSSH(t *testing.T) (r *Runner, pidFile string) {
 	return r, pidFile
 }
 
-// abortClone startet einen Klon nach <start>/klon, bricht ihn ab, sobald
-// pidFile geschrieben ist, und liefert die Prozess-ID daraus.
+// abortClone starts a clone to <start>/cloned, aborts it as soon as pidFile is
+// written, and returns the process ID from it.
 func abortClone(t *testing.T, r *Runner, start, url, pidFile string) int {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- r.Clone(ctx, start, "klon", url, TransportSSH, Credential{}) }()
+	go func() { done <- r.Clone(ctx, start, "cloned", url, TransportSSH, Credential{}) }()
 	pid := waitForPID(t, pidFile)
 	cancel()
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) {
-			t.Errorf("erwartet context.Canceled, bekam %v", err)
+			t.Errorf("want context.Canceled, got %v", err)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("Clone kehrte nach Abbruch nicht zurück")
+		t.Fatal("Clone did not return after the abort")
 	}
 	return pid
 }
@@ -49,26 +49,26 @@ func abortClone(t *testing.T, r *Runner, start, url, pidFile string) int {
 func checkMissing(t *testing.T, path string) {
 	t.Helper()
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("Ordner des abgebrochenen Klons ist noch da (Lstat: %v)", err)
+		t.Errorf("the directory of the aborted clone is still there (Lstat: %v)", err)
 	}
 }
 
-// Nach einem Abbruch bleibt kein halber Klon, und der nächste Klon gelingt.
+// After an abort no partial clone remains, and the next clone succeeds.
 func TestCloneAbortLeavesNoDirectory(t *testing.T) {
 	r, pidFile := hangingSSH(t)
 	start := t.TempDir()
 	pid := abortClone(t, r, start, "git@example.com:r.git", pidFile)
 	waitForExit(t, pid)
-	checkMissing(t, filepath.Join(start, "klon"))
+	checkMissing(t, filepath.Join(start, "cloned"))
 
 	r = testRunner()
-	if err := r.Clone(context.Background(), start, "klon", newRepo(t, r), TransportUnknown, Credential{}); err != nil {
-		t.Errorf("Klon nach dem Abbruch: %v", err)
+	if err := r.Clone(context.Background(), start, "cloned", newRepo(t, r), TransportUnknown, Credential{}); err != nil {
+		t.Errorf("clone after the abort: %v", err)
 	}
 }
 
-// Beim Auschecken lässt git den Klon auch nach SIGTERM stehen; dann räumt
-// Clone selbst auf.
+// During checkout git leaves the clone in place even after SIGTERM; then Clone
+// cleans up itself.
 func TestCloneAbortDuringCheckoutLeavesNoDirectory(t *testing.T) {
 	r := testRunner()
 	hooks := t.TempDir()
@@ -77,61 +77,61 @@ func TestCloneAbortDuringCheckoutLeavesNoDirectory(t *testing.T) {
 	src, start := newRepo(t, r), t.TempDir()
 	r.Env = append(r.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0="+hooks)
 	waitForExit(t, abortClone(t, r, start, src, pidFile))
-	checkMissing(t, filepath.Join(start, "klon"))
+	checkMissing(t, filepath.Join(start, "cloned"))
 }
 
-// Reagieren git und Helfer nicht auf SIGTERM, werden sie trotzdem beendet, und
-// der Rest des Klons verschwindet.
+// If git and its helpers do not react to SIGTERM, they are ended anyway, and
+// the remains of the clone disappear.
 func TestCloneAbortWhenTermIsIgnored(t *testing.T) {
 	dir, start := t.TempDir(), t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
 	r := testRunner()
 	r.Path = writeScript(t, dir, "git", `for a in "$@"; do [ "$a" = clone ] && {
   trap '' TERM
-  mkdir -p klon/.git
+  mkdir -p cloned/.git
   sleep 30 &
   echo $! > '`+pidFile+`'
   wait
 }; done
 exec git "$@"`)
 	waitForExit(t, abortClone(t, r, start, "git@example.com:r.git", pidFile))
-	checkMissing(t, filepath.Join(start, "klon"))
+	checkMissing(t, filepath.Join(start, "cloned"))
 }
 
-// Ein Ordner, den es vor dem Klon schon gab, wird auch beim Abbruch nie
-// gelöscht.
+// A directory that existed before the clone is never deleted, not even on an
+// abort.
 func TestCloneAbortKeepsExistingDirectory(t *testing.T) {
-	// Leerer Ordner: git klont hinein.
+	// Empty directory: git clones into it.
 	r, pidFile := hangingSSH(t)
 	start := t.TempDir()
-	if err := os.Mkdir(filepath.Join(start, "klon"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(start, "cloned"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	abortClone(t, r, start, "git@example.com:r.git", pidFile)
-	if _, err := os.Stat(filepath.Join(start, "klon")); err != nil {
-		t.Errorf("vorhandener Ordner fehlt: %v", err)
+	if _, err := os.Stat(filepath.Join(start, "cloned")); err != nil {
+		t.Errorf("existing directory is missing: %v", err)
 	}
 
-	// Ordner mit Inhalt, git wird während des Aufrufs abgebrochen.
+	// Directory with content, git is aborted during the call.
 	dir, start := t.TempDir(), t.TempDir()
 	pidFile = filepath.Join(dir, "pid")
 	r = testRunner()
 	r.Path = writeScript(t, dir, "git", `for a in "$@"; do [ "$a" = clone ] && { echo $$ > '`+pidFile+`'; exec sleep 30; }; done
 exec git "$@"`)
-	if err := os.Mkdir(filepath.Join(start, "klon"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(start, "cloned"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(start, "klon"), "notiz.txt", "wichtig\n")
+	writeFile(t, filepath.Join(start, "cloned"), "note.txt", "important\n")
 	abortClone(t, r, start, "git@example.com:r.git", pidFile)
-	if b, err := os.ReadFile(filepath.Join(start, "klon", "notiz.txt")); err != nil || string(b) != "wichtig\n" {
-		t.Errorf("Inhalt des vorhandenen Ordners = %q, %v", b, err)
+	if b, err := os.ReadFile(filepath.Join(start, "cloned", "note.txt")); err != nil || string(b) != "important\n" {
+		t.Errorf("content of the existing directory = %q, %v", b, err)
 	}
 }
 
-// Beim Abbruch kommt erst SIGTERM: git hat Zeit, selbst aufzuräumen.
+// On an abort SIGTERM comes first: git has time to clean up itself.
 func TestCancelLetsGitCleanUp(t *testing.T) {
 	dir := t.TempDir()
-	pidFile, cleaned := filepath.Join(dir, "pid"), filepath.Join(dir, "aufgeraeumt")
+	pidFile, cleaned := filepath.Join(dir, "pid"), filepath.Join(dir, "cleaned-up")
 	r := testRunner()
 	r.Path = writeScript(t, dir, "git", `for a in "$@"; do [ "$a" = clone ] && {
   trap 'sleep 0.2; touch "`+cleaned+`"; exit 1' TERM
@@ -142,6 +142,6 @@ func TestCancelLetsGitCleanUp(t *testing.T) {
 exec git "$@"`)
 	waitForExit(t, abortClone(t, r, t.TempDir(), "git@example.com:r.git", pidFile))
 	if _, err := os.Stat(cleaned); err != nil {
-		t.Errorf("git konnte nach dem Abbruch nicht aufräumen: %v", err)
+		t.Errorf("git could not clean up after the abort: %v", err)
 	}
 }
